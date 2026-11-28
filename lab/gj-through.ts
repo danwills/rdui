@@ -1,27 +1,28 @@
 // node lab/run.mjs gj-through '{"pin":2,"doorR":14}'
 // How much of the outside wave gets into Gap junction (builtin 122)'s ring. Variants: reflecting walls (pin: the wave
 // pinned where there's b, as in u-cavity.ts, instead of soaked up), a wider door (doorR, the track widened to cover it),
-// a stronger source (emit), and noRing (no wall at all: the reference). Reports the wave energy inside the ring
+// a stronger source (emit), v2 (Gap junction 2 as it is), and noRing (no wall at all: the reference). Reports the wave energy inside the ring
 // (u² + v²/c2 within r 70 of its centre), averaged over each 500 steps, and when the door's open.
 import * as R from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
-export default async function (cfg: { pin?: number; doorR?: number; emit?: number; noRing?: boolean; steps?: number; tag?: string; g?: Record<string, number> }) {
+export default async function (cfg: { v2?: boolean; pin?: number; doorR?: number; emit?: number; noRing?: boolean; steps?: number; tag?: string; g?: Record<string, number> }) {
   const N = 512, dr = cfg.doorR ?? 10, pin = cfg.pin ?? 0;
-  const init = R.GAP_JUNCTION.initial!.flatMap((o) => {
+  const base = cfg.v2 ? R.GAP_JUNCTION_2 : R.GAP_JUNCTION;
+  const init = base.initial!.flatMap((o): R.Overlay[] => {
     const c = o.shape.type === 'circle' ? o.shape : null;
     const at = (x: number, y: number, r: number) => c && Math.abs(c.cx * 512 - x) < 0.5 && Math.abs(c.cy * 512 - y) < 0.5 && Math.abs(c.r * 512 - r) < 0.5;
     if (cfg.noRing && (at(300, 256, 83) || at(220, 256, 10)) && ['k', 'a', 'b', 'doorm'].includes(o.chem)) return [];
     if (at(220, 256, 10)) return [{ ...o, shape: { ...c!, r: dr / 512 } }];
     if (o.chem === 'track' && at(300, 256, 91)) return [{ ...o, shape: { ...c!, r: (81 + dr) / 512 } }];
     if (o.chem === 'track' && at(300, 256, 69)) return [{ ...o, shape: { ...c!, r: (79 - dr) / 512 } }];
-    if (o.chem === 'emit' && cfg.emit) return [{ ...o, fill: { type: 'constant', value: cfg.emit } }];
+    if (o.chem === 'emit' && cfg.emit) return [{ ...o, fill: { type: 'constant' as const, value: cfg.emit } }];
     return [o];
   });
   const rule: R.RuleDef = {
-    ...R.GAP_JUNCTION,
-    params: [...R.GAP_JUNCTION.params, { name: 'pin', value: pin, min: 0, max: 50 }],
-    formula: R.GAP_JUNCTION.formula.replaceAll('(c2*laplacian_u + emit*sin(omega*clock))', '(c2*laplacian_u - pin*b*u + emit*sin(omega*clock))'),
+    ...base,
+    params: [...base.params, { name: 'pin', value: pin, min: 0, max: 50 }],
+    formula: base.formula.replaceAll('(c2*laplacian_u + emit*sin(omega*clock))', '(c2*laplacian_u - pin*b*u + emit*sin(omega*clock))'),
     initial: init,
   };
   const l = await makeLab(rule, N, { pin, ...(pin ? { wall: 0 } : {}), ...cfg.g }, 'initial');
