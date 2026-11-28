@@ -16,8 +16,8 @@ const RULE: R.RuleDef = {
   initial: [],
 };
 
-export default async function (cfg: { steps?: number; every?: number; video?: number; pin?: number; inDamp?: number; g?: Record<string, number> }) {
-  const N = 512, hw = 3, th = 11, jr = 10;
+export default async function (cfg: { jr?: number; steps?: number; every?: number; video?: number; pin?: number; inDamp?: number; g?: Record<string, number> }) {
+  const N = 512, hw = 3, jr = cfg.jr ?? 10, th = jr + 1; // (doors jr in radius, the track just wider)
   // the cavity's walls (centre lines), the divider across the field, the doors and the source
   const X0 = 140, X1 = 372, Y0 = 170, Y1 = 340, d1 = [256, Y0], d2 = [X1, 300], src = [256, 80];
   const l = await makeLab(RULE, N, { pin: cfg.pin ?? 2, ...cfg.g }, 'rest');
