@@ -192,10 +192,11 @@ async function init() {
   // sharing the GPU: one frame's work in flight at a time, and the steps scaled by `throttle` so the GPU is busy with
   // ours (submit to done, which counts others' work queued ahead too) for at most gpuShare of the time
   let gpuBusy = false, busyMs = 0, busyT = performance.now(), throttle = 1, gpuUse = 0;
-  /** As fast as possible: time k steps alone on the GPU (submitted and waited for, the best of two), doubling k till 2k
-   *  steps clearly take longer than k (so a submit's fixed cost, and waiting behind other work, drop out of the
-   *  difference); steps/frame set to as many as fill 90% of a frame at s.afapFps, and the GPU share to
-   *  98%. They're real steps: the field runs on a little. */
+  /** As fast as possible: time k steps alone on the GPU (submitted and waited for, the best of two), doubling k till a
+   *  batch takes long enough (40 ms) that a submit's fixed cost and the timing's jitter (a few ms on a phone) are small
+   *  beside it, or till it's clearly fast enough (even counting all that as steps, the cap of steps fits a frame);
+   *  steps/frame set to as many as fill 90% of a frame at s.afapFps, and the GPU share to 98%. They're real steps:
+   *  the field runs on a little. (Comparing two short batches instead, as before, read 3-17x slow on a phone.) */
   async function afap() {
     const cycle = rule.stepCycle ?? 1;
     const once = async (k: number) => {
@@ -207,19 +208,23 @@ async function init() {
       return performance.now() - t0;
     };
     const time = async (k: number) => Math.min(await once(k), await once(k));
-    await once(cycle); // (warm up)
-    const budget = 900 / s.afapFps, cap = 5000;
-    let k = cycle, t = await time(k), t2 = await time(2 * k);
-    // (bailing out once it's clearly fast enough: even counting the submit's fixed cost as steps, 2k steps fit so
-    // many to a frame that the cap is reached)
-    const clearlyFast = () => (budget * 2 * k) / t2 >= cap;
-    while ((t2 < 1.5 * t || t2 < 20) && k < 4096 && !clearlyFast()) {
-      k *= 2;
-      t = t2;
-      t2 = await time(2 * k);
+    // (the main loop's own steps held meanwhile, and its frame in flight let finish: else they queue ahead of ours)
+    const wasRunning = s.running;
+    s.running = false;
+    for (let i = 0; i < 50 && gpuBusy; i++) await new Promise((r) => setTimeout(r, 20));
+    try {
+      await once(cycle); // (warm up)
+      const budget = 900 / s.afapFps, cap = 5000;
+      let k = cycle, t = await time(k);
+      while (t < 40 && (budget * k) / t < cap && k < 16384) {
+        k *= 2;
+        t = await time(k);
+      }
+      const perStep = Math.max(budget / cap, t / k);
+      s.stepsPerFrame = Math.min(cap, Math.max(cycle, Math.round(budget / perStep / cycle) * cycle));
+    } finally {
+      s.running = wasRunning;
     }
-    const perStep = clearlyFast() ? budget / cap : Math.max(1e-5, (t2 - t) / k);
-    s.stepsPerFrame = Math.min(cap, Math.max(cycle, Math.round(budget / perStep / cycle) * cycle));
     s.gpuShare = 0.98;
     ui.sync();
     return s.stepsPerFrame;
