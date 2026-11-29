@@ -70,10 +70,12 @@ export default async function (cfg: { jr?: number; steps?: number; every?: numbe
   };
   const steps = cfg.steps ?? 12000, every = cfg.every ?? 100;
   const was = [false, false], events: string[] = [];
+  let lowSum = 0, cavPeak = 0;
   for (let n = every; n <= steps; n += every) {
     await l.run(every);
     const { state: s } = await l.read();
     const db = [disc(s, d1, jr, ib), disc(s, d2, jr, ib)], [eU, eC, eL] = energies(s);
+    lowSum += eL * every; cavPeak = Math.max(cavPeak, eC);
     db.forEach((b, k) => { const open = b < 0.12; if (open !== was[k]) { events.push(`door ${k + 1} ${open ? 'opens' : 'shuts'} @${n}`); was[k] = open; } });
     if (n % (every * 5) === 0) log(`step ${n}: doors ${db.map((b) => (b < 0.12 ? 'OPEN' : 'shut')).join('/')} | energy upper ${eU.toExponential(1)} cavity ${eC.toExponential(1)} lower ${eL.toExponential(1)}`);
     if (cfg.video && n % cfg.video === 0) {
@@ -82,5 +84,6 @@ export default async function (cfg: { jr?: number; steps?: number; every?: numbe
     }
   }
   log(events.join(', '));
+  log(`SUMMARY cavity peak ${cavPeak.toExponential(2)}, lower section energy x steps ${lowSum.toExponential(2)}`);
   await saveFrame('u-cavity.png', l, { ri: ib, lo: 0, hi: 1, scale: 1, caption: `step ${steps}`, mix: [{ ri: ib, lo: 0, hi: 0.3, color: [200, 200, 190] }, { ri: iu, lo: 0, hi: 0.4, abs: true, color: [60, 150, 255] }, { ri: ie, lo: 0, hi: 1, color: [255, 90, 40] }] });
 }
