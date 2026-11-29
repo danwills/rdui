@@ -161,7 +161,7 @@ export interface RuleChoice { id: string; label: string; group: string; rule?: s
 
 export const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'seed', label: 'Seed', key: '1', hint: 'inject the rule\'s seed chemistry · right-drag erases' },
-  { id: 'erase', label: 'Erase', key: '2', hint: 'reset reagents to their rest values' },
+  { id: 'erase', label: 'Erase', key: '2', hint: 'reset reagents to their rest values · right-drag erases everything: painted parameters too (dots, tracks, painted walls) back to their global values' },
   { id: 'params', label: 'Params', key: '3', hint: 'paint the paintable parameters · right-click samples' },
   { id: 'wall', label: 'Wall', key: '4', hint: 'no-flux barrier · right-drag removes' },
   { id: 'unwall', label: 'Unwall', key: '8', hint: 'remove walls (e.g. open a door)' },

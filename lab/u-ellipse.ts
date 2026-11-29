@@ -1,7 +1,7 @@
 // node lab/run.mjs u-ellipse '{"steps":9000}'
 // The U cavity with a curved wall: an ellipse, so a wave that comes in at one focus gathers, after bouncing off the
 // wall, at the other. The doors sit on the wall just off the foci (at the ends of the latus rectum, b²/a from them):
-// door 1 on the upper left, from the upper section, door 2 on the lower right, out into the lower section. The wall
+// (a circle: lat = a, with d1, d2 and src given) door 1 on the upper left, from the upper section, door 2 on the lower right, out into the lower section. The wall
 // across the field (between upper and lower) runs out from the ellipse's two ends, so the U wraps the ellipse's lower
 // half. Walls reflect (pin), as in u-cavity.ts; one pulse runs clockwise round the ellipse's wall opening door 1 then
 // door 2 (half a lap apart). Compare the lower section's energy with u-cavity.ts's rectangle ({"jr":18}).
@@ -16,10 +16,10 @@ const RULE: R.RuleDef = {
   initial: [],
 };
 
-export default async function (cfg: { src?: [number, number]; holdOpen?: boolean; d1at?: number; a?: number; lat?: number; jr?: number; steps?: number; every?: number; video?: number; inDamp?: number; g?: Record<string, number> }) {
+export default async function (cfg: { d1?: [number, number]; d2?: [number, number]; src?: [number, number]; holdOpen?: boolean; d1at?: number; a?: number; lat?: number; jr?: number; steps?: number; every?: number; video?: number; inDamp?: number; g?: Record<string, number> }) {
   const N = 512, hw = 3, jr = cfg.jr ?? 18, th = jr + 1, cx = 256, cy = 256;
   const A = cfg.a ?? 160, lat = cfg.lat ?? 30, B = Math.sqrt(A * lat), C = Math.sqrt(A * A - B * B);
-  const d1 = [Math.round(cx - C), Math.round(cy - lat)], d2 = [Math.round(cx + C), Math.round(cy + lat)], src = cfg.src ?? [256, 80];
+  const d1 = cfg.d1 ?? [Math.round(cx - C), Math.round(cy - lat)], d2 = cfg.d2 ?? [Math.round(cx + C), Math.round(cy + lat)], src = cfg.src ?? [256, 80];
   log(`ellipse a ${A} b ${B.toFixed(1)}, foci ±${C.toFixed(1)}; door 1 (${d1}), door 2 (${d2})`);
   // a signed distance to the ellipse (negative inside), good near its wall: (|q| - 1) / |grad |q||, q = (x/a, y/b)
   const sdf = (x: number, y: number) => {

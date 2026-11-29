@@ -1473,7 +1473,13 @@ async function init() {
     }
     // ordinary walls: sealed, or feeding (FFT rules' walls always feed: see isSealed in rule.ts)
     const fft = rule.laplacian === 'spectral' || rule.laplacian === 'spectral-exact';
-    return [{
+    // Erase's right-drag erases everything: the reagents, and every painted parameter (dots, tracks, painted walls) back
+    // to its global value (wall distance fields left alone: Unwall cuts those)
+    const all: BrushStroke[] = s.tool === 'erase' && alt ? [{
+      ax, ay, bx, by, mode: BrushMode.Params, radius: s.radius / cellScale, strength: s.strength, hardness: s.hardness,
+      paint: rule.paintable.map((n) => (rule.params.find((p) => p.name === n)?.distance ? -1e38 : globals[n])),
+    }] : [];
+    return [...all, {
       ax, ay, bx, by, mode,
       radius: s.radius / cellScale, strength: s.strength, hardness: s.hardness,
       paint: paintValues(),

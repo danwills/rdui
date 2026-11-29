@@ -216,7 +216,7 @@ export const wrapDelta = (a: number, b: number, N: number) => ((b - a + N * 1.5)
 
 const PAL: [number, number, number][] = [[5, 8, 14], [20, 40, 90], [40, 130, 170], [240, 220, 140], [255, 255, 255]];
 function pal(t: number) {
-  t = Math.max(0, Math.min(1, t)) * (PAL.length - 1);
+  t = (Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0) * (PAL.length - 1);
   const i = Math.min(PAL.length - 2, Math.floor(t)), f = t - i;
   return PAL[i].map((c, k) => c + (PAL[i + 1][k] - c) * f);
 }
