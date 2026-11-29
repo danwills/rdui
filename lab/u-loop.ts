@@ -46,9 +46,9 @@ export const U_LOOP_CLEAR_RULE: R.RuleDef = {
   seed: [...U_LOOP_RULE.seed!, null],
   seedNoise: [...U_LOOP_RULE.seedNoise!, 0],
   params: [...U_LOOP_RULE.params, { name: 'absorb', value: 0.05, min: 0, max: 1 }, { name: 'sw', value: 2, min: 0, max: 20 },
-    { name: 'hk', value: 0.05, min: 0, max: 0.5 }, { name: 'hd', value: 0.001, min: 0, max: 0.01 }],
+    { name: 'hk', value: 0.05, min: 0, max: 0.5 }, { name: 'hd', value: 0.001, min: 0, max: 0.01 }, { name: 'hD', value: 0, min: 0, max: 1 }],
   formula: U_LOOP_RULE.formula.replaceAll('- pin*b*u +', `- pin*b*(1.0 - ${q})*u +`).replaceAll('(1.0 + timestep*(sponge + wall*b))', `(1.0 + timestep*(sponge + wall*b + absorb*${q}))`)
-    + `\ndelta_h = ${tB}*hk*max(e2, 0.0)*(1.0 - h) - hd*h;`,
+    + `\ndelta_h = hD*laplacian_h + ${tB}*hk*max(e2, 0.0)*(1.0 - h) - hd*h;`,
 };
 
 export default async function (cfg: { ignite?: boolean; builtin?: boolean | number; hd?: number; sw?: number; clear?: boolean | 'strip' | 'meander' | 'meander2'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
