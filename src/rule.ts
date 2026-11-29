@@ -8770,7 +8770,8 @@ export const U_CAVITY_7: RuleDef = {
 /** U cavity 8: the green pulses about twice as fast as at first (0.36 cells a step against 0.18; U cavity 7's 0.27).
  *  Past ~1.6 the explicit step blows up, so their cubic's -e2^3 is taken implicitly (divided through, as the wave's
  *  damping is), letting their rate go to 3; and they get a lower threshold (eaB 0.02) and a little more diffusion
- *  (D_eB 0.24), both of which speed them too (lab/fast-pulse.ts: rate 4 reaches 0.39, but the pulse starts to linger). */
+ *  (D_eB 0.24), both of which speed them too (lab/fast-pulse.ts: rate 4 reaches 0.39, but the pulse starts to linger).
+ *  A lap every ~4200 steps (U cavity 7: 5000, 6: 6500). */
 const u8Old = `delta_e2 = ${uTB}*(D_e*laplacian_e2 + ceB*(e2*(1.0 - e2)*(e2 - ea) - r2) + det*min(sg*u*u, 1.0) + xk*${uXab}*max(e - 0.5, 0.0)) - (1.0 - ${uTB})*e2;`;
 export const U_CAVITY_8: RuleDef = {
   ...U_CAVITY_7,
@@ -8780,7 +8781,9 @@ export const U_CAVITY_8: RuleDef = {
     + 'starts it; after that the ripples out of the door on the lower right hit the exit sensor (magenta dots are sensors, '
     + 'yellow ones gated sources), which sends the green pulse zig-zagging through the cavity, emptying it (teal), and on '
     + 'to the source.',
-  params: [...U_CAVITY_7.params.map((p) => (p.name === 'ceB' ? { ...p, value: 3, max: 4 } : p)),
+  // (h fading faster, hd 0.0045: the green pulse gets back to the source so soon that the trail by the gate would still
+  // be soaking up the next burst)
+  params: [...U_CAVITY_7.params.map((p) => (p.name === 'ceB' ? { ...p, value: 3, max: 4 } : p.name === 'hd' ? { ...p, value: 0.0045 } : p)),
     { name: 'eaB', value: 0.02, min: 0, max: 0.3 }, { name: 'D_eB', value: 0.24, min: 0, max: 0.25 }],
   paramHints: { ...U_CAVITY_7.paramHints,
     ceB: 'the green pulses\' kinetics rate: faster with it, up to ~4 (their cubic is taken implicitly, so it doesn\'t blow up)',
