@@ -8424,6 +8424,7 @@ const ucESet = (chem: string, value: number, band: [number, number]): Overlay =>
 export const U_CAVITY_2: RuleDef = {
   ...U_CAVITY,
   name: 'U cavity 2 (an elliptical cavity)',
+  view: { ...U_CAVITY.view, stepsPerFrame: 5 },
   description: 'U cavity with the cavity an ellipse. The source (top left) sends ripples at the door on its upper left, next '
     + 'to one of its foci; the ellipse\'s wall gathers what comes in at the other focus, by the door on its lower right, which '
     + 'opens half a lap of the pulse later and lets the ripples out round the corner into the lower section. Paint e on the '
