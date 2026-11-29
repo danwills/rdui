@@ -38,7 +38,7 @@ delta_u = (v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + timest
   view: { reagent: 'd', low: 0, high: 0.4 }, initial: [],
 };
 
-export default async function (cfg: { calm?: number; pr?: number; steps?: number; grow?: number; period?: number; video?: number; every?: number; g?: Record<string, number> }) {
+export default async function (cfg: { from?: number; calm?: number; pr?: number; steps?: number; grow?: number; period?: number; video?: number; every?: number; g?: Record<string, number> }) {
   const N = 512, steps = cfg.steps ?? 40000, period = cfg.period ?? 3000;
   const l = await makeLab(RULE, N, { period, ...cfg.g }, 'rest');
   const { state, params } = await l.sim.readRegion(0, 0, N, N);
@@ -64,8 +64,11 @@ export default async function (cfg: { calm?: number; pr?: number; steps?: number
   const every = cfg.every ?? 50;
   const reach = new Uint8Array(N * N), was = new Uint8Array(N * N);
   let pulse = -1, lit = 0;
-  for (let n = every; n <= steps; n += every) {
-    await l.run(every);
+  for (let n = 0, dn = every; n + dn <= steps; ) {
+    // (in steps of every, or of video once it's recording)
+    dn = cfg.video && n >= (cfg.from ?? 0) ? cfg.video : every;
+    await l.run(dn);
+    n += dn;
     const { state: st } = await l.read();
     // (a spark is lit when a cell's z goes over 0.5, counted once per connected-ish blob by only counting cells that had
     // no lit neighbour)
@@ -97,7 +100,7 @@ export default async function (cfg: { calm?: number; pr?: number; steps?: number
       }
       log(`${n}: coral ${coral}  lit ${zc} (sparks so far ${lit})  spent ${jlo}  bmax ${bmax.toFixed(2)}  |u|max ${umax.toFixed(3)}  b on coral ${bh.map((v) => (v / Math.max(1, coral) * 100).toFixed(0)).join(' ')}`);
     }
-    if (cfg.video && n % cfg.video === 0) await saveFrame(`video/f${String(n / cfg.video).padStart(5, '0')}.png`, l, { ri: id, lo: 0, hi: 0.4, scale: 1, mix, caption: `step ${n}  ${cap}` });
-    if (n % 5000 === 0) await saveFrame(`at-${n}.png`, l, { ri: id, lo: 0, hi: 0.4, scale: 1, mix, caption: `step ${n}` });
+    if (cfg.video && n >= (cfg.from ?? 0) && n % cfg.video === 0) await saveFrame(`video/f${String(n / cfg.video).padStart(5, '0')}.png`, l, { ri: id, lo: 0, hi: 0.4, scale: 1, mix, caption: `step ${n}  ${cap}` });
+    if (Math.floor(n / 5000) !== Math.floor((n - dn) / 5000)) await saveFrame(`at-${n}.png`, l, { ri: id, lo: 0, hi: 0.4, scale: 1, mix, caption: `step ${n}` });
   }
 }
