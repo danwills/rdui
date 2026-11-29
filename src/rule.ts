@@ -8751,7 +8751,87 @@ export const U_CAVITY_6: RuleDef = {
   ],
 };
 
-export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6];
+/** Contraption parts: U cavity 6's pieces placed anywhere on a G-cell grid (so the same sizes in cells on any grid:
+ *  the ripples are ~33 cells long whatever the grid), for scenes built out of several. Points are cells. */
+type CpPt = [number, number];
+const cpRect = (G: number, chem: string, value: number, [x0, y0, x1, y1]: number[]): Overlay => ({ chem, op: 'overwrite', fill: { type: 'constant', value }, shape: { type: 'rectangle', x0: x0 / G, y0: y0 / G, x1: x1 / G, y1: y1 / G } });
+const cpDisc = (G: number, chem: string, value: number, [x, y]: number[], r: number): Overlay => ({ chem, op: 'overwrite', fill: { type: 'constant', value }, shape: { type: 'circle', cx: x / G, cy: y / G, r: r / G } });
+const CP_A = 160, CP_B = Math.sqrt(160 * 30), CP_C = Math.sqrt(CP_A * CP_A - CP_B * CP_B);
+const cpEll = (G: number, [cx, cy]: CpPt, chem: string, value: number, band: [number, number], op: Overlay['op'] = 'overwrite'): Overlay => ({ chem, op, fill: { type: 'constant', value }, shape: { type: 'ellipse', cx: cx / G, cy: cy / G, rx: CP_A / G, ry: CP_B / G, band: [band[0] / G, band[1] / G] } });
+/** The open field, with sponge edges 30 cells deep. */
+const cpField = (G: number): Overlay[] => [
+  gjSet('a', 1), gjSet('b', 0), gjSet('k', 0.075), gjSet('sponge', 0.3),
+  cpRect(G, 'sponge', 0.1, [10, 10, G - 10, G - 10]), cpRect(G, 'sponge', 0.03, [20, 20, G - 20, G - 20]), cpRect(G, 'sponge', 0.002, [30, 30, G - 30, G - 30]),
+];
+/** A straight wall (a rectangle of GS wall). */
+const cpWall = (G: number, r: number[]): Overlay[] => [cpRect(G, 'k', 0.057, r), cpRect(G, 'a', 0.4, r), cpRect(G, 'b', 0.3, r)];
+/** Where a cavity's pieces are, centred at c, mirrored left to right with flip: the gate (its sensor outside the wall,
+ *  its source dot inside) at the left end's upper side, door 2 at the right end's lower side, the exit sensor just
+ *  outside it, and the source that fires at the gate above its left end (a return track arrives there from above). */
+const cpAt = ([cx, cy]: CpPt, flip: boolean) => {
+  const f = (dx: number, dy: number): CpPt => [cx + (flip ? -dx : dx), cy + dy];
+  return { sensor: f(-154, -40), gsrc: f(-136, -21), door: f(Math.round(CP_C), 30), exit: f(174, 70), source: f(-171, -82), into: f(-171, -78) };
+};
+/** A cavity: its wall across (from its left end to its right, `span` cells past each, outside the ellipse), the ellipse
+ *  emptied, its wall band, quiet inside, door 2, the gate, the exit sensor and the source. Its A track goes on later
+ *  (cpTracks), over the return tracks. */
+const cpCavity = (G: number, c: CpPt, flip = false, span = 70): Overlay[] => {
+  const p = cpAt(c, flip), [cx, cy] = c;
+  return [
+    ...cpWall(G, [Math.max(30, cx - CP_A - span), cy - 3, Math.min(G - 30, cx + CP_A + span), cy + 3]),
+    cpEll(G, c, 'k', 0.075, [-1e4, 0]), cpEll(G, c, 'a', 1, [-1e4, 0]), cpEll(G, c, 'b', 0, [-1e4, 0]),
+    cpEll(G, c, 'k', 0.057, [-3, 3]), cpEll(G, c, 'a', 0.4, [-3, 3]), cpEll(G, c, 'b', 0.3, [-3, 3]),
+    cpEll(G, c, 'sponge', 0.0005, [-1e4, -3]),
+    cpDisc(G, 'k', 0.05, p.door, 18), cpDisc(G, 'a', 0.4, p.door, 18), cpDisc(G, 'b', 0.3, p.door, 18), cpDisc(G, 'doorm', 1, p.door, 18),
+  ];
+};
+/** The tracks: return (B) tracks as paths (track 2), then each cavity's A track round its wall added on (1, so 3
+ *  where they cross), then the sensors and sources (after the tracks, as they sit on them). */
+const cpTracks = (G: number, cavities: { c: CpPt; flip?: boolean }[], paths: CpPt[][]): Overlay[] => [
+  ...paths.map((pts): Overlay => ({ chem: 'track', op: 'overwrite', fill: { type: 'constant', value: 2 }, shape: { type: 'path', w: 9 / G, points: pts.map(([x, y]) => [x / G, y / G] as [number, number]) } })),
+  ...cavities.map(({ c }) => cpEll(G, c, 'track', 1, [-19, 19], 'add')),
+  ...cavities.flatMap(({ c, flip }) => {
+    const p = cpAt(c, !!flip);
+    return [cpDisc(G, 'det', 0.02, p.sensor, 5), cpDisc(G, 'gsrc', 0.3, p.gsrc, 4), cpDisc(G, 'det', 0.02, p.exit, 5), cpDisc(G, 'gsrc', 0.3, p.source, 4)];
+  }),
+];
+/** A return track's route through its own cavity (U cavity 6's): from the exit sensor down, under door 2 and up into the
+ *  cavity, along its lower half, up, back along its upper half and out through the top. Points as cpAt's (flip). */
+const cpMeander = ([cx, cy]: CpPt, flip = false): CpPt[] => ([[174, 66], [174, 79], [96, 79], [96, 34], [-96, 34], [-96, -34], [44, -34], [44, -106]] as CpPt[]).map(([dx, dy]) => [cx + (flip ? -dx : dx), cy + dy]);
+/** A kick: a green pulse at a, its recovery behind it (from b), on a return track: it heads from b's side to a's. */
+const cpKick = (G: number, a: number[], b: number[]): Overlay[] => [cpRect(G, 'e2', 1, a), cpRect(G, 'r2', 0.25, b)];
+
+/** Ping-pong: Dan's gap-junction idea (two places taking turns, each one's signal setting off the other) with U cavity
+ *  6's pieces. Two cavities, the lower one mirrored, a wall between them. Each one's burst, let out by its door, hits its
+ *  exit sensor, whose green pulse clears its own cavity (the zig-zag through it) and runs on to the other cavity's source:
+ *  that one fires, its gate fills its cavity, and its output sends a pulse back. The bursts take turns for ever. */
+const PP_C1: CpPt = [256, 140], PP_C2: CpPt = [256, 372];
+export const PING_PONG: RuleDef = {
+  ...U_CAVITY_6,
+  name: 'Ping-pong (two cavities taking turns)',
+  description: 'Two of U cavity 6\'s cavities taking turns, a wall between them (the lower one mirrored). Each one\'s burst, let '
+    + 'out by its door, hits its exit sensor (magenta dots are sensors, yellow ones gated sources); the green pulse it starts '
+    + 'zig-zags through its own cavity, emptying it (teal), then runs round to the other cavity\'s source, which fires: that '
+    + 'gate fills that cavity, its door lets the ripples out, and its exit sends a pulse back. One kick (top left) and the two '
+    + 'take turns for ever, each emptied while the other plays. Paint track 1 for red, 2 for green, 3 where they cross.',
+  initial: (() => {
+    const G = 512, a1 = cpAt(PP_C1, false), a2 = cpAt(PP_C2, true);
+    // the top cavity's return: through itself, out of its top, right along y 44, down the right side (over its wall
+    // across and the wall between), left to the bottom cavity's source; the bottom's (mirrored): through itself, out of
+    // its top, left along y 280, up the left side and right along y 34 to the top cavity's source
+    const t1: CpPt[] = [...cpMeander(PP_C1), [300, 44], [470, 44], [470, 262], [a2.into[0], 262], a2.into];
+    const t2: CpPt[] = [...cpMeander(PP_C2, true), [212, 280], [42, 280], [42, 34], [a1.into[0], 34], a1.into];
+    return [
+      ...cpField(G), ...cpWall(G, [30, 253, 482, 259]),
+      ...cpCavity(G, PP_C1), ...cpCavity(G, PP_C2, true),
+      ...cpTracks(G, [{ c: PP_C1 }, { c: PP_C2, flip: true }], [t1, t2]),
+      // the kick: on the bottom cavity's return, heading right along y 34 to the top cavity's source
+      ...cpKick(G, [62, 25, 72, 44], [44, 25, 62, 44]),
+    ];
+  })(),
+};
+
+export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG];
 
 /** The Rules menu's families, in menu order (each built-in rule in one; scenes join their rule's family). */
 export const RULE_FAMILIES: [string, RuleDef[]][] = [
@@ -8765,7 +8845,7 @@ export const RULE_FAMILIES: [string, RuleDef[]][] = [
   ['Fluids', [STABLE_FLUIDS, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, SCHRODINGER_SMOKE_LEAPFROG_SWARM]],
   ['Sand', [SAND_RIPPLES, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES, SAND_DUNES_WIND, SAND_DUNES_DEEPER, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SAND_DUNES_FADING, SAND_DUNES_FADING_2]],
   ['Smoke', [SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, SMOKE_GS, SMOKE_HW]],
-  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6]],
+  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG]],
   ['Other media', [OREGONATOR, NEURAL_FIELD, SWIFT_HOHENBERG_FB, PHYLLOTAXIS]],
   ['Lightning', [LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6]],
   ['Complex Ginzburg–Landau', [CGL_SPIRALS, CGL_FROZEN, CGL_PHASE_TURBULENCE, CGL_DEFECT_TURBULENCE, CGL_FROM_SCHRODINGER]],
