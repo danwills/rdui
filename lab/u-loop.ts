@@ -51,7 +51,7 @@ export const U_LOOP_CLEAR_RULE: R.RuleDef = {
     + `\ndelta_h = ${tB}*hk*max(e2, 0.0)*(1.0 - h) - hd*h;`,
 };
 
-export default async function (cfg: { ignite?: boolean; builtin?: boolean | number; hd?: number; sw?: number; clear?: boolean | 'strip' | 'meander'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
+export default async function (cfg: { ignite?: boolean; builtin?: boolean | number; hd?: number; sw?: number; clear?: boolean | 'strip' | 'meander' | 'meander2'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
   const N = 512, hw = 3, jr = 18, th = jr + 1, tw = 9, cx = 256, cy = 256, A = 160, lat = 30, B = Math.sqrt(A * lat), C = Math.sqrt(A * A - B * B);
   const d2 = [Math.round(cx + C), Math.round(cy + lat)];
   const sdf = (x: number, y: number) => {
@@ -70,6 +70,8 @@ export default async function (cfg: { ignite?: boolean; builtin?: boolean | numb
   const ret = cfg.clear === true ? [[ex[0], ex[1]], ...Array.from({ length: 41 }, (_, k) => wallPt(50 + (130 * k) / 40, -4)), [85, 240], [85, 178]]
     // (meander: up into the cavity, left along y 290, up, right along y 222 and out through the top: longer in the
     // cavity, and its last stretch in it far from the gate, so the gate's burst isn't soaked up as it starts)
+    // (meander2: into the cavity straight from the exit sensor, under door 2, so the clearing starts ~650 steps sooner)
+    : cfg.clear === 'meander2' ? [[ex[0], ex[1]], [ex[0], 335], [352, 335], [352, 290], [160, 290], [160, 222], [300, 222], [300, 150], [85, 150], [85, 178]]
     : cfg.clear === 'meander' ? [[ex[0], ex[1]], [ex[0], 365], [300, 365], [300, 290], [160, 290], [160, 222], [352, 222], [352, 150], [85, 150], [85, 178]]
     : [[ex[0], ex[1]], [ex[0], 365], [300, 365], [300, 150], [85, 150], [85, 178]];
   const segD = (x: number, y: number) => {
