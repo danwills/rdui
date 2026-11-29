@@ -51,7 +51,7 @@ export const U_LOOP_CLEAR_RULE: R.RuleDef = {
     + `\ndelta_h = ${tB}*hk*max(e2, 0.0)*(1.0 - h) - hd*h;`,
 };
 
-export default async function (cfg: { builtin?: boolean; hd?: number; sw?: number; clear?: boolean | 'strip' | 'meander'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
+export default async function (cfg: { ignite?: boolean; builtin?: boolean; hd?: number; sw?: number; clear?: boolean | 'strip' | 'meander'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
   const N = 512, hw = 3, jr = 18, th = jr + 1, tw = 9, cx = 256, cy = 256, A = 160, lat = 30, B = Math.sqrt(A * lat), C = Math.sqrt(A * A - B * B);
   const d2 = [Math.round(cx + C), Math.round(cy + lat)];
   const sdf = (x: number, y: number) => {
@@ -104,7 +104,12 @@ export default async function (cfg: { builtin?: boolean; hd?: number; sw?: numbe
     state[i * S4 + ia] = wall || door ? 0.4 : 1;
     state[i * S4 + ib] = wall || door ? 0.3 : 0;
     // the kick: a B pulse at the exit sensor's end of the return track
-    if (!cfg.noKick && onB && !onA && Math.abs(px - ex[0]) <= tw && py >= ex[1] - tw && py < ex[1] + 10) state[i * S4 + ie2] = 1;
+    // (ignite: the kick near the source instead, on the top of the return track heading left, recovering behind it so
+    // it only goes one way: the first burst comes soon, and after that the exit sensor keeps it going)
+    if (cfg.ignite) {
+      if (onB && !onA && py < 162 && px >= 120 && px < 132) state[i * S4 + ie2] = 1;
+      if (onB && !onA && py < 162 && px >= 132 && px < 152) state[i * S4 + ir2] = 0.25;
+    } else if (!cfg.noKick && onB && !onA && Math.abs(px - ex[0]) <= tw && py >= ex[1] - tw && py < ex[1] + 10) state[i * S4 + ie2] = 1;
   }
   if (!cfg.builtin) l.sim.writeRegion(0, 0, N, N, params, state);
   log(`exit sensor (${ex}), return to the source (${src}); ${crossings} crossing cells`);
