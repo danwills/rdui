@@ -48,6 +48,7 @@ export interface Settings {
   wallsFeed: boolean;
   /** Draw walls over the field (they still work when hidden). */
   showWalls: boolean;
+  showParamMix: boolean;
   /** Show the stats line (fps, steps/s, size, rule, hovered values) over the sim's top left. */
   showStats: boolean;
   /** Custom palette: how many seconds new colours take to blend in (0 = at once). */
@@ -196,6 +197,7 @@ export function defaultSettings(): Settings {
     wallsTrap: false,
     wallsFeed: false,
     showWalls: true,
+    showParamMix: true,
     showStats: false,
     colourBlend: 7,
     customWander: false,
@@ -534,7 +536,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     return el('div', { class: 'steps-box' }, row, el('div', { class: 'buttons' }, afap, fps));
   }
 
-  function checkbox(label: string, key: 'ruleSpeed' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showStats' | 'customWander' | 'customTrueColours', title: string, then?: () => void) {
+  function checkbox(label: string, key: 'ruleSpeed' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showParamMix' | 'showStats' | 'customWander' | 'customTrueColours', title: string, then?: () => void) {
     const input = el('input', { type: 'checkbox' });
     input.addEventListener('change', () => { s[key] = input.checked; then?.(); });
     syncers.push(() => (input.checked = s[key]));
@@ -1159,7 +1161,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     section('View',
       palettePicker(),
       select('mode', 'viewMode', () => [['reagent', 'reagent'], ['outlines', 'reagent + param outlines'], ['params', 'parameter map']]).row,
-      el('div', { class: 'checks' }, showWallsBox(), checkbox('show stats', 'showStats', 'show the stats line over the sim (fps, steps/s, size, rule, and the values under the pointer); never shown fullscreen')),
+      el('div', { class: 'checks' }, showWallsBox(), checkbox('show painted', 'showParamMix', 'show the painted tracks, sensors and sources a rule colours in (custom palette; only rules that ask for it)', sync), checkbox('show stats', 'showStats', 'show the stats line over the sim (fps, steps/s, size, rule, and the values under the pointer); never shown fullscreen')),
       showRows,
       tintRows,
       hueRows,

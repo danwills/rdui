@@ -31,7 +31,8 @@ struct View {
   fleck: vec4<f32>,       // fleck palettes: the range (low, high) a, b and c are mapped through first; z, the intensity lightness and chroma are scaled by
   custom: array<vec4<f32>, 64>, // custom palette, per reagent (up to 32): (low, high, power, on), (r, g, b, -)
   customGrade: vec4<f32>,       // custom palette: contrast, saturation, gamma applied to the sum
-  showWalls: vec4<f32>,         // x: 1 draws walls, 0 hides them
+  showWalls: vec4<f32>,         // x: 1 draws walls, 0 hides them; y: how many paramMix entries
+  paramMix: array<vec4<f32>, 16>, // custom palette, painted params added in too (up to 8): (slot, low, high, -), (r, g, b, -)
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -140,6 +141,11 @@ fn customColor(g: vec2<f32>) -> vec3<f32> {
       let t = norm(sampleReagent(g, r), a.x, a.y);
       c += pow(t, max(a.z, 1e-3)) * view.custom[2u * r + 1u].rgb;
     }
+  }
+  // painted params a rule asks to show (tracks, sensors, sources), each fitted and coloured the same way
+  for (var k = 0u; k < min(u32(view.showWalls.y), 8u); k++) {
+    let m = view.paramMix[2u * k];
+    c += norm(sampleParam(g, u32(m.x)), m.y, m.z) * view.paramMix[2u * k + 1u].rgb;
   }
   c = pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(max(view.customGrade.z, 1e-3)));
   c = (c - 0.5) * view.customGrade.x + 0.5;

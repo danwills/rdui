@@ -51,7 +51,7 @@ export const U_LOOP_CLEAR_RULE: R.RuleDef = {
     + `\ndelta_h = ${tB}*hk*max(e2, 0.0)*(1.0 - h) - hd*h;`,
 };
 
-export default async function (cfg: { hd?: number; sw?: number; clear?: boolean | 'strip'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
+export default async function (cfg: { builtin?: boolean; hd?: number; sw?: number; clear?: boolean | 'strip'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
   const N = 512, hw = 3, jr = 18, th = jr + 1, tw = 9, cx = 256, cy = 256, A = 160, lat = 30, B = Math.sqrt(A * lat), C = Math.sqrt(A * A - B * B);
   const d2 = [Math.round(cx + C), Math.round(cy + lat)];
   const sdf = (x: number, y: number) => {
@@ -77,7 +77,8 @@ export default async function (cfg: { hd?: number; sw?: number; clear?: boolean 
     }
     return best;
   };
-  const l = await makeLab(cfg.clear ? U_LOOP_CLEAR_RULE : U_LOOP_RULE, N, { pin: 2, ...(cfg.absorb !== undefined ? { absorb: cfg.absorb } : {}), ...(cfg.hd !== undefined ? { hd: cfg.hd } : {}), ...(cfg.sw !== undefined ? { sw: cfg.sw } : {}), ...cfg.g }, 'rest');
+  // (builtin: U cavity 4 from its own layout, the strip clearing's)
+  const l = cfg.builtin ? await makeLab(R.U_CAVITY_4, N, {}, 'initial') : await makeLab(cfg.clear ? U_LOOP_CLEAR_RULE : U_LOOP_RULE, N, { pin: 2, ...(cfg.absorb !== undefined ? { absorb: cfg.absorb } : {}), ...(cfg.hd !== undefined ? { hd: cfg.hd } : {}), ...(cfg.sw !== undefined ? { sw: cfg.sw } : {}), ...cfg.g }, 'rest');
   const { state, params } = await l.sim.readRegion(0, 0, N, N);
   const S4 = l.layout.S * 4, P4 = l.layout.P * 4, pn = l.layout.paramNames, rg = l.layout.reagents;
   const P = (n: string) => pn.indexOf(n), Rg = (n: string) => rg.indexOf(n);
@@ -102,7 +103,7 @@ export default async function (cfg: { hd?: number; sw?: number; clear?: boolean 
     // the kick: a B pulse at the exit sensor's end of the return track
     if (!cfg.noKick && onB && !onA && Math.abs(px - ex[0]) <= tw && py >= ex[1] - tw && py < ex[1] + 10) state[i * S4 + ie2] = 1;
   }
-  l.sim.writeRegion(0, 0, N, N, params, state);
+  if (!cfg.builtin) l.sim.writeRegion(0, 0, N, N, params, state);
   log(`exit sensor (${ex}), return to the source (${src}); ${crossings} crossing cells`);
   const disc = (s: Float32Array, [ox, oy]: number[], r: number, ri: number) => {
     let n = 0, sum = 0;
@@ -121,7 +122,7 @@ export default async function (cfg: { hd?: number; sw?: number; clear?: boolean 
     { ri: iu, lo: 0, hi: 0.4, abs: true, color: [50, 120, 255] as [number, number, number] },
     { ri: ir, lo: 0, hi: 0.35, color: [110, 35, 25] as [number, number, number] }, { ri: ir2, lo: 0, hi: 0.35, color: [25, 90, 35] as [number, number, number] },
     { ri: ie, lo: 0, hi: 1, color: [255, 80, 40] as [number, number, number] }, { ri: ie2, lo: 0, hi: 1, color: [80, 255, 90] as [number, number, number] },
-    ...(cfg.clear ? [{ ri: rg.indexOf('h'), lo: 0, hi: 1, color: [0, 160, 150] as [number, number, number] }] : []),
+    ...(cfg.clear || cfg.builtin ? [{ ri: rg.indexOf('h'), lo: 0, hi: 1, color: [0, 160, 150] as [number, number, number] }] : []),
     { ri: idet, lo: 0, hi: 0.02, color: [255, 0, 255] as [number, number, number], param: true }, { ri: igs, lo: 0, hi: 0.3, color: [255, 230, 0] as [number, number, number], param: true },
   ];
   for (let n = every; n <= steps; n += every) {

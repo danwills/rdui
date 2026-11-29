@@ -1539,6 +1539,7 @@ async function init() {
       fleckGain: s.fleckGain,
       ...blendedCustom(),
       showWalls: s.showWalls,
+      paramMix: s.showParamMix ? (rule.view.paramMix ?? []).map((m) => ({ slot: layoutOf(rule).paramNames.indexOf(m.param), low: m.low ?? 0, high: m.high, color: m.color })).filter((m) => m.slot >= 0) : [],
       // param map / outline colours go red, green, blue, orange in this order: absorbing walls red, reflecting
       // walls green, potential V blue, damping gamma (or traps, once drawn) orange, whatever order a scene lists them in
       paramSlots: [...rule.paintable].sort((a, b) => colourRank(a) - colourRank(b)).slice(0, 4).map((n) => {
