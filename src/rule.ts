@@ -98,6 +98,10 @@ export type Shape =
   | { type: 'everywhere' }
   | { type: 'rectangle'; x0: number; y0: number; x1: number; y1: number } // normalized, y down
   | { type: 'circle'; cx: number; cy: number; r: number }
+  // an ellipse (rx across, ry down, both as fractions of the grid's larger side, like a circle's r); with band, only the
+  // cells whose signed distance to its outline (negative inside, also in those units) lies in [band[0], band[1]]: a
+  // wall of even thickness along it, say
+  | { type: 'ellipse'; cx: number; cy: number; rx: number; ry: number; band?: [number, number] }
   | { type: 'spots'; count: number; minSize: number; maxSize: number; seed: number }; // cells; same seed → same spots
 
 export interface Overlay {
@@ -664,6 +668,17 @@ function shapeCells(shape: Shape, w: number, h: number, salt: number): number[] 
     case 'circle': {
       const r = shape.r * Math.max(w, h), cx = shape.cx * w, cy = shape.cy * h;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) out.push(y * w + x);
+      break;
+    }
+    case 'ellipse': {
+      const L = Math.max(w, h), a = shape.rx * L, b = shape.ry * L, cx = shape.cx * w, cy = shape.cy * h;
+      const [lo, hi] = shape.band ? [shape.band[0] * L, shape.band[1] * L] : [-Infinity, 0];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        // (|q| - 1) / |grad |q||, q = (x/a, y/b): the distance to the outline, close to exact near it
+        const dx = x + 0.5 - cx, dy = y + 0.5 - cy, q = Math.hypot(dx / a, dy / b) || 1e-9;
+        const d = (q - 1) / (Math.hypot(dx / (a * a * q), dy / (b * b * q)) || 1e-9);
+        if (d >= lo && d <= hi) out.push(y * w + x);
+      }
       break;
     }
     case 'spots': {
@@ -8400,7 +8415,40 @@ export const U_CAVITY: RuleDef = {
   ],
 };
 
-export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY];
+/** U cavity 2: the cavity an ellipse, so the ripples that come in by door 1, next to one focus, gather after bouncing
+ *  off its wall at the other focus, where door 2 is: ~4.4x as much gets out into the lower section as from U cavity's
+ *  rectangle, about as much getting in (lab/u-ellipse.ts). The source faces door 1 (at the top middle, its ripples
+ *  swept past a door on the cavity's side and next to nothing got in). */
+const ucE = (band?: [number, number]) => ({ type: 'ellipse' as const, cx: 0.5, cy: 0.5, rx: 160 / 512, ry: Math.sqrt(160 * 30) / 512, ...(band ? { band: band.map((v) => v / 512) as [number, number] } : {}) });
+const ucESet = (chem: string, value: number, band: [number, number]): Overlay => ({ chem, op: 'overwrite', fill: { type: 'constant', value }, shape: ucE(band) });
+export const U_CAVITY_2: RuleDef = {
+  ...U_CAVITY,
+  name: 'U cavity 2 (an elliptical cavity)',
+  description: 'U cavity with the cavity an ellipse. The source (top left) sends ripples at the door on its upper left, next '
+    + 'to one of its foci; the ellipse\'s wall gathers what comes in at the other focus, by the door on its lower right, which '
+    + 'opens half a lap of the pulse later and lets the ripples out round the corner into the lower section. Paint e on the '
+    + 'track for more pulses, b or k for walls and doors, emit for sources.',
+  // on a 512 grid: the ellipse about (256, 256), 160 across and 69 down from the centre, its foci at x 256 ± 144; door 1
+  // at (112, 226), door 2 at (400, 286) (the ends of the latus rectum, 30 from the foci); the wall across at y 256
+  initial: [
+    gjSet('a', 1), gjSet('b', 0), gjSet('k', 0.075),
+    gjSet('sponge', 0.3), gjSet('sponge', 0.1, undefined, [10, 10, 502, 502]), gjSet('sponge', 0.03, undefined, [20, 20, 492, 492]),
+    gjSet('sponge', 0.002, undefined, [30, 30, 482, 482]),
+    ...ucWall([30, 253, 482, 259]),
+    ucESet('k', 0.075, [-1e4, 0]), ucESet('a', 1, [-1e4, 0]), ucESet('b', 0, [-1e4, 0]),
+    ucESet('k', 0.057, [-3, 3]), ucESet('a', 0.4, [-3, 3]), ucESet('b', 0.3, [-3, 3]),
+    // (inside the cavity the wave lasts longer, to bounce round)
+    ucESet('sponge', 0.0005, [-1e4, -3]),
+    ...ucDoor(112, 226), ...ucDoor(400, 286),
+    ucESet('track', 1, [-19, 19]),
+    gjSet('emit', 0.3, [60, 170, 4]),
+    // the pulse just before door 1 (anticlockwise of it), heading clockwise, the track behind it refractory
+    gjSet('r', 0.25, [96, 252, 19]), gjSet('r', 0.25, [97, 264, 19]), gjSet('r', 0.25, [103, 276, 19]),
+    gjSet('e', 1, [105, 233, 14]), gjSet('r', 0, [105, 233, 14]),
+  ],
+};
+
+export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2];
 
 /** The Rules menu's families, in menu order (each built-in rule in one; scenes join their rule's family). */
 export const RULE_FAMILIES: [string, RuleDef[]][] = [
@@ -8414,7 +8462,7 @@ export const RULE_FAMILIES: [string, RuleDef[]][] = [
   ['Fluids', [STABLE_FLUIDS, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, SCHRODINGER_SMOKE_LEAPFROG_SWARM]],
   ['Sand', [SAND_RIPPLES, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES, SAND_DUNES_WIND, SAND_DUNES_DEEPER, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SAND_DUNES_FADING, SAND_DUNES_FADING_2]],
   ['Smoke', [SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, SMOKE_GS, SMOKE_HW]],
-  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY]],
+  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2]],
   ['Other media', [OREGONATOR, NEURAL_FIELD, SWIFT_HOHENBERG_FB, PHYLLOTAXIS]],
   ['Lightning', [LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6]],
   ['Complex Ginzburg–Landau', [CGL_SPIRALS, CGL_FROZEN, CGL_PHASE_TURBULENCE, CGL_DEFECT_TURBULENCE, CGL_FROM_SCHRODINGER]],
