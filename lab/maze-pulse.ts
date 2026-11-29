@@ -18,7 +18,7 @@ const RULE: R.RuleDef = {
   paintable: ['pace'],
   formula: `delta_c = Dc*laplacian_c - c*d*d + F*(1.0 - c);
 delta_d = Dd*laplacian_d + c*d*d - (F + k)*d;
-delta_e = smoothstep(lo, hi, d)*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + pace*step(0.97, fract(clock/period))) - (1.0 - smoothstep(lo, hi, d))*e;
+delta_e = smoothstep(lo, hi, d)*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + pace*step(0.97, clock/period - floor(clock/period))) - (1.0 - smoothstep(lo, hi, d))*e;
 delta_r = smoothstep(lo, hi, d)*eps*(e - gr*r) - (1.0 - smoothstep(lo, hi, d))*r;
 delta_clock = 1.0;`,
   view: { reagent: 'd', low: 0, high: 0.4 }, initial: [],
