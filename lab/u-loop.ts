@@ -1,0 +1,111 @@
+// node lab/run.mjs u-loop '{}'
+// The whole contraption closed into one loop, with two pulse types so its tracks can cross. U cavity 3's wave gate and
+// elliptical cavity, but no source loop: the waves leaving by door 2 hit an exit sensor in the lower section, which
+// starts a type-B pulse on a return track; that runs up through the cavity (crossing the ellipse's type-A track at its
+// bottom and top, and both walls) and across to a gated source by the wave gate, which fires the next burst: the gate
+// starts an A pulse round the ellipse, that opens door 2, the waves leave, the exit sensor fires... One kick (a B
+// pulse at the exit sensor) and it should keep going.
+// The track value: 1 = A, 2 = B, 3 = both (a crossing), 4 = an A to B join, 5 = a B to A join (a converter of strength
+// xk), so the converters need no paintables of their own and the rule fits in 7.
+import * as R from '../src/rule';
+import { makeLab, saveFrame, log } from './lab';
+
+// (the track masks, from steps of the track value)
+const s = (v: number) => `step(${v}, track)`;
+const tA = `(${s(0.5)} - ${s(1.5)} + ${s(2.5)})`, tB = s(1.5), xab = `(${s(3.5)} - ${s(4.5)})`, xba = s(4.5);
+export const U_LOOP_RULE: R.RuleDef = {
+  ...R.U_CAVITY_3,
+  name: 'U loop (lab)',
+  reagents: ['a', 'b', 'u', 'v', 'e', 'r', 'e2', 'r2', 'clock'],
+  rest: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+  seed: [0.5, 0.25, null, null, 1, null, null, null, null],
+  seedNoise: [0, 0.25, 0, 0, 0, 0, 0, 0, 0],
+  params: [...R.U_CAVITY_3.params.map((p) => (p.name === 'track' ? { ...p, max: 5 } : p)), { name: 'xk', value: 0.05, min: 0, max: 0.2 }],
+  formula: `delta_a = D * D_a * laplacian_a - a*b*b + F*(1.0 - a);
+delta_b = D * D_b * laplacian_b + a*b*b - (F + k)*b + (b/(1.0 + timestep*doorm*door_kill*max(e + e2, 0.0)) - b)/timestep;
+delta_e = ${tA}*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + det*min(sg*u*u, 1.0) + xk*${xba}*max(e2 - 0.5, 0.0)) - (1.0 - ${tA})*e;
+delta_r = ${tA}*eps*(e - gr*r) - (1.0 - ${tA})*r;
+delta_e2 = ${tB}*(D_e*laplacian_e2 + ce*(e2*(1.0 - e2)*(e2 - ea) - r2) + det*min(sg*u*u, 1.0) + xk*${xab}*max(e - 0.5, 0.0)) - (1.0 - ${tB})*e2;
+delta_r2 = ${tB}*eps*(e2 - gr*r2) - (1.0 - ${tB})*r2;
+delta_v = ((v + timestep*(c2*laplacian_u - pin*b*u + (emit + gsrc*(max(e, 0.0) + max(e2, 0.0)))*sin(omega*clock)))/(1.0 + timestep*(sponge + wall*b)) - v)/timestep;
+delta_u = (v + timestep*(c2*laplacian_u - pin*b*u + (emit + gsrc*(max(e, 0.0) + max(e2, 0.0)))*sin(omega*clock)))/(1.0 + timestep*(sponge + wall*b)) - sponge*u;
+delta_clock = 1.0;`,
+  initial: [],
+};
+
+export default async function (cfg: { steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
+  const N = 512, hw = 3, jr = 18, th = jr + 1, tw = 9, cx = 256, cy = 256, A = 160, lat = 30, B = Math.sqrt(A * lat), C = Math.sqrt(A * A - B * B);
+  const d2 = [Math.round(cx + C), Math.round(cy + lat)];
+  const sdf = (x: number, y: number) => {
+    const qx = (x - cx) / A, qy = (y - cy) / B, q = Math.hypot(qx, qy) || 1e-9;
+    return (q - 1) / (Math.hypot((x - cx) / (A * A * q), (y - cy) / (B * B * q)) || 1e-9);
+  };
+  const sens = [102, 216], gIn = [120, 235];
+  // the return track: from the exit sensor up through the cavity, then left along the top to the source by the gate
+  const ex = cfg.exit ?? [300, 352], ret = [[ex[0], ex[1]], [ex[0], 150], [85, 150], [85, 178]], src = [85, 174];
+  const segD = (x: number, y: number) => {
+    let best = 1e9;
+    for (let k = 0; k + 1 < ret.length; k++) {
+      const [ax, ay] = ret[k], [bx, by] = ret[k + 1], dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+      best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+    }
+    return best;
+  };
+  const l = await makeLab(U_LOOP_RULE, N, { pin: 2, ...cfg.g }, 'rest');
+  const { state, params } = await l.sim.readRegion(0, 0, N, N);
+  const S4 = l.layout.S * 4, P4 = l.layout.P * 4, pn = l.layout.paramNames, rg = l.layout.reagents;
+  const P = (n: string) => pn.indexOf(n), Rg = (n: string) => rg.indexOf(n);
+  const ia = Rg('a'), ib = Rg('b'), iu = Rg('u'), ie = Rg('e'), ir = Rg('r'), ie2 = Rg('e2'), ir2 = Rg('r2');
+  let crossings = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, px = x + 0.5, py = y + 0.5, edge = Math.min(x, N - 1 - x, y, N - 1 - y), d = sdf(px, py);
+    const wall = Math.abs(d) <= hw || (Math.abs(py - cy) <= hw && d > 0 && px > 30 && px < N - 30);
+    const door = Math.hypot(px - d2[0], py - d2[1]) <= jr;
+    params[i * P4 + P('sponge')] = (d < -hw ? 0.0005 : 0.002) + (edge < 30 ? 0.3 * ((30 - edge) / 30) ** 2 : 0);
+    params[i * P4 + P('k')] = door ? 0.05 : wall ? 0.057 : 0.075;
+    params[i * P4 + P('doorm')] = door ? 1 : 0;
+    const onA = Math.abs(d) <= th, onB = segD(px, py) <= tw;
+    params[i * P4 + P('track')] = onA && onB ? 3 : onA ? 1 : onB ? 2 : 0;
+    if (onA && onB) crossings++;
+    if (Math.hypot(px - sens[0], py - sens[1]) <= 5) params[i * P4 + P('det')] = 0.02;
+    if (Math.hypot(px - ex[0], py - ex[1] + 4) <= 5) params[i * P4 + P('det')] = 0.02;
+    if (Math.hypot(px - gIn[0], py - gIn[1]) <= 4) params[i * P4 + P('gsrc')] = 0.3;
+    if (Math.hypot(px - src[0], py - src[1]) <= 4) params[i * P4 + P('gsrc')] = 0.3;
+    state[i * S4 + ia] = wall || door ? 0.4 : 1;
+    state[i * S4 + ib] = wall || door ? 0.3 : 0;
+    // the kick: a B pulse at the exit sensor's end of the return track
+    if (!cfg.noKick && onB && !onA && py > ex[1] - 14 && py <= ex[1]) state[i * S4 + ie2] = 1;
+  }
+  l.sim.writeRegion(0, 0, N, N, params, state);
+  log(`exit sensor (${ex}), return to the source (${src}); ${crossings} crossing cells`);
+  const disc = (s: Float32Array, [ox, oy]: number[], r: number, ri: number) => {
+    let n = 0, sum = 0;
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) { n++; sum += s[((oy + y) * N + ox + x) * S4 + ri]; }
+    return sum / n;
+  };
+  const watch: [string, number[], number, number, boolean][] = [['source', src, 3, ie2, false], ['gate', gIn, 3, ie, false], ['door 2', d2, jr, ib, true], ['exit', [ex[0], ex[1] - 4], 3, ie2, false], ['B over the top crossing', [ex[0], 190], 3, ie2, false]];
+  const on = watch.map(() => false), fires: number[][] = watch.map(() => []);
+  const steps = cfg.steps ?? 14000, every = cfg.every ?? 50;
+  let bad = 0;
+  const it = P('track'), idet = P('det'), igs = P('gsrc');
+  const mix = [
+    { ri: it, lo: 0, hi: 12, color: [255, 255, 255] as [number, number, number], param: true },
+    { ri: ib, lo: 0, hi: 0.3, color: [170, 170, 160] as [number, number, number] },
+    { ri: iu, lo: 0, hi: 0.4, abs: true, color: [50, 120, 255] as [number, number, number] },
+    { ri: ir, lo: 0, hi: 0.35, color: [110, 35, 25] as [number, number, number] }, { ri: ir2, lo: 0, hi: 0.35, color: [25, 90, 35] as [number, number, number] },
+    { ri: ie, lo: 0, hi: 1, color: [255, 80, 40] as [number, number, number] }, { ri: ie2, lo: 0, hi: 1, color: [80, 255, 90] as [number, number, number] },
+    { ri: idet, lo: 0, hi: 0.02, color: [255, 0, 255] as [number, number, number], param: true }, { ri: igs, lo: 0, hi: 0.3, color: [255, 230, 0] as [number, number, number], param: true },
+  ];
+  for (let n = every; n <= steps; n += every) {
+    await l.run(every);
+    const { state: st } = await l.read();
+    if (!Number.isFinite(st[(256 * N + 256) * S4 + iu])) bad++;
+    watch.forEach(([, p, r, ri, low], j) => { const v = low ? disc(st, p, r, ri) < 0.12 : disc(st, p, r, ri) > 0.3; if (v && !on[j]) fires[j].push(n); on[j] = v; });
+    if (cfg.video && n % cfg.video === 0)
+      await saveFrame(`video/f${String(n / cfg.video).padStart(5, '0')}.png`, l, { ri: ib, lo: 0, hi: 1, scale: 1, mix,
+        caption: `step ${n}  red: pulse A  green: pulse B  blue: waves  magenta: sensors  yellow: sources` });
+  }
+  watch.forEach(([name], j) => log(`${name}: ${fires[j].join(' ') || '-'}`));
+  log(`SUMMARY${bad ? ' NaN!' : ''} source fired ${fires[0].length}x`);
+  await saveFrame('u-loop.png', l, { ri: ib, lo: 0, hi: 1, scale: 1, mix, caption: `step ${steps}` });
+}
