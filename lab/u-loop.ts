@@ -51,7 +51,7 @@ export const U_LOOP_CLEAR_RULE: R.RuleDef = {
     + `\ndelta_h = ${tB}*hk*max(e2, 0.0)*(1.0 - h) - hd*h;`,
 };
 
-export default async function (cfg: { ignite?: boolean; builtin?: boolean; hd?: number; sw?: number; clear?: boolean | 'strip' | 'meander'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
+export default async function (cfg: { ignite?: boolean; builtin?: boolean | number; hd?: number; sw?: number; clear?: boolean | 'strip' | 'meander'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
   const N = 512, hw = 3, jr = 18, th = jr + 1, tw = 9, cx = 256, cy = 256, A = 160, lat = 30, B = Math.sqrt(A * lat), C = Math.sqrt(A * A - B * B);
   const d2 = [Math.round(cx + C), Math.round(cy + lat)];
   const sdf = (x: number, y: number) => {
@@ -81,7 +81,7 @@ export default async function (cfg: { ignite?: boolean; builtin?: boolean; hd?: 
     return best;
   };
   // (builtin: U cavity 4 from its own layout, the strip clearing's)
-  const l = cfg.builtin ? await makeLab(R.U_CAVITY_4, N, {}, 'initial') : await makeLab(cfg.clear ? U_LOOP_CLEAR_RULE : U_LOOP_RULE, N, { pin: 2, ...(cfg.absorb !== undefined ? { absorb: cfg.absorb } : {}), ...(cfg.hd !== undefined ? { hd: cfg.hd } : {}), ...(cfg.sw !== undefined ? { sw: cfg.sw } : {}), ...cfg.g }, 'rest');
+  const l = cfg.builtin ? await makeLab(R.BUILTIN_RULES[cfg.builtin === true ? 129 : cfg.builtin], N, {}, 'initial') : await makeLab(cfg.clear ? U_LOOP_CLEAR_RULE : U_LOOP_RULE, N, { pin: 2, ...(cfg.absorb !== undefined ? { absorb: cfg.absorb } : {}), ...(cfg.hd !== undefined ? { hd: cfg.hd } : {}), ...(cfg.sw !== undefined ? { sw: cfg.sw } : {}), ...cfg.g }, 'rest');
   const { state, params } = await l.sim.readRegion(0, 0, N, N);
   const S4 = l.layout.S * 4, P4 = l.layout.P * 4, pn = l.layout.paramNames, rg = l.layout.reagents;
   const P = (n: string) => pn.indexOf(n), Rg = (n: string) => rg.indexOf(n);
