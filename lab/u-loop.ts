@@ -33,7 +33,7 @@ delta_clock = 1.0;`,
   initial: [],
 };
 
-export default async function (cfg: { steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
+export default async function (cfg: { exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
   const N = 512, hw = 3, jr = 18, th = jr + 1, tw = 9, cx = 256, cy = 256, A = 160, lat = 30, B = Math.sqrt(A * lat), C = Math.sqrt(A * A - B * B);
   const d2 = [Math.round(cx + C), Math.round(cy + lat)];
   const sdf = (x: number, y: number) => {
@@ -41,8 +41,9 @@ export default async function (cfg: { steps?: number; every?: number; video?: nu
     return (q - 1) / (Math.hypot((x - cx) / (A * A * q), (y - cy) / (B * B * q)) || 1e-9);
   };
   const sens = [102, 216], gIn = [120, 235];
-  // the return track: from the exit sensor up through the cavity, then left along the top to the source by the gate
-  const ex = cfg.exit ?? [300, 352], ret = [[ex[0], ex[1]], [ex[0], 150], [85, 150], [85, 178]], src = [85, 174];
+  // the return track: from the exit sensor (just outside door 2, where the waves come out) down and left under the
+  // cavity, up through it, then left along the top to the source by the gate
+  const ex = cfg.exit ?? [430, 322], ret = [[ex[0], ex[1]], [ex[0], 365], [300, 365], [300, 150], [85, 150], [85, 178]], src = [85, 174];
   const segD = (x: number, y: number) => {
     let best = 1e9;
     for (let k = 0; k + 1 < ret.length; k++) {
@@ -68,13 +69,13 @@ export default async function (cfg: { steps?: number; every?: number; video?: nu
     params[i * P4 + P('track')] = onA && onB ? 3 : onA ? 1 : onB ? 2 : 0;
     if (onA && onB) crossings++;
     if (Math.hypot(px - sens[0], py - sens[1]) <= 5) params[i * P4 + P('det')] = 0.02;
-    if (Math.hypot(px - ex[0], py - ex[1] + 4) <= 5) params[i * P4 + P('det')] = 0.02;
+    if (Math.hypot(px - ex[0], py - ex[1] - 4) <= 5) params[i * P4 + P('det')] = cfg.exDet ?? 0.02;
     if (Math.hypot(px - gIn[0], py - gIn[1]) <= 4) params[i * P4 + P('gsrc')] = 0.3;
     if (Math.hypot(px - src[0], py - src[1]) <= 4) params[i * P4 + P('gsrc')] = 0.3;
     state[i * S4 + ia] = wall || door ? 0.4 : 1;
     state[i * S4 + ib] = wall || door ? 0.3 : 0;
     // the kick: a B pulse at the exit sensor's end of the return track
-    if (!cfg.noKick && onB && !onA && py > ex[1] - 14 && py <= ex[1]) state[i * S4 + ie2] = 1;
+    if (!cfg.noKick && onB && !onA && Math.abs(px - ex[0]) <= tw && py >= ex[1] - tw && py < ex[1] + 10) state[i * S4 + ie2] = 1;
   }
   l.sim.writeRegion(0, 0, N, N, params, state);
   log(`exit sensor (${ex}), return to the source (${src}); ${crossings} crossing cells`);
@@ -83,10 +84,10 @@ export default async function (cfg: { steps?: number; every?: number; video?: nu
     for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) { n++; sum += s[((oy + y) * N + ox + x) * S4 + ri]; }
     return sum / n;
   };
-  const watch: [string, number[], number, number, boolean][] = [['source', src, 3, ie2, false], ['gate', gIn, 3, ie, false], ['door 2', d2, jr, ib, true], ['exit', [ex[0], ex[1] - 4], 3, ie2, false], ['B over the top crossing', [ex[0], 190], 3, ie2, false]];
+  const watch: [string, number[], number, number, boolean][] = [['source', src, 3, ie2, false], ['gate', gIn, 3, ie, false], ['door 2', d2, jr, ib, true], ['exit', [ex[0], ex[1] + 4], 3, ie2, false], ['B over the top crossing', [300, 190], 3, ie2, false]];
   const on = watch.map(() => false), fires: number[][] = watch.map(() => []);
   const steps = cfg.steps ?? 14000, every = cfg.every ?? 50;
-  let bad = 0;
+  let bad = 0, uMax = 0;
   const it = P('track'), idet = P('det'), igs = P('gsrc');
   const mix = [
     { ri: it, lo: 0, hi: 12, color: [255, 255, 255] as [number, number, number], param: true },
@@ -100,12 +101,13 @@ export default async function (cfg: { steps?: number; every?: number; video?: nu
     await l.run(every);
     const { state: st } = await l.read();
     if (!Number.isFinite(st[(256 * N + 256) * S4 + iu])) bad++;
+    uMax = Math.max(uMax, Math.abs(st[((ex[1] + 4) * N + ex[0]) * S4 + iu]));
     watch.forEach(([, p, r, ri, low], j) => { const v = low ? disc(st, p, r, ri) < 0.12 : disc(st, p, r, ri) > 0.3; if (v && !on[j]) fires[j].push(n); on[j] = v; });
     if (cfg.video && n % cfg.video === 0)
       await saveFrame(`video/f${String(n / cfg.video).padStart(5, '0')}.png`, l, { ri: ib, lo: 0, hi: 1, scale: 1, mix,
         caption: `step ${n}  red: pulse A  green: pulse B  blue: waves  magenta: sensors  yellow: sources` });
   }
   watch.forEach(([name], j) => log(`${name}: ${fires[j].join(' ') || '-'}`));
-  log(`SUMMARY${bad ? ' NaN!' : ''} source fired ${fires[0].length}x`);
+  log(`SUMMARY${bad ? ' NaN!' : ''} source fired ${fires[0].length}x; largest |u| at the exit sensor ${uMax.toExponential(2)}`);
   await saveFrame('u-loop.png', l, { ri: ib, lo: 0, hi: 1, scale: 1, mix, caption: `step ${steps}` });
 }
