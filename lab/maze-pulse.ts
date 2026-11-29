@@ -1,9 +1,9 @@
 // node lab/run.mjs maze-pulse '{}'
 // Tracks the sim grows itself: a Gray-Scott labyrinth (c, d at F 0.04, k 0.062: stripes ~20 wide that fill the field)
-// grown from a seed, its stripes the track (m = smoothstep(lo, hi, d)) for the excitable pulses (e, r as on the
+// grown from a seed, its stripes the track (m = abs(inv - smoothstep(lo, hi, d))) for the excitable pulses (e, r as on the
 // contraptions' tracks). A pacemaker dot near the seed kicks a pulse every `period` steps: does each one follow the
 // maze out (splitting at its forks, dying where two meet), how far does it get, and does it keep doing so as the maze
-// grows and shifts? Logged per pulse: the share of the maze it reached (e over 0.3 at some point) and how far out.
+// grows and shifts? (inv 1: the track where d is low instead, the channels between spots or holes.) Logged per pulse: the share of the maze it reached (e over 0.3 at some point) and how far out.
 import * as R from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
@@ -14,12 +14,12 @@ const RULE: R.RuleDef = {
     { name: 'lo', value: 0.12, min: 0, max: 1 }, { name: 'hi', value: 0.25, min: 0, max: 1 },
     { name: 'D_e', value: 0.2, min: 0, max: 0.25 }, { name: 'ce', value: 0.5, min: 0, max: 2 }, { name: 'ea', value: 0.05, min: 0, max: 1 },
     { name: 'eps', value: 0.0005, min: 0, max: 0.1 }, { name: 'gr', value: 2.5, min: 0, max: 10 },
-    { name: 'pace', value: 0, min: 0, max: 1 }, { name: 'period', value: 3000, min: 100, max: 20000 }],
+    { name: 'inv', value: 0, min: 0, max: 1 }, { name: 'pace', value: 0, min: 0, max: 1 }, { name: 'period', value: 3000, min: 100, max: 20000 }],
   paintable: ['pace'],
   formula: `delta_c = Dc*laplacian_c - c*d*d + F*(1.0 - c);
 delta_d = Dd*laplacian_d + c*d*d - (F + k)*d;
-delta_e = smoothstep(lo, hi, d)*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + pace*step(0.97, clock/period - floor(clock/period))) - (1.0 - smoothstep(lo, hi, d))*e;
-delta_r = smoothstep(lo, hi, d)*eps*(e - gr*r) - (1.0 - smoothstep(lo, hi, d))*r;
+delta_e = abs(inv - smoothstep(lo, hi, d))*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + pace*step(0.97, clock/period - floor(clock/period))) - (1.0 - abs(inv - smoothstep(lo, hi, d)))*e;
+delta_r = abs(inv - smoothstep(lo, hi, d))*eps*(e - gr*r) - (1.0 - abs(inv - smoothstep(lo, hi, d)))*r;
 delta_clock = 1.0;`,
   view: { reagent: 'd', low: 0, high: 0.4 }, initial: [],
 };
@@ -51,7 +51,7 @@ export default async function (cfg: { steps?: number; grow?: number; period?: nu
     if (n >= grow && k !== pulse) {
       if (pulse >= 0) {
         let maze = 0, got = 0, far = 0;
-        for (let i = 0; i < N * N; i++) if (st[i * S4 + 1] > 0.2) { maze++; if (reach[i]) { got++; far = Math.max(far, Math.hypot((i % N) - 256, Math.floor(i / N) - 256)); } }
+        for (let i = 0; i < N * N; i++) if ((st[i * S4 + 1] > 0.2) !== !!cfg.g?.inv) { maze++; if (reach[i]) { got++; far = Math.max(far, Math.hypot((i % N) - 256, Math.floor(i / N) - 256)); } }
         log(`pulse ${pulse} (from ${grow + pulse * period}): reached ${(got / Math.max(1, maze) * 100).toFixed(0)}% of the maze (${maze} cells), out to ${far.toFixed(0)}`);
       }
       pulse = k; reach.fill(0);
