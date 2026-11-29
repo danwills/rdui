@@ -24,17 +24,16 @@ const RULE: R.RuleDef = {
   ],
   paintable: ['track', 'xab', 'xba'],
   paramHints: {},
-  formula: `let tB = step(1.5, track);
-let tA = step(0.5, track - 2.0*tB);
-delta_e = tA*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + xba*max(e2 - 0.5, 0.0)) - (1.0 - tA)*e;
-delta_r = tA*eps*(e - gr*r) - (1.0 - tA)*r;
-delta_e2 = tB*(D_e*laplacian_e2 + ce*(e2*(1.0 - e2)*(e2 - ea) - r2) + xab*max(e - 0.5, 0.0)) - (1.0 - tB)*e2;
-delta_r2 = tB*eps*(e2 - gr*r2) - (1.0 - tB)*r2;`,
+  // (track A where track is 1 or 3, B where it's 2 or 3)
+  formula: `delta_e = step(0.5, track - 2.0*step(1.5, track))*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + xba*max(e2 - 0.5, 0.0)) - (1.0 - step(0.5, track - 2.0*step(1.5, track)))*e;
+delta_r = step(0.5, track - 2.0*step(1.5, track))*eps*(e - gr*r) - (1.0 - step(0.5, track - 2.0*step(1.5, track)))*r;
+delta_e2 = step(1.5, track)*(D_e*laplacian_e2 + ce*(e2*(1.0 - e2)*(e2 - ea) - r2) + xab*max(e - 0.5, 0.0)) - (1.0 - step(1.5, track))*e2;
+delta_r2 = step(1.5, track)*eps*(e2 - gr*r2) - (1.0 - step(1.5, track))*r2;`,
   initial: [],
   view: { reagent: 'e', low: 0, high: 1 },
 };
 
-export default async function (cfg: { mode?: 'x' | '8'; single?: boolean; x?: number; size?: number; steps?: number; every?: number; video?: number }) {
+export default async function (cfg: { mode?: 'x' | '8'; single?: boolean; onlyA?: boolean; x?: number; size?: number; steps?: number; every?: number; video?: number }) {
   const N = 512, tw = 9, steps = cfg.steps ?? (cfg.mode === '8' ? 16000 : 4000), every = cfg.every ?? 50;
   const l = await makeLab(RULE, N, {}, 'rest');
   const { state, params } = await l.sim.readRegion(0, 0, N, N);
@@ -48,7 +47,7 @@ export default async function (cfg: { mode?: 'x' | '8'; single?: boolean; x?: nu
       params[i * P4 + P('track')] = cfg.single ? (a || b ? 1 : 0) : (a ? 1 : 0) + (b ? 2 : 0);
       // a pulse at the left end of the across track heading right, one at the top of the down track heading down
       if (a && px > 64 && px < 80) state[i * S4 + ie] = 1;
-      if (b && py > 64 && py < 80) state[i * S4 + (cfg.single ? ie : ie2)] = 1;
+      if (b && !cfg.onlyA && py > 64 && py < 80) state[i * S4 + (cfg.single ? ie : ie2)] = 1;
     }
     probes.push(['right', 430, 256], ['bottom', 256, 430], ['left', 120, 256], ['top', 256, 120]);
   } else {
