@@ -8499,7 +8499,7 @@ const PULSE_DOTS: Pick<RuleDef, 'params' | 'paintable' | 'formula' | 'paramHints
  *  pulse-gated source (lab/u-wavegate.ts). */
 export const U_CAVITY_3: RuleDef = {
   ...U_CAVITY_2,
-  view: { ...U_CAVITY_2.view!, paramMix: [{ param: 'track', high: 6, color: [1, 1, 1] }, { param: 'det', high: 0.02, color: [1, 0, 1] }, { param: 'gsrc', high: 0.3, color: [1, 0.9, 0] }] },
+  view: { ...U_CAVITY_2.view!, customGamma: 0.5, paramMix: [{ param: 'track', high: 6, color: [1, 1, 1] }, { param: 'det', high: 0.02, color: [1, 0, 1] }, { param: 'gsrc', high: 0.3, color: [1, 0.9, 0] }] },
   ...PULSE_DOTS,
   name: 'U cavity 3 (a wave gate)',
   description: 'A source (top left) on a loop track of its own makes a burst of ripples each time the loop\'s pulse passes it. '
@@ -8533,7 +8533,7 @@ export const SENSOR_LOOP: RuleDef = {
   ...U_CAVITY_3,
   name: 'Sensor loop (a pulse that restarts itself by its waves)',
   // (no walls to show where the track is: its recovery r, dim purple, marks it behind each pulse)
-  view: { ...U_CAVITY_2.view!, custom: U_CAVITY_2.view!.custom!.map((c, i) => (i === 5 ? { on: true, low: 0, high: 0.3, power: 1, color: [0.4, 0.2, 0.55] as [number, number, number] } : c)), paramMix: [{ param: 'track', high: 6, color: [1, 1, 1] }, { param: 'det', high: 0.02, color: [1, 0, 1] }, { param: 'gsrc', high: 0.3, color: [1, 0.9, 0] }] },
+  view: { ...U_CAVITY_2.view!, customGamma: 0.5, custom: U_CAVITY_2.view!.custom!.map((c, i) => (i === 5 ? { on: true, low: 0, high: 0.3, power: 1, color: [0.4, 0.2, 0.55] as [number, number, number] } : c)), paramMix: [{ param: 'track', high: 6, color: [1, 1, 1] }, { param: 'det', high: 0.02, color: [1, 0, 1] }, { param: 'gsrc', high: 0.3, color: [1, 0.9, 0] }] },
   description: 'A U-shaped track with a sensor at its left end and a gated source at its right. A pulse (red) runs from the '
     + 'sensor round the U to the source, which sends out a burst of ripples while the pulse is over it; they cross back to '
     + 'the sensor, which starts the next pulse. Paint gsrc for gated sources, det for sensors (both on track), e on a '
@@ -8603,7 +8603,7 @@ delta_r2 = step(1.5, track)*eps*(e2 - gr*r2) - (1.0 - step(1.5, track))*r2;`,
     return {
       reagent: 'e', low: 0, high: 1, stepsPerFrame: 5,
       custom: [ch(1, [1, 0.35, 0.15]), ch(0.4, [0.45, 0.15, 0.1]), ch(1, [0.25, 0.75, 1]), ch(0.4, [0.1, 0.25, 0.45])],
-      customContrast: 1, customSaturation: 1, customGamma: 1, customHeadroom: 0,
+      customContrast: 1, customSaturation: 1, customGamma: 0.5, customHeadroom: 0,
       // the tracks faint (A, B, brighter where they cross), the converters where they join yellow
       paramMix: [{ param: 'track', high: 10, color: [1, 1, 1] }, { param: 'xab', high: 0.05, color: [1, 0.9, 0] }, { param: 'xba', high: 0.05, color: [1, 0.9, 0] }],
     };
@@ -8696,7 +8696,7 @@ delta_clock = 1.0;`,
         ch(1, [0.3, 1, 0.35]), ch(0.35, [0.1, 0.35, 0.14]), off, ch(1, [0, 0.6, 0.58])],
       // the painted structure: tracks faint (brighter where they cross or join), sensors magenta, gated sources yellow
       paramMix: [{ param: 'track', high: 14, color: [1, 1, 1] }, { param: 'det', high: 0.02, color: [1, 0, 1] }, { param: 'gsrc', high: 0.3, color: [1, 0.9, 0] }],
-      customContrast: 1, customSaturation: 1, customGamma: 1, customHeadroom: 0,
+      customContrast: 1, customSaturation: 1, customGamma: 0.5, customHeadroom: 0,
     };
   })(),
 };
