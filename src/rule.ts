@@ -8974,17 +8974,17 @@ const CS_M = 'abs(inv - smoothstep(lo, hi, d))';
 export const CORAL_SPARKS: RuleDef = {
   name: 'Coral sparks (a maze that its pulses rewire)',
   description: 'Coral runner\'s pulses (red) light sparks (yellow) where the coral branches: each rings out ripples (blue) '
-    + 'until its fuel runs out, and the ripples eat the coral near it, which grows back round the hole a different shape. '
+    + 'until its fuel runs out; the coral soaks the ripples up, and they eat it near the spark, which grows back round the hole a different shape. '
     + 'A spark won\'t light where ripples already are, or where its fuel hasn\'t come back, or in the calm zone round the '
     + 'pacemaker (magenta). Paint d to seed coral, pace for pacemakers, calm to keep sparks out.',
   reagents: ['c', 'd', 'e', 'r', 'clock', 'b', 'z', 'j', 'u', 'v'], rest: [1, 0, 0, 0, 0, 0, 0, 1, 0, 0],
   seed: [0.5, 0.25, 1, null, null, null, null, null, null, null], seedNoise: [0, 0.05, 0, 0, 0, 0, 0, 0, 0, 0],
   params: [...CORAL_RUNNER.params,
-    { name: 'Db', value: 0.24, min: 0, max: 0.24 }, { name: 'kb', value: 0.0025, min: 0, max: 0.1 }, { name: 'th', value: 0.625, min: 0, max: 1 },
+    { name: 'Db', value: 0.24, min: 0, max: 0.24 }, { name: 'kb', value: 0.0025, min: 0, max: 0.1 }, { name: 'th', value: 0.615, min: 0, max: 1 },
     { name: 'zi', value: 0.2, min: 0, max: 1 }, { name: 'jon', value: 0.9, min: 0, max: 1 }, { name: 'joff', value: 0.2, min: 0, max: 1 },
     { name: 'burn', value: 0.002, min: 0, max: 0.05 }, { name: 'jr', value: 0.00003, min: 0, max: 0.001 },
     { name: 'amp', value: 0.12, min: 0, max: 1 }, { name: 'omega', value: 0.1047, min: 0.01, max: 1 }, { name: 'c2', value: 0.3, min: 0, max: 0.45 },
-    { name: 'sponge', value: 0.002, min: 0, max: 1 }, { name: 'kw', value: 2, min: 0, max: 50 }, { name: 'uk', value: 0.1, min: 0, max: 1 },
+    { name: 'sponge', value: 0.002, min: 0, max: 1 }, { name: 'kw', value: 4, min: 0, max: 50 }, { name: 'uk', value: 0.05, min: 0, max: 1 }, { name: 'wd', value: 0.05, min: 0, max: 1 },
     { name: 'ui', value: 0.02, min: 0, max: 1 }, { name: 'calm', value: 0, min: 0, max: 1 }],
   paintable: ['pace', 'calm', 'sponge'],
   paramHints: {
@@ -8992,7 +8992,7 @@ export const CORAL_SPARKS: RuleDef = {
     th: 'sparks light where the coral\'s blur b is over this (its forks); lower, many more', jr: 'how fast a spark\'s fuel comes back',
     burn: 'how fast a lit spark burns its fuel (it goes out under joff)', amp: 'how hard sparks ring', kw: 'how hard strong ripples eat the coral',
     uk: 'ripples eat the coral only where they\'re over this', ui: 'a spark can\'t light where ripples are over this',
-    calm: 'no sparks, and no eating, here', sponge: 'damps the ripples (painted high round the edges)',
+    calm: 'no sparks, and no eating, here', wd: 'how hard the coral damps the ripples crossing it', sponge: 'damps the ripples (painted high round the edges)',
   },
   formula: `delta_c = Dc*laplacian_c - c*d*d + F*(1.0 - c);
 // the coral, eaten (implicitly) where the ripples are strong
@@ -9005,9 +9005,9 @@ delta_b = Db*laplacian_b + kb*(${CS_M} - b);
 // sparks: lit by a pulse at a fork with fuel and no ripples about, out when the fuel's gone
 delta_z = (1.0 - calm)*zi*step(0.5, e)*step(th, b)*step(jon, j)*step(u*u, ui*ui)*(1.0 - z) - 0.05*z*step(j, joff);
 delta_j = jr*(1.0 - j) - burn*z;
-// the ripples, rung by the sparks, damped by the sponge, implicitly
-delta_v = ((v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + timestep*sponge) - v)/timestep;
-delta_u = (v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + timestep*sponge) - sponge*u;`,
+// the ripples, rung by the sparks, damped by the sponge and the coral (wd), implicitly
+delta_v = ((v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + timestep*(sponge + wd*smoothstep(lo, hi, d))) - v)/timestep;
+delta_u = (v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + timestep*(sponge + wd*smoothstep(lo, hi, d))) - sponge*u;`,
   initial: [
     ...CORAL_RUNNER.initial!.map((o) => (o.chem === 'pace' && o.shape.type === 'circle' ? { ...o, shape: { ...o.shape, r: 10 / 512 } } : o)),
     gjSet('calm', 1, [256, 256, 40]),
