@@ -20,7 +20,7 @@ const RULE: R.RuleDef = {
   initial: [],
 };
 
-export default async function (cfg: { src?: boolean; sink?: boolean; srcAmp?: number; sinkK?: number; sinkAt?: number; sinkR?: number; steps?: number; every?: number; video?: number; g?: Record<string, number> }) {
+export default async function (cfg: { sinkArc?: [number, number]; src?: boolean; sink?: boolean; srcAmp?: number; sinkK?: number; sinkAt?: number; sinkR?: number; steps?: number; every?: number; video?: number; g?: Record<string, number> }) {
   const N = 512, hw = 3, jr = 18, th = jr + 1, cx = 256, cy = 256, A = 160, lat = 30, B = Math.sqrt(A * lat), C = Math.sqrt(A * A - B * B);
   const d1 = [Math.round(cx - C), Math.round(cy - lat)], d2 = [Math.round(cx + C), Math.round(cy + lat)];
   const sdf = (x: number, y: number) => {
@@ -53,6 +53,8 @@ export default async function (cfg: { src?: boolean; sink?: boolean; srcAmp?: nu
     if (cfg.src === false) { if (Math.hypot(px - 60, py - 170) <= 4) params[i * P4 + P('emit')] = 0.3; }
     else if (Math.hypot(px - sp[0], py - sp[1]) <= 4 && onTrack) params[i * P4 + P('gsrc')] = cfg.srcAmp ?? 0.3;
     if (cfg.sink && Math.hypot(px - kp[0], py - kp[1]) <= (cfg.sinkR ?? 6) && d < -hw) params[i * P4 + P('gsink')] = cfg.sinkK ?? 1;
+    // (sinkArc: the sink all along the track's inner side between those angles, clockwise from the first)
+    if (cfg.sinkArc && d < -hw && d >= -th && (ang(px, py) - cfg.sinkArc[0] + 360) % 360 <= (cfg.sinkArc[1] - cfg.sinkArc[0] + 360) % 360) params[i * P4 + P('gsink')] = cfg.sinkK ?? 1;
     state[i * S4 + ia] = wall || door ? 0.4 : 1;
     state[i * S4 + ib] = wall || door ? 0.3 : 0;
     if (onTrack) {
