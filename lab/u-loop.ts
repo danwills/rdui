@@ -81,7 +81,7 @@ export default async function (cfg: { ignite?: boolean; builtin?: boolean | numb
     return best;
   };
   // (builtin: U cavity 4 from its own layout, the strip clearing's)
-  const l = cfg.builtin ? await makeLab(R.BUILTIN_RULES[cfg.builtin === true ? 129 : cfg.builtin], N, {}, 'initial') : await makeLab(cfg.clear ? U_LOOP_CLEAR_RULE : U_LOOP_RULE, N, { pin: 2, ...(cfg.absorb !== undefined ? { absorb: cfg.absorb } : {}), ...(cfg.hd !== undefined ? { hd: cfg.hd } : {}), ...(cfg.sw !== undefined ? { sw: cfg.sw } : {}), ...cfg.g }, 'rest');
+  const l = cfg.builtin ? await makeLab(R.BUILTIN_RULES[cfg.builtin === true ? 129 : cfg.builtin], N, { ...(cfg.absorb !== undefined ? { absorb: cfg.absorb } : {}), ...(cfg.hd !== undefined ? { hd: cfg.hd } : {}), ...(cfg.sw !== undefined ? { sw: cfg.sw } : {}), ...cfg.g }, 'initial') : await makeLab(cfg.clear ? U_LOOP_CLEAR_RULE : U_LOOP_RULE, N, { pin: 2, ...(cfg.absorb !== undefined ? { absorb: cfg.absorb } : {}), ...(cfg.hd !== undefined ? { hd: cfg.hd } : {}), ...(cfg.sw !== undefined ? { sw: cfg.sw } : {}), ...cfg.g }, 'rest');
   const { state, params } = await l.sim.readRegion(0, 0, N, N);
   const S4 = l.layout.S * 4, P4 = l.layout.P * 4, pn = l.layout.paramNames, rg = l.layout.reagents;
   const P = (n: string) => pn.indexOf(n), Rg = (n: string) => rg.indexOf(n);
@@ -147,6 +147,14 @@ export default async function (cfg: { ignite?: boolean; builtin?: boolean | numb
   }
   watch.forEach(([name], j) => log(`${name}: ${fires[j].join(' ') || '-'}`));
   log(`cavity: ${cav.join(' ')}`);
+  // (how long after each burst's peak until the cavity's below 1e-3 of it, and the peaks)
+  const ce = cav.map((c) => c.split(':').map(Number));
+  const clr: string[] = [];
+  for (let k = 1; k + 1 < ce.length; k++) if (ce[k][1] > 100 && ce[k][1] >= ce[k - 1][1] && ce[k][1] >= ce[k + 1][1]) {
+    const j = ce.findIndex(([, e], m) => m > k && e < ce[k][1] * 1e-3);
+    clr.push(`peak ${ce[k][1].toExponential(0)} at ${ce[k][0]}, below 1e-3 of it ${j >= 0 ? ce[j][0] - ce[k][0] : '-'} later`);
+  }
+  log(`clearing: ${clr.join('; ')}`);
   log(`SUMMARY${bad ? ' NaN!' : ''} source fired ${fires[0].length}x; largest |u| at the exit sensor ${uMax.toExponential(2)}`);
   await saveFrame('u-loop.png', l, { ri: ib, lo: 0, hi: 1, scale: 1, mix, caption: `step ${steps}` });
 }
