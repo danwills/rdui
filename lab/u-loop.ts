@@ -33,7 +33,25 @@ delta_clock = 1.0;`,
   initial: [],
 };
 
-export default async function (cfg: { exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
+// clear: the walls absorb where h is high (q = min(sw*h, 1): the pin let go, damped by absorb*q instead). h is a slow
+// memory on the B track: the B pulse switches it on as it passes (hk*e2*(1 - h)) and it fades over ~1/hd steps. So the
+// B pulse, sent back along the inside of the ellipse's wall, leaves the wall absorbing behind it for a while, and the
+// ripples still bouncing round the cavity are soaked up (B's recovery r2 alone was too short-lived: ~10% of the way)
+const q = 'min(sw*h, 1.0)';
+export const U_LOOP_CLEAR_RULE: R.RuleDef = {
+  ...U_LOOP_RULE,
+  name: 'U loop, clearing (lab)',
+  reagents: [...U_LOOP_RULE.reagents, 'h'],
+  rest: [...U_LOOP_RULE.rest, 0],
+  seed: [...U_LOOP_RULE.seed!, null],
+  seedNoise: [...U_LOOP_RULE.seedNoise!, 0],
+  params: [...U_LOOP_RULE.params, { name: 'absorb', value: 0.05, min: 0, max: 1 }, { name: 'sw', value: 2, min: 0, max: 20 },
+    { name: 'hk', value: 0.05, min: 0, max: 0.5 }, { name: 'hd', value: 0.001, min: 0, max: 0.01 }],
+  formula: U_LOOP_RULE.formula.replaceAll('- pin*b*u +', `- pin*b*(1.0 - ${q})*u +`).replaceAll('(1.0 + timestep*(sponge + wall*b))', `(1.0 + timestep*(sponge + wall*b + absorb*${q}))`)
+    + `\ndelta_h = ${tB}*hk*max(e2, 0.0)*(1.0 - h) - hd*h;`,
+};
+
+export default async function (cfg: { hd?: number; sw?: number; clear?: boolean | 'strip'; absorb?: number; exDet?: number; steps?: number; every?: number; video?: number; exit?: [number, number]; noKick?: boolean; g?: Record<string, number> }) {
   const N = 512, hw = 3, jr = 18, th = jr + 1, tw = 9, cx = 256, cy = 256, A = 160, lat = 30, B = Math.sqrt(A * lat), C = Math.sqrt(A * A - B * B);
   const d2 = [Math.round(cx + C), Math.round(cy + lat)];
   const sdf = (x: number, y: number) => {
@@ -43,7 +61,14 @@ export default async function (cfg: { exDet?: number; steps?: number; every?: nu
   const sens = [102, 216], gIn = [120, 235];
   // the return track: from the exit sensor (just outside door 2, where the waves come out) down and left under the
   // cavity, up through it, then left along the top to the source by the gate
-  const ex = cfg.exit ?? [430, 322], ret = [[ex[0], ex[1]], [ex[0], 365], [300, 365], [300, 150], [85, 150], [85, 178]], src = [85, 174];
+  const ex = cfg.exit ?? [430, 322], src = [85, 174];
+  // (clear: along the inside of the ellipse's wall instead, round its bottom half from just past door 2 to its left end,
+  // then up to the source)
+  const wallPt = (deg: number, off: number) => { const t = (deg * Math.PI) / 180, nx = Math.cos(t) / A, ny = Math.sin(t) / B, n = Math.hypot(nx, ny); return [cx + A * Math.cos(t) + (off * nx) / n, cy + B * Math.sin(t) + (off * ny) / n]; };
+  // (strip: the first route, the absorbing h then a strip across the cavity's middle, where the ripples bouncing
+  // along its long axis all cross it)
+  const ret = cfg.clear === true ? [[ex[0], ex[1]], ...Array.from({ length: 41 }, (_, k) => wallPt(50 + (130 * k) / 40, -4)), [85, 240], [85, 178]]
+    : [[ex[0], ex[1]], [ex[0], 365], [300, 365], [300, 150], [85, 150], [85, 178]];
   const segD = (x: number, y: number) => {
     let best = 1e9;
     for (let k = 0; k + 1 < ret.length; k++) {
@@ -52,11 +77,11 @@ export default async function (cfg: { exDet?: number; steps?: number; every?: nu
     }
     return best;
   };
-  const l = await makeLab(U_LOOP_RULE, N, { pin: 2, ...cfg.g }, 'rest');
+  const l = await makeLab(cfg.clear ? U_LOOP_CLEAR_RULE : U_LOOP_RULE, N, { pin: 2, ...(cfg.absorb !== undefined ? { absorb: cfg.absorb } : {}), ...(cfg.hd !== undefined ? { hd: cfg.hd } : {}), ...(cfg.sw !== undefined ? { sw: cfg.sw } : {}), ...cfg.g }, 'rest');
   const { state, params } = await l.sim.readRegion(0, 0, N, N);
   const S4 = l.layout.S * 4, P4 = l.layout.P * 4, pn = l.layout.paramNames, rg = l.layout.reagents;
   const P = (n: string) => pn.indexOf(n), Rg = (n: string) => rg.indexOf(n);
-  const ia = Rg('a'), ib = Rg('b'), iu = Rg('u'), ie = Rg('e'), ir = Rg('r'), ie2 = Rg('e2'), ir2 = Rg('r2');
+  const ia = Rg('a'), ib = Rg('b'), iu = Rg('u'), iv = Rg('v'), ie = Rg('e'), ir = Rg('r'), ie2 = Rg('e2'), ir2 = Rg('r2');
   let crossings = 0;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, px = x + 0.5, py = y + 0.5, edge = Math.min(x, N - 1 - x, y, N - 1 - y), d = sdf(px, py);
@@ -84,10 +109,11 @@ export default async function (cfg: { exDet?: number; steps?: number; every?: nu
     for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) { n++; sum += s[((oy + y) * N + ox + x) * S4 + ri]; }
     return sum / n;
   };
-  const watch: [string, number[], number, number, boolean][] = [['source', src, 3, ie2, false], ['gate', gIn, 3, ie, false], ['door 2', d2, jr, ib, true], ['exit', [ex[0], ex[1] + 4], 3, ie2, false], ['B over the top crossing', [300, 190], 3, ie2, false]];
+  const watch: [string, number[], number, number, boolean][] = [['source', src, 3, ie2, false], ['gate', gIn, 3, ie, false], ['door 2', d2, jr, ib, true], ['exit', [ex[0], ex[1] + 4], 3, ie2, false], ['B on its way back', cfg.clear === true ? wallPt(120, -4).map(Math.round) : [300, 190], 3, ie2, false]];
   const on = watch.map(() => false), fires: number[][] = watch.map(() => []);
   const steps = cfg.steps ?? 14000, every = cfg.every ?? 50;
   let bad = 0, uMax = 0;
+  const cav: string[] = [];
   const it = P('track'), idet = P('det'), igs = P('gsrc');
   const mix = [
     { ri: it, lo: 0, hi: 12, color: [255, 255, 255] as [number, number, number], param: true },
@@ -95,19 +121,23 @@ export default async function (cfg: { exDet?: number; steps?: number; every?: nu
     { ri: iu, lo: 0, hi: 0.4, abs: true, color: [50, 120, 255] as [number, number, number] },
     { ri: ir, lo: 0, hi: 0.35, color: [110, 35, 25] as [number, number, number] }, { ri: ir2, lo: 0, hi: 0.35, color: [25, 90, 35] as [number, number, number] },
     { ri: ie, lo: 0, hi: 1, color: [255, 80, 40] as [number, number, number] }, { ri: ie2, lo: 0, hi: 1, color: [80, 255, 90] as [number, number, number] },
+    ...(cfg.clear ? [{ ri: rg.indexOf('h'), lo: 0, hi: 1, color: [0, 160, 150] as [number, number, number] }] : []),
     { ri: idet, lo: 0, hi: 0.02, color: [255, 0, 255] as [number, number, number], param: true }, { ri: igs, lo: 0, hi: 0.3, color: [255, 230, 0] as [number, number, number], param: true },
   ];
   for (let n = every; n <= steps; n += every) {
     await l.run(every);
     const { state: st } = await l.read();
     if (!Number.isFinite(st[(256 * N + 256) * S4 + iu])) bad++;
+    if (cfg.clear === true && n % 500 === 0) { let m = 0, c = 0; for (let k = 0; k <= 40; k++) { const [x, y] = wallPt(50 + (130 * k) / 40, -4).map(Math.round); const v = st[(y * N + x) * S4 + rg.indexOf('h')]; m = Math.max(m, v); if (v > 0.25) c++; } log(`  ${n}: h along the wall max ${m.toFixed(2)}, ${c}/41 points over 0.25`); }
+    if (n % 250 === 0) { let e = 0; for (let y = 190; y < 324; y += 2) for (let x = 100; x < 412; x += 2) if (sdf(x, y) < -hw - 2) e += st[(y * N + x) * S4 + iv] ** 2; cav.push(`${n}:${e.toExponential(0)}`); }
     uMax = Math.max(uMax, Math.abs(st[((ex[1] + 4) * N + ex[0]) * S4 + iu]));
     watch.forEach(([, p, r, ri, low], j) => { const v = low ? disc(st, p, r, ri) < 0.12 : disc(st, p, r, ri) > 0.3; if (v && !on[j]) fires[j].push(n); on[j] = v; });
     if (cfg.video && n % cfg.video === 0)
       await saveFrame(`video/f${String(n / cfg.video).padStart(5, '0')}.png`, l, { ri: ib, lo: 0, hi: 1, scale: 1, mix,
-        caption: `step ${n}  red: pulse A  green: pulse B  blue: waves  magenta: sensors  yellow: sources` });
+        caption: `step ${n}  red: pulse A  green: pulse B  blue: waves  magenta: sensors  yellow: sources${cfg.clear ? '  teal: absorbing' : ''}` });
   }
   watch.forEach(([name], j) => log(`${name}: ${fires[j].join(' ') || '-'}`));
+  log(`cavity: ${cav.join(' ')}`);
   log(`SUMMARY${bad ? ' NaN!' : ''} source fired ${fires[0].length}x; largest |u| at the exit sensor ${uMax.toExponential(2)}`);
   await saveFrame('u-loop.png', l, { ri: ib, lo: 0, hi: 1, scale: 1, mix, caption: `step ${steps}` });
 }
