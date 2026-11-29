@@ -8449,7 +8449,85 @@ export const U_CAVITY_2: RuleDef = {
   ],
 };
 
-export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2];
+/** Pulse-switched dots, on U cavity 2's rule: a gated source (gsrc, painted with its amplitude) drives the wave only
+ *  while a pulse covers it, and a sensor (det, painted with its strength) pushes e up where ripples hit it, so on a
+ *  track it starts a pulse (lab/u-wavegate.ts, lab/sensor-loop.ts). */
+const PULSE_DOTS: Pick<RuleDef, 'params' | 'paintable' | 'formula' | 'paramHints'> = {
+  params: [...U_CAVITY_2.params, { name: 'gsrc', value: 0, min: 0, max: 1 }, { name: 'det', value: 0, min: 0, max: 0.2 }, { name: 'sg', value: 50, min: 0, max: 500 }],
+  paintable: [...U_CAVITY_2.paintable, 'gsrc', 'det'],
+  paramHints: {
+    ...U_CAVITY_2.paramHints,
+    gsrc: 'a gated source (paint it on a track, with its amplitude): makes ripples only while a pulse covers it',
+    det: 'a sensor (paint it on a track, with its strength): ripples hitting it start a pulse',
+    sg: 'how sensitive the sensors are: they push the pulse up by det*min(sg*u², 1)',
+  },
+  formula: U_CAVITY_2.formula
+    .replace('// the wave, pinned', '// the wave (driven at the sources, emit always, gsrc only while a pulse covers it), pinned')
+    .replaceAll('emit*sin(omega*clock)', '(emit + gsrc*max(e, 0.0))*sin(omega*clock)')
+    .replace('// the pulse round the wall: excitable e with slow recovery r, only on the track (anything off it fades)',
+      '// the pulse along the tracks: excitable e with slow recovery r, only on the track (anything off it fades); the\n// sensors (det) push e up where ripples hit them')
+    .replace('delta_e = track*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r))', 'delta_e = track*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + det*min(sg*u*u, 1.0))'),
+};
+
+/** U cavity 3: Dan's wave gate. No door 1: a sensor just outside the ellipse's wall and a gated source just inside it,
+ *  on the ellipse's track (which crosses the wall), so ripples hitting the outside start a pulse and the inside dot
+ *  sends ripples in: one way through solid wall. The source is a gated dot on a loop track of its own, bursting once a
+ *  lap (~1550 steps); the gate fires 200-300 steps after each burst, and its pulse runs on both ways round the ellipse
+ *  to open door 2 ~1800 steps later. The cavity fills to ~400-800 and ~10x as much gets out as with U cavity 2's
+ *  pulse-gated source (lab/u-wavegate.ts). */
+export const U_CAVITY_3: RuleDef = {
+  ...U_CAVITY_2,
+  ...PULSE_DOTS,
+  name: 'U cavity 3 (a wave gate)',
+  description: 'A source (top left) on a loop track of its own makes a burst of ripples each time the loop\'s pulse passes it. '
+    + 'The burst hits a sensor just outside the ellipse\'s wall, which starts a pulse on the ellipse\'s track; the track crosses '
+    + 'the wall, and while the pulse is over the dot just inside it, that dot sends ripples into the cavity, through solid '
+    + 'wall. The pulse runs on round the ellipse and opens the door on its lower right, letting the ripples out round the '
+    + 'corner. Paint gsrc for gated sources, det for sensors (both on track), e on a track for pulses.',
+  initial: [
+    ...U_CAVITY_2.initial!.filter((o) => {
+      const c = o.shape.type === 'circle' ? [o.shape.cx * 512, o.shape.cy * 512].map(Math.round) : null;
+      // (no door 1, no always-on source, no pulse to start: the source's loop starts it all)
+      return !(c && ((c[0] === 112 && c[1] === 226) || (c[0] === 60 && c[1] === 170))) && !['e', 'r'].includes(o.chem);
+    }),
+    // (door 1's stretch of wall back, as door 1's disc took it out)
+    ucESet('k', 0.057, [-3, 3]), ucESet('a', 0.4, [-3, 3]), ucESet('b', 0.3, [-3, 3]), ...ucDoor(400, 286),
+    // the gate where door 1 was: the sensor 14 outside the wall, the source dot 12 inside it
+    gjSet('det', 0.02, [102, 216, 5]), gjSet('gsrc', 0.3, [120, 235, 4]),
+    // the source's loop: a ring of track about (100, 105), radius 45, its dot on the side nearest the gate; its pulse
+    // starts at the top heading clockwise, the track behind it refractory
+    gjSet('track', 1, [100, 105, 54]), gjSet('track', 0, [100, 105, 36]), gjSet('gsrc', 0.3, [101, 150, 4]),
+    gjSet('r', 0.25, [92, 61, 9]), gjSet('r', 0.25, [82, 64, 9]), gjSet('r', 0.25, [73, 70, 9]),
+    gjSet('e', 1, [104, 61, 7]), gjSet('r', 0, [104, 61, 7]),
+  ],
+};
+
+/** Sensor loop: a sensor with a tail, closed into a loop by its own ripples. A U-shaped track, a sensor at one end and
+ *  a gated source at the other, 80 apart: a pulse runs from the sensor round the U to the source, which sends out a
+ *  burst; the burst crosses back to the sensor, recovered by then, which starts the next pulse. One kick and it keeps
+ *  going, every ~1580 steps (lab/sensor-loop.ts; with the source off it fires once). */
+export const SENSOR_LOOP: RuleDef = {
+  ...U_CAVITY_3,
+  name: 'Sensor loop (a pulse that restarts itself by its waves)',
+  // (no walls to show where the track is: its recovery r, dim purple, marks it behind each pulse)
+  view: { ...U_CAVITY_2.view!, custom: U_CAVITY_2.view!.custom!.map((c, i) => (i === 5 ? { on: true, low: 0, high: 0.3, power: 1, color: [0.4, 0.2, 0.55] as [number, number, number] } : c)) },
+  description: 'A U-shaped track with a sensor at its left end and a gated source at its right. A pulse (red) runs from the '
+    + 'sensor round the U to the source, which sends out a burst of ripples while the pulse is over it; they cross back to '
+    + 'the sensor, which starts the next pulse. Paint gsrc for gated sources, det for sensors (both on track), e on a '
+    + 'track for pulses, b or k for walls.',
+  // on a 512 grid: the U's arms at x 216 and 296, from y 150 down to its foot at y 250, 18 wide
+  initial: [
+    gjSet('a', 1), gjSet('b', 0), gjSet('k', 0.075),
+    gjSet('sponge', 0.3), gjSet('sponge', 0.1, undefined, [10, 10, 502, 502]), gjSet('sponge', 0.03, undefined, [20, 20, 492, 492]),
+    gjSet('sponge', 0.002, undefined, [30, 30, 482, 482]),
+    gjSet('track', 1, undefined, [207, 141, 225, 259]), gjSet('track', 1, undefined, [207, 241, 305, 259]), gjSet('track', 1, undefined, [287, 141, 305, 259]),
+    gjSet('det', 0.02, [216, 154, 5]), gjSet('gsrc', 0.3, [296, 154, 4]),
+    // the kick: a pulse at the sensor's end
+    gjSet('e', 1, undefined, [207, 141, 225, 162]),
+  ],
+};
+
+export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP];
 
 /** The Rules menu's families, in menu order (each built-in rule in one; scenes join their rule's family). */
 export const RULE_FAMILIES: [string, RuleDef[]][] = [
@@ -8463,7 +8541,7 @@ export const RULE_FAMILIES: [string, RuleDef[]][] = [
   ['Fluids', [STABLE_FLUIDS, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, SCHRODINGER_SMOKE_LEAPFROG_SWARM]],
   ['Sand', [SAND_RIPPLES, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES, SAND_DUNES_WIND, SAND_DUNES_DEEPER, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SAND_DUNES_FADING, SAND_DUNES_FADING_2]],
   ['Smoke', [SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, SMOKE_GS, SMOKE_HW]],
-  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2]],
+  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP]],
   ['Other media', [OREGONATOR, NEURAL_FIELD, SWIFT_HOHENBERG_FB, PHYLLOTAXIS]],
   ['Lightning', [LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6]],
   ['Complex Ginzburg–Landau', [CGL_SPIRALS, CGL_FROZEN, CGL_PHASE_TURBULENCE, CGL_DEFECT_TURBULENCE, CGL_FROM_SCHRODINGER]],
