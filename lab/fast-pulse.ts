@@ -18,10 +18,14 @@ delta_r = track*eps*(e - gr*r) - (1.0 - track)*r;`,
   view: { reagent: 'e', low: 0, high: 1 }, initial: [],
 };
 
-export default async function (cfg: { ce?: number[]; D_e?: number; eps?: number }) {
+// semi: the cubic's -e^3 implicit (e^2 times the new e, divided through), so a fast rate doesn't blow up the step
+const SEMI: R.RuleDef = { ...RULE, formula: `delta_e = track*((e + timestep*(D_e*laplacian_e + ce*((1.0 + ea)*e*e - ea*e - r)))/(1.0 + timestep*ce*e*e) - e)/timestep - (1.0 - track)*e;
+delta_r = track*eps*(e - gr*r) - (1.0 - track)*r;` };
+
+export default async function (cfg: { ce?: number[]; D_e?: number; eps?: number; semi?: boolean }) {
   const N = 512, tw = 9, y0 = 100, x0 = 40, x1 = 340, y1 = y0 + 150;
   for (const ce of cfg.ce ?? [0.5, 1, 2, 4]) {
-    const l = await makeLab(RULE, N, { ce, ...(cfg.D_e ? { D_e: cfg.D_e } : {}), ...(cfg.eps ? { eps: cfg.eps } : {}) }, 'rest');
+    const l = await makeLab(cfg.semi ? SEMI : RULE, N, { ce, ...(cfg.D_e ? { D_e: cfg.D_e } : {}), ...(cfg.eps ? { eps: cfg.eps } : {}) }, 'rest');
     const { state, params } = await l.sim.readRegion(0, 0, N, N);
     const S4 = l.layout.S * 4, P4 = l.layout.P * 4, it = l.layout.paramNames.indexOf('track');
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
