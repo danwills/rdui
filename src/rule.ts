@@ -102,6 +102,9 @@ export type Shape =
   // cells whose signed distance to its outline (negative inside, also in those units) lies in [band[0], band[1]]: a
   // wall of even thickness along it, say
   | { type: 'ellipse'; cx: number; cy: number; rx: number; ry: number; band?: [number, number] }
+  // a path: the cells within w of the line through these points (normalized, y down; w a fraction of the larger side,
+  // like a circle's r), joined back to the first if closed: a track along a curve, say
+  | { type: 'path'; points: [number, number][]; w: number; closed?: boolean }
   | { type: 'spots'; count: number; minSize: number; maxSize: number; seed: number }; // cells; same seed → same spots
 
 export interface Overlay {
@@ -679,6 +682,22 @@ function shapeCells(shape: Shape, w: number, h: number, salt: number): number[] 
         const d = (q - 1) / (Math.hypot(dx / (a * a * q), dy / (b * b * q)) || 1e-9);
         if (d >= lo && d <= hi) out.push(y * w + x);
       }
+      break;
+    }
+    case 'path': {
+      const L = Math.max(w, h), r = shape.w * L, pts = shape.points.map(([x, y]) => [x * w, y * h]);
+      if (shape.closed && pts.length > 2) pts.push(pts[0]);
+      const hit = new Uint8Array(w * h);
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const [ax, ay] = pts[k], [bx, by] = pts[k + 1], dx = bx - ax, dy = by - ay, dd = dx * dx + dy * dy || 1e-9;
+        const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - r)), x1 = Math.min(w - 1, Math.ceil(Math.max(ax, bx) + r));
+        const y0 = Math.max(0, Math.floor(Math.min(ay, by) - r)), y1 = Math.min(h - 1, Math.ceil(Math.max(ay, by) + r));
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          const px = x + 0.5 - ax, py = y + 0.5 - ay, t = Math.max(0, Math.min(1, (px * dx + py * dy) / dd));
+          if ((px - t * dx) ** 2 + (py - t * dy) ** 2 <= r * r) hit[y * w + x] = 1;
+        }
+      }
+      for (let i = 0; i < w * h; i++) if (hit[i]) out.push(i);
       break;
     }
     case 'spots': {
@@ -8527,7 +8546,65 @@ export const SENSOR_LOOP: RuleDef = {
   ],
 };
 
-export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP];
+/** Figure eight: two pulse types that can cross (lab/cross-tracks.ts). e/r runs on track A, e2/r2 on track B, both
+ *  painted in one value, track: 1 = A, 2 = B, 3 = both (where they cross, or join), so neither sees the other's track and
+ *  a pulse goes straight over a crossing (one type spreads into every arm of one). A converter where they join starts
+ *  the other type: xab (A's pulse starts B's), xba (B's starts A's). The track is a figure eight (a lemniscate), its
+ *  first half A and second half B, so a single pulse laps it every ~5850 steps, over its own crossing twice a lap. */
+const F8 = (t: number) => [0.5 + (200 / 512) * Math.cos(t) / (1 + Math.sin(t) ** 2), 0.5 + (200 / 512) * Math.sin(t) * Math.cos(t) / (1 + Math.sin(t) ** 2)] as [number, number];
+const f8Path = (t0: number, t1: number): Shape => ({ type: 'path', w: 9 / 512, points: Array.from({ length: 121 }, (_, k) => F8(t0 + ((t1 - t0) * k) / 120)) });
+const f8At = (t: number, r: number): Shape => { const [cx, cy] = F8(t); return { type: 'circle', cx, cy, r: r / 512 }; };
+const f8Set = (chem: string, value: number, shape: Shape, op: Overlay['op'] = 'overwrite'): Overlay => ({ chem, op, fill: { type: 'constant', value }, shape });
+export const FIGURE_EIGHT: RuleDef = {
+  name: 'Figure eight (a pulse loop that crosses itself)',
+  description: 'Two kinds of pulse, red on track A and blue on track B, which can cross: neither sees the other\'s track. The '
+    + 'track is a figure eight, its first half A and its second half B; where they join, one kind of pulse starts the other '
+    + '(the converters, xab and xba), so a single pulse goes round and round, crossing its own track in the middle twice a '
+    + 'lap. Paint track 1 for A, 2 for B, 3 for both (a crossing), xab or xba where they join; e or e2 on a track for pulses.',
+  reagents: ['e', 'r', 'e2', 'r2'],
+  params: [
+    { name: 'timestep', value: 1, min: 0, max: 1 },
+    { name: 'D_e', value: 0.2, min: 0, max: 0.3 }, { name: 'ce', value: 0.5, min: 0, max: 0.7 }, { name: 'ea', value: 0.05, min: 0, max: 0.5 },
+    { name: 'eps', value: 0.0005, min: 0, max: 0.01 }, { name: 'gr', value: 2.5, min: 0, max: 5 },
+    { name: 'track', value: 0, min: 0, max: 3 }, { name: 'xab', value: 0, min: 0, max: 0.2 }, { name: 'xba', value: 0, min: 0, max: 0.2 },
+  ],
+  paintable: ['track', 'xab', 'xba'],
+  paramHints: {
+    ...GAP_JUNCTION.paramHints,
+    track: 'where the pulses run: 1 = track A (red), 2 = track B (blue), 3 = both (a crossing, or where they join)',
+    xab: 'a converter: where A\'s pulse starts one on B (paint it where they join)',
+    xba: 'a converter: where B\'s pulse starts one on A (paint it where they join)',
+  },
+  // (track A where track is 1 or 3, B where it's 2 or 3)
+  formula: `delta_e = step(0.5, track - 2.0*step(1.5, track))*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + xba*max(e2 - 0.5, 0.0)) - (1.0 - step(0.5, track - 2.0*step(1.5, track)))*e;
+delta_r = step(0.5, track - 2.0*step(1.5, track))*eps*(e - gr*r) - (1.0 - step(0.5, track - 2.0*step(1.5, track)))*r;
+delta_e2 = step(1.5, track)*(D_e*laplacian_e2 + ce*(e2*(1.0 - e2)*(e2 - ea) - r2) + xab*max(e - 0.5, 0.0)) - (1.0 - step(1.5, track))*e2;
+delta_r2 = step(1.5, track)*eps*(e2 - gr*r2) - (1.0 - step(1.5, track))*r2;`,
+  rest: [0, 0, 0, 0],
+  seed: [1, null, null, null],
+  seedNoise: [0, 0, 0, 0],
+  size: { width: 512, height: 512 },
+  // on a 512 grid: the eight about the centre, 400 across; t from 0 at its right end, A for t in [0, pi], B for
+  // [pi, 2 pi], each a little longer so they overlap (3) at the joins, where the converters are
+  initial: [
+    f8Set('track', 0, { type: 'everywhere' }),
+    f8Set('track', 1, f8Path(-0.12, Math.PI + 0.12), 'add'), f8Set('track', 2, f8Path(Math.PI - 0.12, 2 * Math.PI + 0.12), 'add'),
+    f8Set('xab', 0.05, f8At(Math.PI, 14)), f8Set('xba', 0.05, f8At(0, 14)),
+    // the kick: a red pulse a little after the right end, heading on, the track behind it refractory
+    f8Set('r', 0.25, f8At(0.2, 9)), f8Set('r', 0.25, f8At(0.28, 9)), f8Set('e', 1, f8At(0.38, 7)),
+  ],
+  view: (() => {
+    const ch = (high: number, color: [number, number, number]) => ({ on: true, low: 0, high, power: 1, color });
+    // e red, e2 blue, their recoveries dim (they mark the tracks behind each pulse)
+    return {
+      reagent: 'e', low: 0, high: 1, stepsPerFrame: 5,
+      custom: [ch(1, [1, 0.35, 0.15]), ch(0.4, [0.45, 0.15, 0.1]), ch(1, [0.25, 0.75, 1]), ch(0.4, [0.1, 0.25, 0.45])],
+      customContrast: 1, customSaturation: 1, customGamma: 1, customHeadroom: 0,
+    };
+  })(),
+};
+
+export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT];
 
 /** The Rules menu's families, in menu order (each built-in rule in one; scenes join their rule's family). */
 export const RULE_FAMILIES: [string, RuleDef[]][] = [
@@ -8541,7 +8618,7 @@ export const RULE_FAMILIES: [string, RuleDef[]][] = [
   ['Fluids', [STABLE_FLUIDS, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, SCHRODINGER_SMOKE_LEAPFROG_SWARM]],
   ['Sand', [SAND_RIPPLES, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES, SAND_DUNES_WIND, SAND_DUNES_DEEPER, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SAND_DUNES_FADING, SAND_DUNES_FADING_2]],
   ['Smoke', [SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, SMOKE_GS, SMOKE_HW]],
-  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP]],
+  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT]],
   ['Other media', [OREGONATOR, NEURAL_FIELD, SWIFT_HOHENBERG_FB, PHYLLOTAXIS]],
   ['Lightning', [LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6]],
   ['Complex Ginzburg–Landau', [CGL_SPIRALS, CGL_FROZEN, CGL_PHASE_TURBULENCE, CGL_DEFECT_TURBULENCE, CGL_FROM_SCHRODINGER]],
