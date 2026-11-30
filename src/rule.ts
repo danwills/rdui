@@ -9226,7 +9226,8 @@ delta_fl = ${CS_M}*(0.5*max(lm - fl, 0.0) + 0.5*smoothstep(ha, 1.0, hit)*smooths
  *  0.064-0.065, dots at 0.066); as that thins the coral there, and so the charge, sparks fire at less charge (qth 0.7)
  *  and weaker ripples set off pulses and fuses (ue, ue2 0.025). A passing pulse makes the coral grow a little faster
  *  under it (pg), so the wall swells as it goes, and a pulse and its recovery behind it shield the wall from being eaten
- *  (ps), by the fuses, the ripples and sparks alike. (Lab: the coral finer where the charge is, its diffusion over
+ *  (ps), by the fuses, the ripples and sparks alike. Charge over qc nudges the wall it's on (kc), so a charged fork sets
+ *  off pulses by itself, which charge it more (Dan, in-app: charged forks but no pulses). (Lab: the coral finer where the charge is, its diffusion over
  *  1 + q, stopped the sparks: the forks, which the charge needs, evened out; pg 0.3 let the coral run away, filling the
  *  field.) */
 const CS7_SET: Record<string, number> = { qth: 0.7, ue: 0.025, ue2: 0.025 };
@@ -9235,9 +9236,11 @@ export const CORAL_SPARKS_7: RuleDef = {
   name: 'Coral sparks 7 (charge breaks the coral into dots)',
   description: CORAL_SPARKS_6.description + ' Where the charge is strong the coral breaks up into worms and dots; it swells a little as a pulse runs along it, and a pulse shields the wall it\'s on from being eaten.',
   params: [...CORAL_SPARKS_6.params.map((p) => (CS7_SET[p.name] !== undefined ? { ...p, value: CS7_SET[p.name] } : p)),
-    { name: 'kq', value: 0.004, min: 0, max: 0.02 }, { name: 'qk', value: 0.4, min: 0, max: 2 }, { name: 'pg', value: 0.05, min: 0, max: 1 }, { name: 'ps', value: 0.7, min: 0, max: 1 }],
+    { name: 'kq', value: 0.004, min: 0, max: 0.02 }, { name: 'qk', value: 0.4, min: 0, max: 2 },
+    { name: 'kc', value: 0.005, min: 0, max: 0.1 }, { name: 'qc', value: 0.2, min: 0, max: 2 }, { name: 'pg', value: 0.05, min: 0, max: 1 }, { name: 'ps', value: 0.7, min: 0, max: 1 }],
   paramHints: { ...CORAL_SPARKS_6.paramHints,
     kq: 'how much strong charge raises the coral\'s k (0.004: dots; it\'s a maze up to ~0.063 and dies over ~0.067)',
+    kc: 'how hard charge nudges the wall it\'s on (a charged fork sets off pulses by itself)...', qc: '...where it\'s over this',
     qk: 'charge starts raising k over this, all of kq by qk + 0.4 (lower, and the forks break up before they can fire)',
     pg: 'how much faster the coral grows under a passing pulse (it swells; much over 0.1 and it runs away)',
     ps: 'how much a pulse (and its recovery) shields the wall it\'s on from being eaten' },
@@ -9245,6 +9248,8 @@ export const CORAL_SPARKS_7: RuleDef = {
     .replace('delta_d = Dd*laplacian_d + c*d*d*(1.0 - hold', 'delta_d = Dd*laplacian_d + c*d*d*(1.0 + pg*max(e, 0.0))*(1.0 - hold')
     .replace('- (F + k)*d', '- (F + k + kq*smoothstep(qk, qk + 0.4, q))*d')
     .replace('timestep*(1.0 - calm)*(kw', 'timestep*(1.0 - calm)*(1.0 - ps*smoothstep(0.1, 0.3, e + r))*(kw')
+    // (charge nudges the wall it's on, so a charged fork sets off pulses by itself)
+    .replace('ke*smoothstep(ue*ue, 4.0*ue*ue, u*u))', 'ke*smoothstep(ue*ue, 4.0*ue*ue, u*u) + kc*smoothstep(qc, qc + 0.2, q)*(1.0 - e))')
     .replace('spark, and behind a fuse', 'spark, and behind a fuse; less where a pulse is (ps); growing\n// faster under a pulse (pg), and broken up into dots where the charge is strong (kq)'),
 };
 
