@@ -9,7 +9,7 @@
 import * as R from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
-const RULES = [R.CORAL_SPARKS, R.CORAL_SPARKS_2, R.CORAL_SPARKS_3, R.CORAL_SPARKS_4, R.CORAL_SPARKS_5, R.CORAL_SPARKS_6, R.CORAL_SPARKS_7];
+const RULES = [R.CORAL_SPARKS, R.CORAL_SPARKS_2, R.CORAL_SPARKS_3, R.CORAL_SPARKS_4, R.CORAL_SPARKS_5, R.CORAL_SPARKS_6, R.CORAL_SPARKS_7, R.CORAL_SPARKS_8, R.CORAL_SPARKS_9];
 
 export default async function (cfg: { seed?: number; grid?: boolean; dbg?: number; nopace?: boolean; v?: number; border?: boolean; from?: number; calm?: number; pr?: number; steps?: number; grow?: number; period?: number; video?: number; every?: number; g?: Record<string, number> }) {
   const N = 512, steps = cfg.steps ?? 40000, period = cfg.period ?? 3000;
