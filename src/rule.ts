@@ -9169,7 +9169,7 @@ export const CORAL_SPARKS_5: RuleDef = {
   // (the ripples don't eat the coral themselves, kw 0: the fuses do it)
   params: [...CORAL_SPARKS_4.params.map((p) => (p.name === 'kw' ? { ...p, value: 0 } : p)),
     { name: 'ue2', value: 0.04, min: 0, max: 1 }, { name: 'k2t', value: 0.5, min: 0, max: 1 }, { name: 'k2', value: 0.2, min: 0, max: 1 },
-    { name: 'w0', value: 0.0005, min: 0, max: 0.1 }, { name: 'fz', value: 0.05, min: 0, max: 1 }],
+    { name: 'w0', value: 0.0002, min: 0, max: 0.1 }, { name: 'fz', value: 0.01, min: 0, max: 1 }],
   paramHints: {
     ...CORAL_SPARKS_4.paramHints,
     ue2: 'ripples over this, hitting a wall head-on, light a fuse', k2t: 'how hard they kick it',
