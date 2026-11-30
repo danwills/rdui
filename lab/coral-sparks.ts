@@ -9,22 +9,23 @@
 import * as R from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
-export const RULE: R.RuleDef = { ...R.CORAL_SPARKS, name: 'coral sparks (lab)', initial: [] };
+const RULES = [R.CORAL_SPARKS, R.CORAL_SPARKS_2];
 
-export default async function (cfg: { from?: number; calm?: number; pr?: number; steps?: number; grow?: number; period?: number; video?: number; every?: number; g?: Record<string, number> }) {
+export default async function (cfg: { nopace?: boolean; v?: number; border?: boolean; from?: number; calm?: number; pr?: number; steps?: number; grow?: number; period?: number; video?: number; every?: number; g?: Record<string, number> }) {
   const N = 512, steps = cfg.steps ?? 40000, period = cfg.period ?? 3000;
+  const RULE: R.RuleDef = { ...RULES[(cfg.v ?? 1) - 1], name: 'coral sparks (lab)', initial: [] };
   const l = await makeLab(RULE, N, { period, ...cfg.g }, 'rest');
   const { state, params } = await l.sim.readRegion(0, 0, N, N);
   const S4 = l.layout.S * 4, P4 = l.layout.P * 4, pn = l.layout.paramNames, rg = l.layout.reagents;
   const P = (n: string) => pn.indexOf(n), Rg = (n: string) => rg.indexOf(n);
-  const ic = Rg('c'), id = Rg('d'), ie = Rg('e'), ir = Rg('r'), ick = Rg('clock'), ib = Rg('b'), iz = Rg('z'), ij = Rg('j'), iu = Rg('u');
+  const ic = Rg('c'), id = Rg('d'), ie = Rg('e'), ir = Rg('r'), ick = Rg('clock'), ib = Rg('b'), iz = Rg('z'), ij = Math.max(Rg('j'), Rg('q')), v2 = Rg('q') >= 0, iu = Rg('u');
   const grow = cfg.grow ?? 6000;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, rr = Math.hypot(x - 256, y - 256), edge = Math.min(x, N - 1 - x, y, N - 1 - y);
     if (rr < 20) { state[i * S4 + ic] = 0.5; state[i * S4 + id] = 0.25 + 0.05 * Math.sin(x * 0.7 + y * 1.3); }
-    if (rr < (cfg.calm ?? 40)) params[i * P4 + P('calm')] = 1;
-    if (rr < (cfg.pr ?? 10)) params[i * P4 + P('pace')] = 0.3;
-    params[i * P4 + P('sponge')] = (cfg.g?.sponge ?? 0.002) + (edge < 30 ? 0.3 * ((30 - edge) / 30) ** 2 : 0);
+    if (!cfg.nopace && rr < (cfg.calm ?? 40)) params[i * P4 + P('calm')] = 1;
+    if (!cfg.nopace && rr < (cfg.pr ?? 10)) params[i * P4 + P('pace')] = 0.3;
+    params[i * P4 + P('sponge')] = (cfg.g?.sponge ?? 0.002) + (cfg.border && edge < 30 ? 0.3 * ((30 - edge) / 30) ** 2 : 0);
     // (the clock offset so the first kick comes at `grow`)
     state[i * S4 + ick] = -grow + period * 0.97;
   }
@@ -63,15 +64,15 @@ export default async function (cfg: { from?: number; calm?: number; pr?: number;
     { const bad = rg.filter((_, q) => { for (let i = 0; i < N * N; i++) if (!Number.isFinite(st[i * S4 + q])) return true; return false; }); if (bad.length) { let i0 = 0; while (Number.isFinite(st[i0 * S4 + id])) i0++; log(`NaN at ${n} in ${bad.join(' ')}, first at (${i0 % N}, ${Math.floor(i0 / N)})`); break; } }
     { let mx = 0, at = 0; for (let i = 0; i < N * N; i++) { const q = Math.abs(st[i * S4 + id]) + Math.abs(st[i * S4 + ic] - 1) * 0; if (q > mx) { mx = q; at = i; } } if (n < 0) log(`${n} dmax ${mx.toFixed(3)} at (${at % N}, ${Math.floor(at / N)}) c ${st[at * S4 + ic].toFixed(3)} u ${st[at * S4 + iu].toExponential(2)} z ${st[at * S4 + iz]} b ${st[at * S4 + ib].toFixed(3)}`); }
     if (n % 1000 === 0) {
-      let coral = 0, zc = 0, bmax = 0, umax = 0, jlo = 0;
+      let qmax = 0, coral = 0, zc = 0, bmax = 0, umax = 0, jlo = 0;
       const bh = new Array(10).fill(0);
       for (let i = 0; i < N * N; i++) {
         if (st[i * S4 + id] > 0.2) { coral++; bh[Math.min(9, Math.floor(st[i * S4 + ib] * 10))]++; }
         if (st[i * S4 + iz] > 0.5) zc++;
-        if (st[i * S4 + ij] < 0.5) jlo++;
+        if (v2 ? st[i * S4 + ij] > 0.5 : st[i * S4 + ij] < 0.5) jlo++; qmax = Math.max(qmax, st[i * S4 + ij]);
         bmax = Math.max(bmax, st[i * S4 + ib]); umax = Math.max(umax, Math.abs(st[i * S4 + iu]));
       }
-      log(`${n}: coral ${coral}  lit ${zc} (sparks so far ${lit})  spent ${jlo}  bmax ${bmax.toFixed(2)}  |u|max ${umax.toFixed(3)}  b on coral ${bh.map((v) => (v / Math.max(1, coral) * 100).toFixed(0)).join(' ')}`);
+      log(`${n}: coral ${coral}  lit ${zc} (sparks so far ${lit})  ${v2 ? 'charged' : 'spent'} ${jlo}  qmax ${qmax.toFixed(2)}  bmax ${bmax.toFixed(2)}  |u|max ${umax.toFixed(3)}  b on coral ${bh.map((v) => (v / Math.max(1, coral) * 100).toFixed(0)).join(' ')}`);
     }
     if (cfg.video && n >= (cfg.from ?? 0) && n % cfg.video === 0) await saveFrame(`video/f${String(n / cfg.video).padStart(5, '0')}.png`, l, { ri: id, lo: 0, hi: 0.4, scale: 1, mix, caption: `step ${n}  ${cap}` });
     if (Math.floor(n / 5000) !== Math.floor((n - dn) / 5000)) await saveFrame(`at-${n}.png`, l, { ri: id, lo: 0, hi: 0.4, scale: 1, mix, caption: `step ${n}` });

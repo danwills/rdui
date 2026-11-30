@@ -8983,20 +8983,20 @@ export const CORAL_SPARKS: RuleDef = {
     { name: 'Db', value: 0.24, min: 0, max: 0.24 }, { name: 'kb', value: 0.0025, min: 0, max: 0.1 }, { name: 'th', value: 0.615, min: 0, max: 1 },
     { name: 'zi', value: 0.2, min: 0, max: 1 }, { name: 'jon', value: 0.9, min: 0, max: 1 }, { name: 'joff', value: 0.2, min: 0, max: 1 },
     { name: 'burn', value: 0.002, min: 0, max: 0.05 }, { name: 'jr', value: 0.00003, min: 0, max: 0.001 },
-    { name: 'amp', value: 0.12, min: 0, max: 1 }, { name: 'omega', value: 0.1047, min: 0.01, max: 1 }, { name: 'c2', value: 0.3, min: 0, max: 0.45 },
-    { name: 'sponge', value: 0.002, min: 0, max: 1 }, { name: 'kw', value: 4, min: 0, max: 50 }, { name: 'uk', value: 0.05, min: 0, max: 1 }, { name: 'wd', value: 0.05, min: 0, max: 1 },
-    { name: 'ui', value: 0.02, min: 0, max: 1 }, { name: 'calm', value: 0, min: 0, max: 1 }],
+    { name: 'amp', value: 0.2, min: 0, max: 1 }, { name: 'omega', value: 0.1047, min: 0.01, max: 1 }, { name: 'c2', value: 0.3, min: 0, max: 0.45 },
+    { name: 'sponge', value: 0.002, min: 0, max: 1 }, { name: 'kw', value: 20, min: 0, max: 50 }, { name: 'kz', value: 0.5, min: 0, max: 5 }, { name: 'uk', value: 0.05, min: 0, max: 1 }, { name: 'wd', value: 0.05, min: 0, max: 1 },
+    { name: 'ui', value: 0.05, min: 0, max: 1 }, { name: 'calm', value: 0, min: 0, max: 1 }],
   paintable: ['pace', 'calm', 'sponge'],
   paramHints: {
     ...CORAL_RUNNER.paramHints,
     th: 'sparks light where the coral\'s blur b is over this (its forks); lower, many more', jr: 'how fast a spark\'s fuel comes back',
-    burn: 'how fast a lit spark burns its fuel (it goes out under joff)', amp: 'how hard sparks ring', kw: 'how hard strong ripples eat the coral',
+    burn: 'how fast a lit spark burns its fuel (it goes out under joff)', amp: 'how hard sparks ring', kw: 'how hard strong ripples eat the coral', kz: 'how fast a lit spark burns away the coral under it',
     uk: 'ripples eat the coral only where they\'re over this', ui: 'a spark can\'t light where ripples are over this',
-    calm: 'no sparks, and no eating, here', wd: 'how hard the coral damps the ripples crossing it', sponge: 'damps the ripples (painted high round the edges)',
+    calm: 'no sparks, and no eating, here', wd: 'how hard the coral damps the ripples crossing it', sponge: 'damps the ripples',
   },
   formula: `delta_c = Dc*laplacian_c - c*d*d + F*(1.0 - c);
-// the coral, eaten (implicitly) where the ripples are strong
-delta_d = Dd*laplacian_d + c*d*d - (F + k)*d + (d/(1.0 + timestep*(1.0 - calm)*kw*max(u*u - uk*uk, 0.0)) - d)/timestep;
+// the coral, eaten (implicitly) where the ripples are strong, and under a lit spark
+delta_d = Dd*laplacian_d + c*d*d - (F + k)*d + (d/(1.0 + timestep*(1.0 - calm)*(kw*max(u*u - uk*uk, 0.0) + kz*z)) - d)/timestep;
 delta_e = ${CS_M}*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + pace*step(0.97, clock/period - floor(clock/period))) - (1.0 - ${CS_M})*e;
 delta_r = ${CS_M}*eps*(e - gr*r) - (1.0 - ${CS_M})*r;
 delta_clock = 1.0;
@@ -9010,9 +9010,8 @@ delta_v = ((v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + times
 delta_u = (v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + timestep*(sponge + wd*smoothstep(lo, hi, d))) - sponge*u;`,
   initial: [
     ...CORAL_RUNNER.initial!.map((o) => (o.chem === 'pace' && o.shape.type === 'circle' ? { ...o, shape: { ...o.shape, r: 10 / 512 } } : o)),
+    // (no sponge round the edges: the field wraps, ripples and all)
     gjSet('calm', 1, [256, 256, 40]),
-    gjSet('sponge', 0.3), gjSet('sponge', 0.1, undefined, [10, 10, 502, 502]), gjSet('sponge', 0.03, undefined, [20, 20, 492, 492]),
-    gjSet('sponge', 0.002, undefined, [30, 30, 482, 482]),
   ],
   view: (() => {
     const off = { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] as [number, number, number] };
@@ -9027,7 +9026,68 @@ delta_u = (v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + timest
   })(),
 };
 
-export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS];
+/** Coral sparks 2: the sparks charge up where they'll fire, so you can see one coming. Each pulse passing a fork leaves
+ *  charge (q, amber) there, the more the more coral meets there (b over b0), spreading a little so it gathers in the
+ *  fork's middle; where it reaches qth a spark lights, rings while it burns the charge off (down to qoff), and burns
+ *  away the coral under it. The ripples eat the coral all or nothing (where |u| is over uk, hard; under, not at all), and
+ *  stop sparks lighting near one that's ringing (|u| over ui). No fuel: the charge is it. Lab: sparks from ~19000 steps (once the coral fills the field), ~340 by 36000, the coral swinging
+ *  between ~90k and ~130k cells as holes are eaten and regrow. No pacemaker: forks charge
+ *  slowly by themselves too (qs), the strongest fire first, and a spark's ripples kick the coral round it into pulses (ke, where |u| is over ue). */
+export const CORAL_SPARKS_2: RuleDef = {
+  ...CORAL_SPARKS,
+  name: 'Coral sparks 2 (sparks that charge up first)',
+  description: 'A Gray-Scott coral grows, and charge (amber) builds up in the middles of its forks, slowly by itself and '
+    + 'faster each time a pulse (red) passes. When one\'s full a spark (yellow) fires there, ringing out ripples (blue) '
+    + 'while it burns the charge off, which set the coral round it off in pulses; it burns away the coral under it. Strong ripples eat the '
+    + 'coral, which grows back round the hole a different shape. Paint d to seed coral, pace for pacemakers, calm to keep '
+    + 'sparks out.',
+  reagents: ['c', 'd', 'e', 'r', 'clock', 'b', 'z', 'q', 'u', 'v'], rest: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  params: [...CORAL_RUNNER.params,
+    { name: 'Db', value: 0.24, min: 0, max: 0.24 }, { name: 'kb', value: 0.0025, min: 0, max: 0.1 },
+    { name: 'b0', value: 0.58, min: 0, max: 1 }, { name: 'b1', value: 0.64, min: 0, max: 1 }, { name: 'qa', value: 0.002, min: 0, max: 0.2 }, { name: 'Dq', value: 0.0036, min: 0, max: 0.24 },
+    { name: 'qd', value: 0.0001, min: 0, max: 0.001 }, { name: 'qs', value: 0.0004, min: 0, max: 0.002 }, { name: 'ke', value: 0.2, min: 0, max: 1 }, { name: 'ue', value: 0.04, min: 0, max: 1 }, { name: 'qth', value: 1, min: 0, max: 5 }, { name: 'qoff', value: 0.2, min: 0, max: 5 },
+    { name: 'zi', value: 0.2, min: 0, max: 1 }, { name: 'burn', value: 0.003, min: 0, max: 0.05 },
+    { name: 'amp', value: 0.18, min: 0, max: 1 }, { name: 'omega', value: 0.1047, min: 0.01, max: 1 }, { name: 'c2', value: 0.3, min: 0, max: 0.45 },
+    { name: 'sponge', value: 0.002, min: 0, max: 1 }, { name: 'wd', value: 0.05, min: 0, max: 1 },
+    { name: 'kw', value: 1, min: 0, max: 10 }, { name: 'uk', value: 0.1, min: 0, max: 1 }, { name: 'kz', value: 0.02, min: 0, max: 5 },
+    { name: 'ui', value: 0.05, min: 0, max: 1 }, { name: 'calm', value: 0, min: 0, max: 1 }],
+  paramHints: {
+    ...CORAL_RUNNER.paramHints,
+    b0: 'charge builds where the coral\'s blur b is over this (its forks)...', b1: '...and fastest over this', qa: 'how much charge a passing pulse leaves',
+    Dq: 'how far the charge spreads (gathering it in the forks\' middles)', qd: 'how fast charge leaks away', qs: 'how fast forks charge by themselves (so the strongest fire with no pulse to start them)',
+    ke: 'how hard ripples kick the coral into a pulse...', ue: '...where they\'re over this',
+    qth: 'a spark fires where the charge reaches this', qoff: '...and goes out when it\'s burnt the charge down to this',
+    burn: 'how fast a lit spark burns its charge (slower, it rings longer)', amp: 'how hard sparks ring',
+    wd: 'how hard the coral damps the ripples crossing it', kw: 'how fast strong ripples eat the coral', uk: 'ripples over this eat the coral; under it, not at all',
+    kz: 'how fast a lit spark burns away the coral under it', ui: 'a spark can\'t light where ripples are over this',
+    calm: 'no sparks, and no eating, here', sponge: 'damps the ripples',
+  },
+  formula: `delta_c = Dc*laplacian_c - c*d*d + F*(1.0 - c);
+// the coral, eaten (implicitly) where the ripples are strong (all or nothing), and under a lit spark
+delta_d = Dd*laplacian_d + c*d*d - (F + k)*d + (d/(1.0 + timestep*(1.0 - calm)*(kw*smoothstep(uk*uk, 2.0*uk*uk, u*u) + kz*z)) - d)/timestep;
+delta_e = ${CS_M}*(D_e*laplacian_e + ce*(e*(1.0 - e)*(e - ea) - r) + pace*step(0.97, clock/period - floor(clock/period)) + ke*smoothstep(ue*ue, 4.0*ue*ue, u*u)) - (1.0 - ${CS_M})*e;
+delta_r = ${CS_M}*eps*(e - gr*r) - (1.0 - ${CS_M})*r;
+delta_clock = 1.0;
+// the coral blurred: high at its forks
+delta_b = Db*laplacian_b + kb*(${CS_M} - b);
+// charge: building slowly by itself where the coral branches, faster as pulses pass, spreading a little, burnt by a
+// lit spark
+delta_q = Dq*laplacian_q + (1.0 - calm)*(qs + qa*max(e, 0.0))*smoothstep(b0, b1, b) - qd*q - burn*z;
+// sparks: lit where the charge is full and no ripples are about, all the way on once lit (bistable), out when it's
+// burnt the charge down to qoff
+delta_z = (1.0 - calm)*zi*step(qth, q)*step(u*u, ui*ui)*(1.0 - z) + 0.2*z*(1.0 - z)*(z - 0.3) - 0.05*z*step(q, qoff);
+// the ripples, rung by the sparks, damped by the sponge and the coral (wd), implicitly
+delta_v = ((v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + timestep*(sponge + wd*smoothstep(lo, hi, d))) - v)/timestep;
+delta_u = (v + timestep*(c2*laplacian_u + amp*z*sin(omega*clock)))/(1.0 + timestep*(sponge + wd*smoothstep(lo, hi, d))) - sponge*u;`,
+  // (no pacemaker: the strongest forks charge up and fire by themselves, and their sparks start the pulses)
+  initial: CORAL_RUNNER.initial!.filter((o) => o.chem !== 'pace'),
+  view: (() => {
+    const v = CORAL_SPARKS.view!;
+    return { ...v, stepsPerFrame: 20, custom: v.custom!.map((c, i) => (i === 7 ? { on: true, low: 0, high: 1, power: 1, color: [1, 0.55, 0.1] as [number, number, number] } : c)) };
+  })(),
+};
+
+export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2];
 
 /** The Rules menu's families, in menu order (each built-in rule in one; scenes join their rule's family). */
 export const RULE_FAMILIES: [string, RuleDef[]][] = [
@@ -9041,7 +9101,7 @@ export const RULE_FAMILIES: [string, RuleDef[]][] = [
   ['Fluids', [STABLE_FLUIDS, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, SCHRODINGER_SMOKE_LEAPFROG_SWARM]],
   ['Sand', [SAND_RIPPLES, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES, SAND_DUNES_WIND, SAND_DUNES_DEEPER, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SAND_DUNES_FADING, SAND_DUNES_FADING_2]],
   ['Smoke', [SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, SMOKE_GS, SMOKE_HW]],
-  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS]],
+  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2]],
   ['Other media', [OREGONATOR, NEURAL_FIELD, SWIFT_HOHENBERG_FB, PHYLLOTAXIS]],
   ['Lightning', [LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6]],
   ['Complex Ginzburg–Landau', [CGL_SPIRALS, CGL_FROZEN, CGL_PHASE_TURBULENCE, CGL_DEFECT_TURBULENCE, CGL_FROM_SCHRODINGER]],
