@@ -9277,7 +9277,72 @@ const csScaled = (cs: number, name: string, what: string): RuleDef => ({
 export const CORAL_SPARKS_8 = csScaled(1.5, 'Coral sparks 8 (big coral)', 'one and a half times the size: fewer, fatter channels');
 export const CORAL_SPARKS_9 = csScaled(0.7, 'Coral sparks 9 (fine coral)', 'finer: a dense maze');
 
-export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9];
+/** Coral sparks 10: Coral sparks 7 inside out (inv 1): the pulses, charge, sparks and fuses run in the gaps between the
+ *  coral's walls rather than on them, and a fuse eats the walls within 3 cells of its tail (r2 there; its own cells have
+ *  no coral to eat), so it widens the gap it runs down. */
+const CS10_R2 = 'max(max(max(sample_r2(3.0, 0.0), sample_r2(-3.0, 0.0)), max(sample_r2(0.0, 3.0), sample_r2(0.0, -3.0))), r2)';
+export const CORAL_SPARKS_10: RuleDef = {
+  ...CORAL_SPARKS_7,
+  name: 'Coral sparks 10 (pulses between the walls)',
+  description: 'Coral sparks 7 inside out: the pulses, charge, sparks and fuses (green) all run in the gaps between the coral\'s walls, and the fuses eat the walls beside them, widening the gaps they run down. '
+    + CORAL_SPARKS_7.description,
+  params: CORAL_SPARKS_7.params.map((p) => (p.name === 'inv' ? { ...p, value: 1 } : p)),
+  formula: '// a fuse\'s tail (r2) within 3 cells: it eats the walls beside the gap it runs down\nfloat r2n = ' + CS10_R2 + ';\n'
+    + CORAL_SPARKS_7.formula.replace('k2*smoothstep(0.02, 0.06, r2)', 'k2*smoothstep(0.02, 0.06, r2n)'),
+};
+
+/** Coral sparks 11: Coral sparks 7 with healing fuses. Where a fuse is about to fizzle out (lit, its life fl under ~0.3),
+ *  it lights a healer (e3, purple) in the gap beside it: the channel it's just cut. The healer runs back down it, and
+ *  into the gaps round it, with its own life (f3, losing fd3 a cell), seeding coral behind it (kh, where its recovery r3
+ *  has built up), so cuts are stitched back up from where they stopped, in a line. */
+const CS11_M3 = '(1.0 - smoothstep(lo, hi, d))';
+const CS11_N = (o: string) => `sample_e2(${o})*(1.0 - smoothstep(0.2, 0.35, sample_fl(${o})))`;
+const CS11_X = (o: string) => `sample_f3(${o})*smoothstep(0.2, 0.5, sample_e3(${o}))`;
+export const CORAL_SPARKS_11: RuleDef = {
+  ...CORAL_SPARKS_7,
+  name: 'Coral sparks 11 (healing fuses)',
+  description: CORAL_SPARKS_7.description + ' Where a fuse fizzles out it lights a healer (purple), which runs back down the channel it cut, growing coral behind it: cuts stitched back up.',
+  reagents: [...CORAL_SPARKS_7.reagents, 'e3', 'r3', 'f3'], rest: [...CORAL_SPARKS_7.rest, 0, 0, 0],
+  seed: [...CORAL_SPARKS_7.seed, null, null, null], seedNoise: [...CORAL_SPARKS_7.seedNoise, 0, 0, 0],
+  params: [...CORAL_SPARKS_7.params,
+    { name: 'k3t', value: 0.5, min: 0, max: 1 }, { name: 'fd3', value: 0.02, min: 0.001, max: 0.2 }, { name: 'kh', value: 0.05, min: 0, max: 0.5 }],
+  paramHints: { ...CORAL_SPARKS_7.paramHints,
+    k3t: 'how hard a fizzling fuse lights a healer', fd3: 'how much life a healer loses each cell (lower, it heals further)',
+    kh: 'how fast a healer seeds coral behind it' },
+  formula: CORAL_SPARKS_7.formula
+    .replace('k2*smoothstep(0.02, 0.06, r2))) - d)/timestep;', `k2*smoothstep(0.02, 0.06, r2))) - d)/timestep
+  + kh*smoothstep(0.02, 0.06, r3)*max(0.3 - d, 0.0);`)
+    .replace('spark, and behind a fuse;', 'spark, and behind a fuse; seeded behind a healer (kh);')
+    + `
+// healers: a third kind of pulse, in the gaps, lit beside a fuse that's fizzling out (lit, its life low), running on its
+// own life (f3), fading (implicitly) once that's gone
+float hk = max(max(${CS11_N('1.0, 0.0')}, ${CS11_N('-1.0, 0.0')}), max(${CS11_N('0.0, 1.0')}, ${CS11_N('0.0, -1.0')}));
+delta_e3 = ${CS11_M3}*(D_e*laplacian_e3 + ce*smoothstep(0.1, 0.2, f3)*(e3*(1.0 - e3)*(e3 - ea) - r3) + k3t*smoothstep(0.3, 0.6, hk)*(1.0 - e3)) - (1.0 - ${CS11_M3})*e3
+  + (e3/(1.0 + timestep*fz*(1.0 - smoothstep(0.1, 0.2, f3))) - e3)/timestep;
+delta_r3 = ${CS11_M3}*eps*(e3 - gr*r3) - (1.0 - ${CS11_M3})*r3;
+// a healer's life: full where it's lit, each cell it reaches taking the most of its lit neighbours', less fd3
+float lm3 = (1.0 - fd3)*max(max(${CS11_X('1.0, 0.0')}, ${CS11_X('-1.0, 0.0')}), max(${CS11_X('0.0, 1.0')}, ${CS11_X('0.0, -1.0')}));
+delta_f3 = ${CS11_M3}*(0.5*max(lm3 - f3, 0.0) + 0.5*smoothstep(0.3, 0.6, hk)*(1.0 - f3)) - (1.0 - ${CS11_M3})*f3
+  + (f3/(1.0 + timestep*0.02*(1.0 - smoothstep(0.2, 0.5, e3))) - f3)/timestep;`,
+  view: (() => {
+    const v = CORAL_SPARKS_7.view!;
+    const ch = (high: number, color: [number, number, number]) => ({ on: true, low: 0, high, power: 1, color });
+    return { ...v, custom: [...v.custom!, ch(1, [0.75, 0.35, 1]), ch(0.35, [0.25, 0.1, 0.35]), { ...ch(1, [0.5, 0.5, 0.5]), on: false }] };
+  })(),
+};
+
+/** Coral sparks 12: Coral sparks 7 with quick, gentle ripples that carry: twice as fast (c2 0.15, omega 0.074 for the same
+ *  spacing), damped far less (wd 0.008, sponge 0.0008), rung softer (amp 0.05), so they cross much of the field and
+ *  light fuses far from their spark. */
+const CS12_SET: Record<string, number> = { c2: 0.15, omega: 0.074, wd: 0.008, sponge: 0.0008, amp: 0.05 };
+export const CORAL_SPARKS_12: RuleDef = {
+  ...CORAL_SPARKS_7,
+  name: 'Coral sparks 12 (ripples that carry)',
+  description: CORAL_SPARKS_7.description + ' Here the ripples are quicker and gentler, and carry much further, lighting fuses far from their spark.',
+  params: CORAL_SPARKS_7.params.map((p) => (CS12_SET[p.name] !== undefined ? { ...p, value: CS12_SET[p.name] } : p)),
+};
+
+export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12];
 
 /** The Rules menu's families, in menu order (each built-in rule in one; scenes join their rule's family). */
 export const RULE_FAMILIES: [string, RuleDef[]][] = [
@@ -9291,7 +9356,7 @@ export const RULE_FAMILIES: [string, RuleDef[]][] = [
   ['Fluids', [STABLE_FLUIDS, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, SCHRODINGER_SMOKE_LEAPFROG_SWARM]],
   ['Sand', [SAND_RIPPLES, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES, SAND_DUNES_WIND, SAND_DUNES_DEEPER, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SAND_DUNES_FADING, SAND_DUNES_FADING_2]],
   ['Smoke', [SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, SMOKE_GS, SMOKE_HW]],
-  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9]],
+  ['Contraptions', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12]],
   ['Other media', [OREGONATOR, NEURAL_FIELD, SWIFT_HOHENBERG_FB, PHYLLOTAXIS]],
   ['Lightning', [LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6]],
   ['Complex Ginzburg–Landau', [CGL_SPIRALS, CGL_FROZEN, CGL_PHASE_TURBULENCE, CGL_DEFECT_TURBULENCE, CGL_FROM_SCHRODINGER]],

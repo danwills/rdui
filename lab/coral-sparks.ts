@@ -9,7 +9,7 @@
 import * as R from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
-const RULES = [R.CORAL_SPARKS, R.CORAL_SPARKS_2, R.CORAL_SPARKS_3, R.CORAL_SPARKS_4, R.CORAL_SPARKS_5, R.CORAL_SPARKS_6, R.CORAL_SPARKS_7, R.CORAL_SPARKS_8, R.CORAL_SPARKS_9];
+const RULES = [R.CORAL_SPARKS, R.CORAL_SPARKS_2, R.CORAL_SPARKS_3, R.CORAL_SPARKS_4, R.CORAL_SPARKS_5, R.CORAL_SPARKS_6, R.CORAL_SPARKS_7, R.CORAL_SPARKS_8, R.CORAL_SPARKS_9, R.CORAL_SPARKS_10, R.CORAL_SPARKS_11, R.CORAL_SPARKS_12];
 
 export default async function (cfg: { seed?: number; grid?: boolean; dbg?: number; nopace?: boolean; v?: number; border?: boolean; from?: number; calm?: number; pr?: number; steps?: number; grow?: number; period?: number; video?: number; every?: number; g?: Record<string, number> }) {
   const N = 512, steps = cfg.steps ?? 40000, period = cfg.period ?? 3000;
@@ -34,7 +34,7 @@ export default async function (cfg: { seed?: number; grid?: boolean; dbg?: numbe
   l.sim.writeRegion(0, 0, N, N, params, state);
   const c = (r: number, g: number, b: number) => [r, g, b] as [number, number, number];
   const mix = [{ ri: id, lo: 0, hi: 0.4, color: c(110, 110, 120) }, { ri: ir, lo: 0, hi: 0.35, color: c(90, 30, 20) }, { ri: ie, lo: 0, hi: 1, color: c(255, 90, 40) },
-    ...(v2 ? [{ ri: ij, lo: 0, hi: 1, color: c(150, 80, 15) }] : []), { ri: iu, lo: 0, hi: 0.3, abs: true, color: c(60, 150, 255) }, { ri: iz, lo: 0, hi: 1, color: c(255, 240, 60) }, ...(Rg('e2') >= 0 ? [{ ri: Rg('e2'), lo: 0, hi: 1, color: c(80, 255, 100) }] : []), { ri: ip(), lo: 0, hi: 0.3, color: c(255, 0, 255), param: true }];
+    ...(v2 ? [{ ri: ij, lo: 0, hi: 1, color: c(150, 80, 15) }] : []), { ri: iu, lo: 0, hi: 0.3, abs: true, color: c(60, 150, 255) }, { ri: iz, lo: 0, hi: 1, color: c(255, 240, 60) }, ...(Rg('e2') >= 0 ? [{ ri: Rg('e2'), lo: 0, hi: 1, color: c(80, 255, 100) }] : []), ...(Rg('e3') >= 0 ? [{ ri: Rg('e3'), lo: 0, hi: 1, color: c(190, 90, 255) }] : []), { ri: ip(), lo: 0, hi: 0.3, color: c(255, 0, 255), param: true }];
   function ip() { return P('pace'); }
   const cap = 'grey: coral  red: pulse (dim: recovery)  blue: ripples  yellow: sparks  magenta: pacemaker';
   const every = cfg.every ?? 50;
