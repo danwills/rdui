@@ -118,7 +118,8 @@ async function init() {
   let customFor = ''; // the rule or scene the custom palette was set up for
   // the last session's settings (all but running), rule and its parameters, kept in this browser: everything but the field
   const SESSION_KEY = 'rdui.session';
-  type Session = { ruleId: string; settings: Partial<Settings>; globals: Record<string, number> };
+  // (defaults: the rule's own values when saved, so a value whose default has changed since isn't brought back)
+  type Session = { ruleId: string; settings: Partial<Settings>; globals: Record<string, number>; defaults?: Record<string, number> };
   let session: Session | null = null;
   try {
     session = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null');
@@ -139,7 +140,7 @@ async function init() {
   let sessionSaved = '';
   let sessionT = 0;
   function saveSession() {
-    const json = JSON.stringify({ ruleId, settings: sessionSettings(), globals } satisfies Session);
+    const json = JSON.stringify({ ruleId, settings: sessionSettings(), globals, defaults: defaultGlobals(rule) } satisfies Session);
     if (json === sessionSaved) return;
     sessionSaved = json;
     try {
@@ -1703,7 +1704,10 @@ async function init() {
     else { settle = null; fits = []; customAutoRandomise = false; }
     shownCustom = structuredClone(s.custom);
     shownGrade = [s.customContrast, s.customSaturation, s.customGamma];
-    const saved = Object.entries(session.globals ?? {}).filter(([k, v]) => rule.params.some((p) => p.name === k) && typeof v === 'number' && v !== globals[k]);
+    // (not a value whose default has changed since: that was the old default, or a tweak of it)
+    const defs0 = defaultGlobals(rule);
+    const saved = Object.entries(session.globals ?? {}).filter(([k, v]) => rule.params.some((p) => p.name === k) && typeof v === 'number' && v !== globals[k]
+      && (!session.defaults || session.defaults[k] === defs0[k]));
     const painted = Object.fromEntries(saved.filter(([k]) => rule.paintable.includes(k)));
     for (const [k, v] of saved) if (!(k in painted)) { globals[k] = v; sim.setGlobal(k, v); }
     if (Object.keys(painted).length) setBackground(painted);
