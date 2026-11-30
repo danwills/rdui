@@ -34,7 +34,9 @@ export class Overlay {
     this.ctx = canvas.getContext('2d')!;
   }
 
-  draw(gridW: number, gridH: number, probes: Probe[], reagent: number, drag: Rect | null, dragColor: string, ghost: Ghost | null, shape: ShapePreview | null = null) {
+  /** ring: the brush's size, shown for a moment while its radius changes (grid cells; a = its opacity, fading out). */
+  draw(gridW: number, gridH: number, probes: Probe[], reagent: number, drag: Rect | null, dragColor: string, ghost: Ghost | null, shape: ShapePreview | null = null,
+    ring: { x: number; y: number; r: number; a: number } | null = null) {
     const { ctx, canvas } = this;
     const sx = canvas.width / gridW;
     const sy = canvas.height / gridH;
@@ -102,6 +104,19 @@ export class Overlay {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineCap = 'butt';
+    }
+
+    if (ring) {
+      ctx.globalAlpha = ring.a;
+      ctx.beginPath();
+      ctx.ellipse(ring.x * sx, ring.y * sy, ring.r * sx, ring.r * sy, 0, 0, 2 * Math.PI);
+      ctx.fillStyle = '#ffffff18';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffffcc';
+      ctx.setLineDash([5 * dpr, 4 * dpr]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
     }
 
     if (drag) {

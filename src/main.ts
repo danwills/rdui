@@ -1314,6 +1314,7 @@ async function init() {
   /** A line or circle being dragged out (brushShape), painted on release. */
   let shapeDrag: { kind: 'line' | 'circle'; x0: number; y0: number; x1: number; y1: number; alt: boolean } | null = null;
   let hover: [number, number] | null = null;
+  let ringRadius = s.radius, ringUntil = 0; // the radius last shown, and until when
 
   const dragRect = (): Rect | null => {
     if (!rectDrag) return null;
@@ -1648,7 +1649,12 @@ async function init() {
       }
     }
     const shape = shapeDrag && { ...shapeDrag, r: s.radius / cellScale };
-    overlay.draw(sim.width, sim.height, probes.probes, s.reagent, dragRect(), s.tool === 'probe' ? '#ffcc66' : '#66d9ff', ghost, shape);
+    // the brush's size, for a moment after its radius changes (at the pointer, or the field's middle), fading out
+    const tNow = performance.now();
+    if (s.radius !== ringRadius) { ringRadius = s.radius; ringUntil = tNow + 1500; }
+    const ring = tNow < ringUntil && !shapeDrag
+      ? { x: hover ? hover[0] : sim.width / 2, y: hover ? hover[1] : sim.height / 2, r: s.radius / cellScale, a: Math.min(1, (ringUntil - tNow) / 500) } : null;
+    overlay.draw(sim.width, sim.height, probes.probes, s.reagent, dragRect(), s.tool === 'probe' ? '#ffcc66' : '#66d9ff', ghost, shape, ring);
 
     frames++;
     const now = performance.now();
