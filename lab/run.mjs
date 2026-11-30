@@ -10,7 +10,8 @@ import path from 'path';
 import { createServer } from 'vite';
 
 const [exp, cfgText = '{}'] = process.argv.slice(2);
-const outDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'out', exp);
+// (LAB_OUT: another folder for the frames, e.g. one per run in a queue)
+const outDir = process.env.LAB_OUT ? path.resolve(process.env.LAB_OUT) : path.join(path.dirname(new URL(import.meta.url).pathname), 'out', exp);
 fs.mkdirSync(outDir, { recursive: true });
 const liveDir = path.join(path.dirname(new URL(import.meta.url).pathname), 'out', '_live');
 fs.mkdirSync(liveDir, { recursive: true });

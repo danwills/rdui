@@ -1,0 +1,390 @@
+{
+ "jobs": [
+  {
+   "name": "v10-b0.40",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 10,
+    "seed": 1,
+    "g": {
+     "b0": 0.4,
+     "b1": 0.46
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v10-b0.48",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 10,
+    "seed": 1,
+    "g": {
+     "b0": 0.48,
+     "b1": 0.54
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v9-kq-neg",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 9,
+    "seed": 1,
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v13-scars-s1",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 13,
+    "seed": 1,
+    "video": 8,
+    "from": 74000
+   }
+  },
+  {
+   "name": "v13-scars-s2",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 13,
+    "seed": 2
+   }
+  },
+  {
+   "name": "v7-s1",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 7,
+    "seed": 1,
+    "video": 8,
+    "from": 74000
+   }
+  },
+  {
+   "name": "v7-s2",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 7,
+    "seed": 2
+   }
+  },
+  {
+   "name": "v7-s3",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 7,
+    "seed": 3
+   }
+  },
+  {
+   "name": "v8-s1",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 8,
+    "seed": 1,
+    "video": 8,
+    "from": 74000
+   }
+  },
+  {
+   "name": "v8-s2",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 8,
+    "seed": 2
+   }
+  },
+  {
+   "name": "v8-s3",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 8,
+    "seed": 3
+   }
+  },
+  {
+   "name": "v11-s1",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 11,
+    "seed": 1,
+    "video": 8,
+    "from": 74000
+   }
+  },
+  {
+   "name": "v11-s2",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 11,
+    "seed": 2
+   }
+  },
+  {
+   "name": "v11-s3",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 11,
+    "seed": 3
+   }
+  },
+  {
+   "name": "v12-s1",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 12,
+    "seed": 1,
+    "video": 8,
+    "from": 74000
+   }
+  },
+  {
+   "name": "v12-s2",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 12,
+    "seed": 2
+   }
+  },
+  {
+   "name": "v12-s3",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 12,
+    "seed": 3
+   }
+  },
+  {
+   "name": "v15-s1",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 15,
+    "seed": 1,
+    "video": 8,
+    "from": 74000
+   }
+  },
+  {
+   "name": "v15-s2",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 15,
+    "seed": 2
+   }
+  },
+  {
+   "name": "v15-s3",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 80000,
+    "v": 15,
+    "seed": 3
+   }
+  },
+  {
+   "name": "v11-fd30.01-kh0.02",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 11,
+    "seed": 1,
+    "g": {
+     "fd3": 0.01,
+     "kh": 0.02
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v11-fd30.01-kh0.1",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 11,
+    "seed": 1,
+    "g": {
+     "fd3": 0.01,
+     "kh": 0.1
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v11-fd30.04-kh0.02",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 11,
+    "seed": 1,
+    "g": {
+     "fd3": 0.04,
+     "kh": 0.02
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v11-fd30.04-kh0.1",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 11,
+    "seed": 1,
+    "g": {
+     "fd3": 0.04,
+     "kh": 0.1
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v15-kh0.1-fd30.04",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 15,
+    "seed": 1,
+    "g": {
+     "kh": 0.1,
+     "fd3": 0.04
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v15-kh0.1-fd30.16",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 15,
+    "seed": 1,
+    "g": {
+     "kh": 0.1,
+     "fd3": 0.16
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v15-kh0.4-fd30.04",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 15,
+    "seed": 1,
+    "g": {
+     "kh": 0.4,
+     "fd3": 0.04
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v15-kh0.4-fd30.16",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 15,
+    "seed": 1,
+    "g": {
+     "kh": 0.4,
+     "fd3": 0.16
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v12-amp0.03-c20.08",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 12,
+    "seed": 1,
+    "g": {
+     "amp": 0.03,
+     "c2": 0.08
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v12-amp0.03-c20.25",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 12,
+    "seed": 1,
+    "g": {
+     "amp": 0.03,
+     "c2": 0.25
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v12-amp0.08-c20.08",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 12,
+    "seed": 1,
+    "g": {
+     "amp": 0.08,
+     "c2": 0.08
+    },
+    "video": 8,
+    "from": 54000
+   }
+  },
+  {
+   "name": "v12-amp0.08-c20.25",
+   "exp": "coral-sparks",
+   "cfg": {
+    "steps": 60000,
+    "v": 12,
+    "seed": 1,
+    "g": {
+     "amp": 0.08,
+     "c2": 0.25
+    },
+    "video": 8,
+    "from": 54000
+   }
+  }
+ ]
+}
