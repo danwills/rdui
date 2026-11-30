@@ -9356,17 +9356,21 @@ export const CORAL_SPARKS_12: RuleDef = {
   params: CORAL_SPARKS_7.params.map((p) => (CS12_SET[p.name] !== undefined ? { ...p, value: CS12_SET[p.name] } : p)),
 };
 
+// (Coral sparks 15's short, hard healers, which 13 and 14 have too)
+const CS15_SET: Record<string, number> = { fd3: 0.08, kh: 0.2 };
+
 /** Coral sparks 13: Coral sparks 11 with scars. Coral a healer grows is hardened (h, laid down behind it, kh2, fading over
- *  ~10000 steps, hd) and shielded from being eaten (hs), so healed seams outlast the coral round them and later fuses
- *  run round them: the coral keeps a memory of where it's been cut and healed. */
+ *  ~2000 steps, hd) and half shielded from being eaten (hs), so healed seams outlast the coral round them and later fuses
+ *  run round them: the coral keeps a memory of where it's been cut and healed. Its healers are 15's, short and hard.
+ *  (Dan, at first, with 11's long healers, hs 0.9 and scars lasting ~10000 steps: it took over.) */
 export const CORAL_SPARKS_13: RuleDef = {
   ...CORAL_SPARKS_11,
   name: 'Coral sparks 13 (healed scars)',
-  description: CORAL_SPARKS_11.description + ' The coral they grow is scarred (pale blue), hardened against being eaten for a long while, so healed seams outlast the coral round them.',
+  description: CORAL_SPARKS_11.description + ' The coral they grow is scarred (pale blue), hardened against being eaten for a while, so healed seams outlast the coral round them.',
   reagents: [...CORAL_SPARKS_11.reagents, 'h'], rest: [...CORAL_SPARKS_11.rest, 0],
   seed: [...CORAL_SPARKS_11.seed, null], seedNoise: [...CORAL_SPARKS_11.seedNoise, 0],
-  params: [...CORAL_SPARKS_11.params,
-    { name: 'kh2', value: 0.05, min: 0, max: 0.5 }, { name: 'hd', value: 0.0001, min: 0, max: 0.01 }, { name: 'hs', value: 0.9, min: 0, max: 1 }],
+  params: [...CORAL_SPARKS_11.params.map((p) => (CS15_SET[p.name] !== undefined ? { ...p, value: CS15_SET[p.name] } : p)),
+    { name: 'kh2', value: 0.05, min: 0, max: 0.5 }, { name: 'hd', value: 0.0005, min: 0, max: 0.01 }, { name: 'hs', value: 0.5, min: 0, max: 1 }],
   paramHints: { ...CORAL_SPARKS_11.paramHints,
     kh2: 'how fast a healer scars (hardens) the coral it grows', hd: 'how fast scars fade', hs: 'how much a scar shields the coral from being eaten' },
   formula: CORAL_SPARKS_11.formula
@@ -9380,13 +9384,14 @@ export const CORAL_SPARKS_13: RuleDef = {
 };
 
 /** Coral sparks 14: Coral sparks 11 with healers lit by the ripples' weak outer fringe (|u| between uh and ~2.8 uh) in the
- *  gaps, rather than by fizzling fuses, so regrowth trails the ripple fronts out from each spark, in arcs. */
+ *  gaps, rather than by fizzling fuses, so regrowth trails the ripple fronts out from each spark, in arcs. Its healers
+ *  are 15's, short and hard (Dan, with 11's long ones: it took over, though it soon made a new maze). */
 export const CORAL_SPARKS_14: RuleDef = {
   ...CORAL_SPARKS_11,
   name: 'Coral sparks 14 (healing rings)',
   description: CORAL_SPARKS_11.description.replace('Where a fuse fizzles out it lights a healer (purple), which runs back down the channel it cut, growing coral behind it: cuts stitched back up.',
     'The ripples\' weak outer fringes light healers (purple) in the gaps, which run on behind them growing coral: arcs of regrowth trailing the ripples.'),
-  params: [...CORAL_SPARKS_11.params, { name: 'uh', value: 0.02, min: 0, max: 0.5 }],
+  params: [...CORAL_SPARKS_11.params.map((p) => (CS15_SET[p.name] !== undefined ? { ...p, value: CS15_SET[p.name] } : p)), { name: 'uh', value: 0.02, min: 0, max: 0.5 }],
   paramHints: { ...CORAL_SPARKS_11.paramHints, uh: 'ripples a little over this (but not much: their fringe) light healers', k3t: 'how hard the ripples light a healer' },
   formula: CORAL_SPARKS_11.formula
     .replace(/float hk = [^\n]*\n/, 'float hk = smoothstep(uh*uh, 2.0*uh*uh, u*u)*(1.0 - smoothstep(4.0*uh*uh, 8.0*uh*uh, u*u));\n')
@@ -9399,7 +9404,7 @@ export const CORAL_SPARKS_15: RuleDef = {
   ...CORAL_SPARKS_11,
   name: 'Coral sparks 15 (stitches)',
   description: CORAL_SPARKS_11.description.replace('cuts stitched back up.', 'short and hard, they stitch the ends of the cuts.'),
-  params: CORAL_SPARKS_11.params.map((p) => (({ fd3: 0.08, kh: 0.2 } as Record<string, number>)[p.name] !== undefined ? { ...p, value: ({ fd3: 0.08, kh: 0.2 } as Record<string, number>)[p.name] } : p)),
+  params: CORAL_SPARKS_11.params.map((p) => (CS15_SET[p.name] !== undefined ? { ...p, value: CS15_SET[p.name] } : p)),
 };
 
 export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12, CORAL_SPARKS_13, CORAL_SPARKS_14, CORAL_SPARKS_15];

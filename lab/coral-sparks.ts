@@ -34,7 +34,7 @@ export default async function (cfg: { seed?: number; grid?: boolean; dbg?: numbe
   l.sim.writeRegion(0, 0, N, N, params, state);
   const c = (r: number, g: number, b: number) => [r, g, b] as [number, number, number];
   const mix = [{ ri: id, lo: 0, hi: 0.4, color: c(110, 110, 120) }, { ri: ir, lo: 0, hi: 0.35, color: c(90, 30, 20) }, { ri: ie, lo: 0, hi: 1, color: c(255, 90, 40) },
-    ...(v2 ? [{ ri: ij, lo: 0, hi: 1, color: c(150, 80, 15) }] : []), { ri: iu, lo: 0, hi: 0.3, abs: true, color: c(60, 150, 255) }, { ri: iz, lo: 0, hi: 1, color: c(255, 240, 60) }, ...(Rg('e2') >= 0 ? [{ ri: Rg('e2'), lo: 0, hi: 1, color: c(80, 255, 100) }] : []), ...(Rg('e3') >= 0 ? [{ ri: Rg('e3'), lo: 0, hi: 1, color: c(190, 90, 255) }] : []), { ri: ip(), lo: 0, hi: 0.3, color: c(255, 0, 255), param: true }];
+    ...(v2 ? [{ ri: ij, lo: 0, hi: 1, color: c(150, 80, 15) }] : []), { ri: iu, lo: 0, hi: 0.3, abs: true, color: c(60, 150, 255) }, { ri: iz, lo: 0, hi: 1, color: c(255, 240, 60) }, ...(Rg('e2') >= 0 ? [{ ri: Rg('e2'), lo: 0, hi: 1, color: c(80, 255, 100) }] : []), ...(Rg('e3') >= 0 ? [{ ri: Rg('e3'), lo: 0, hi: 1, color: c(190, 90, 255) }] : []), ...(Rg('h') >= 0 ? [{ ri: Rg('h'), lo: 0, hi: 1, color: c(90, 165, 205) }] : []), { ri: ip(), lo: 0, hi: 0.3, color: c(255, 0, 255), param: true }];
   function ip() { return P('pace'); }
   const cap = 'grey: coral  red: pulse (dim: recovery)  blue: ripples  yellow: sparks  magenta: pacemaker';
   const every = cfg.every ?? 50;
