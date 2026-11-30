@@ -9235,14 +9235,15 @@ export const CORAL_SPARKS_7: RuleDef = {
   name: 'Coral sparks 7 (charge breaks the coral into dots)',
   description: CORAL_SPARKS_6.description + ' Where the charge is strong the coral breaks up into worms and dots; it swells a little as a pulse runs along it, and a pulse shields the wall it\'s on from being eaten.',
   params: [...CORAL_SPARKS_6.params.map((p) => (CS7_SET[p.name] !== undefined ? { ...p, value: CS7_SET[p.name] } : p)),
-    { name: 'kq', value: 0.004, min: 0, max: 0.02 }, { name: 'pg', value: 0.05, min: 0, max: 1 }, { name: 'ps', value: 0.7, min: 0, max: 1 }],
+    { name: 'kq', value: 0.004, min: 0, max: 0.02 }, { name: 'qk', value: 0.4, min: 0, max: 2 }, { name: 'pg', value: 0.05, min: 0, max: 1 }, { name: 'ps', value: 0.7, min: 0, max: 1 }],
   paramHints: { ...CORAL_SPARKS_6.paramHints,
-    kq: 'how much charge raises the coral\'s k (0.004: dots where the charge is full; it\'s a maze up to ~0.063 and dies over ~0.067)',
+    kq: 'how much strong charge raises the coral\'s k (0.004: dots; it\'s a maze up to ~0.063 and dies over ~0.067)',
+    qk: 'charge starts raising k over this, all of kq by qk + 0.4 (lower, and the forks break up before they can fire)',
     pg: 'how much faster the coral grows under a passing pulse (it swells; much over 0.1 and it runs away)',
     ps: 'how much a pulse (and its recovery) shields the wall it\'s on from being eaten' },
   formula: CORAL_SPARKS_6.formula
     .replace('delta_d = Dd*laplacian_d + c*d*d*(1.0 - hold', 'delta_d = Dd*laplacian_d + c*d*d*(1.0 + pg*max(e, 0.0))*(1.0 - hold')
-    .replace('- (F + k)*d', '- (F + k + kq*max(q, 0.0))*d')
+    .replace('- (F + k)*d', '- (F + k + kq*smoothstep(qk, qk + 0.4, q))*d')
     .replace('timestep*(1.0 - calm)*(kw', 'timestep*(1.0 - calm)*(1.0 - ps*smoothstep(0.1, 0.3, e + r))*(kw')
     .replace('spark, and behind a fuse', 'spark, and behind a fuse; less where a pulse is (ps); growing\n// faster under a pulse (pg), and broken up into dots where the charge is strong (kq)'),
 };
