@@ -9,7 +9,7 @@
 import * as R from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
-const RULES = [R.CORAL_SPARKS, R.CORAL_SPARKS_2, R.CORAL_SPARKS_3, R.CORAL_SPARKS_4, R.CORAL_SPARKS_5];
+const RULES = [R.CORAL_SPARKS, R.CORAL_SPARKS_2, R.CORAL_SPARKS_3, R.CORAL_SPARKS_4, R.CORAL_SPARKS_5, R.CORAL_SPARKS_6];
 
 export default async function (cfg: { grid?: boolean; dbg?: number; nopace?: boolean; v?: number; border?: boolean; from?: number; calm?: number; pr?: number; steps?: number; grow?: number; period?: number; video?: number; every?: number; g?: Record<string, number> }) {
   const N = 512, steps = cfg.steps ?? 40000, period = cfg.period ?? 3000;
@@ -63,9 +63,9 @@ export default async function (cfg: { grid?: boolean; dbg?: number; nopace?: boo
     for (let i = 0; i < N * N; i++) if (st[i * S4 + ie] > 0.3) reach[i] = 1;
     { const bad = rg.filter((_, q) => { for (let i = 0; i < N * N; i++) if (!Number.isFinite(st[i * S4 + q])) return true; return false; }); if (bad.length) { const qb = rg.indexOf(bad[0]); let i0 = 0; while (Number.isFinite(st[i0 * S4 + qb])) i0++; log(rg.map((n, q) => `${n} ${st[i0 * S4 + q]}`).join(', ')); log(`NaN at ${n} in ${bad.join(' ')}, first at (${i0 % N}, ${Math.floor(i0 / N)})`); break; } }
     { let mx = 0, at = 0; for (let i = 0; i < N * N; i++) { const q = Math.abs(st[i * S4 + id]) + Math.abs(st[i * S4 + ic] - 1) * 0; if (q > mx) { mx = q; at = i; } } if (n < 0) log(`${n} dmax ${mx.toFixed(3)} at (${at % N}, ${Math.floor(at / N)}) c ${st[at * S4 + ic].toFixed(3)} u ${st[at * S4 + iu].toExponential(2)} z ${st[at * S4 + iz]} b ${st[at * S4 + ib].toFixed(3)}`); }
-    if (cfg.dbg && n >= cfg.dbg) { const q2 = Rg('e2'); let mx = 0, at = 0; for (let i = 0; i < N * N; i++) { const x = Math.abs(st[i * S4 + q2]); if (x > mx) { mx = x; at = i; } } if (cfg.grid) { const ax = at % N, ay = Math.floor(at / N); for (const [nm, q] of [['e2', q2], ['d', id], ['w', Rg('w')], ['r2', Rg('r2')]] as [string, number][]) log(nm + ': ' + [-2, -1, 0, 1, 2].map((dy) => [-2, -1, 0, 1, 2].map((dx) => st[((ay + dy) * N + ax + dx) * S4 + q].toPrecision(2)).join(' ')).join(' | ')); }
+    if (cfg.dbg && n >= cfg.dbg) { const q2 = Rg('e2'); let mx = 0, at = 0; for (let i = 0; i < N * N; i++) { const x = Math.abs(st[i * S4 + q2]); if (x > mx) { mx = x; at = i; } } if (cfg.grid) { const ax = at % N, ay = Math.floor(at / N); for (const [nm, q] of [['e2', q2], ['d', id], ['w', Math.max(Rg('w'), Rg('fl'))], ['r2', Rg('r2')]] as [string, number][]) log(nm + ': ' + [-2, -1, 0, 1, 2].map((dy) => [-2, -1, 0, 1, 2].map((dx) => st[((ay + dy) * N + ax + dx) * S4 + q].toPrecision(2)).join(' ')).join(' | ')); }
       let nf = 0; for (let i = 0; i < N * N; i++) if (st[i * S4 + q2] > 0.3) nf++;
-      log(`${n} fuse cells ${nf} |e2|max ${mx.toPrecision(3)} at (${at % N}, ${Math.floor(at / N)}) d ${st[at * S4 + id].toFixed(3)} u ${st[at * S4 + iu].toFixed(3)} w ${st[at * S4 + Rg('w')].toExponential(2)}`); }
+      log(`${n} fuse cells ${nf} |e2|max ${mx.toPrecision(3)} at (${at % N}, ${Math.floor(at / N)}) d ${st[at * S4 + id].toFixed(3)} u ${st[at * S4 + iu].toFixed(3)} w ${st[at * S4 + Math.max(Rg('w'), Rg('fl'))].toExponential(2)}`); }
     if (n % 1000 === 0) {
       let qmax = 0, coral = 0, zc = 0, bmax = 0, umax = 0, jlo = 0;
       const bh = new Array(10).fill(0);
