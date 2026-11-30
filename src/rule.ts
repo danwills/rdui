@@ -9163,7 +9163,7 @@ const CS5_W = 'smoothstep(w0, 2.0*w0, w)';
 export const CORAL_SPARKS_5: RuleDef = {
   ...CORAL_SPARKS_4,
   name: 'Coral sparks 5 (ripples light fuses)',
-  description: CORAL_SPARKS_4.description.replace('Strong ripples, slow ones here, eat the coral where they hit its walls head-on, boring channels out from the sparks;', 'Slow ripples here, which don\'t eat the coral: where they hit its walls head-on they light fuses (green), a second kind of pulse that runs along the coral eating it behind it, as long as there are ripples about to keep it going;'),
+  description: CORAL_SPARKS_4.description.replace('Strong ripples, slow ones here, eat the coral where they hit its walls head-on, boring channels out from the sparks,', 'The ripples, slow ones here, don\'t eat the coral: where they hit its walls head-on they light fuses (green), a second kind of pulse that runs along the coral eating it behind it while there are ripples about to keep it going,'),
   reagents: [...CORAL_SPARKS_4.reagents, 'e2', 'r2', 'w'], rest: [...CORAL_SPARKS_4.rest, 0, 0, 0],
   seed: [...CORAL_SPARKS_4.seed, null, null, null], seedNoise: [...CORAL_SPARKS_4.seedNoise, 0, 0, 0],
   // (the ripples don't eat the coral themselves, kw 0: the fuses do it)
