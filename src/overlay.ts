@@ -36,12 +36,27 @@ export class Overlay {
 
   /** ring: the brush's size, shown for a moment while its radius changes (grid cells; a = its opacity, fading out). */
   draw(gridW: number, gridH: number, probes: Probe[], reagent: number, drag: Rect | null, dragColor: string, ghost: Ghost | null, shape: ShapePreview | null = null,
-    ring: { x: number; y: number; r: number; a: number } | null = null) {
+    ring: { x: number; y: number; r: number; a: number } | null = null, view: { span: [number, number]; offset: [number, number] } = { span: [gridW, gridH], offset: [0, 0] }) {
     const { ctx, canvas } = this;
-    const sx = canvas.width / gridW;
-    const sy = canvas.height / gridH;
-    const dpr = window.devicePixelRatio || 1;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // once for each copy of the field the view shows (one, unless it's panned or tiled)
+    const [sw, sh] = view.span, [ox, oy] = view.offset;
+    for (let i = Math.floor(ox / gridW); i * gridW - ox < sw; i++) {
+      for (let j = Math.floor(oy / gridH); j * gridH - oy < sh; j++) {
+        ctx.save();
+        ctx.translate(((i * gridW - ox) / sw) * canvas.width, ((j * gridH - oy) / sh) * canvas.height);
+        this.drawOnce(sw, sh, probes, reagent, drag, dragColor, ghost, shape, ring);
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawOnce(sw: number, sh: number, probes: Probe[], reagent: number, drag: Rect | null, dragColor: string, ghost: Ghost | null,
+    shape: ShapePreview | null, ring: { x: number; y: number; r: number; a: number } | null) {
+    const { ctx, canvas } = this;
+    const sx = canvas.width / sw;
+    const sy = canvas.height / sh;
+    const dpr = window.devicePixelRatio || 1;
     ctx.lineWidth = Math.max(1, dpr);
     ctx.font = `${11 * dpr}px ui-monospace, monospace`;
     ctx.textBaseline = 'bottom';

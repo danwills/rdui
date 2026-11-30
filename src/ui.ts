@@ -85,6 +85,8 @@ export interface Settings {
   fleckGain: number;
   customContrast: number;
   customSaturation: number;
+  /** Every palette's colour times this (1 = as is). */
+  brightness: number;
   customGamma: number;
   /** Custom palette: room left above each fitted channel's 99th percentile, as a share of its range (peaks show below full, so overlaps don't burn out). */
   customHeadroom: number;
@@ -223,6 +225,7 @@ export function defaultSettings(): Settings {
     fleckGain: 1,
     customContrast: 1.2,
     customSaturation: 1,
+    brightness: 1,
     customGamma: 2,
     customHeadroom: 0.25,
     customFit: 3,
@@ -402,6 +405,7 @@ const SETTING_HINTS: Partial<Record<keyof Settings, string>> = {
   customGamma: 'custom palette: the summed colour raised to this power first (above 1 darkens the mid-tones)',
   customContrast: 'custom palette: contrast about mid-grey (1 = as is)',
   customSaturation: 'custom palette: colourfulness (0 grey, 1 as is, above 1 more vivid)',
+  brightness: 'how bright the view is, every palette (1 = as is): turns it down without touching the exponent or contrast',
   viewMode: 'what the field shows: the reagents, the reagents with painted params outlined, or the painted params alone',
   radius: 'brush radius, in screen pixels · [ and ] · drag past the end or type for more: bigger than the field covers all of it',
   strength: 'how much each dab moves the field toward the target: 1 sets it outright, lower builds up gradually (down to 1e-7, for fields with tiny values); negative pushes away from it',
@@ -1066,7 +1070,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     slider('every (s)', 'wanderEvery', 1, 60, 0.5, 1), slider('headroom', 'customHeadroom', 0, 2, 0.01, 2, undefined, () => rc.rule().view.customHeadroom ?? 0.25),
       select('fit', 'customFit', () => [[1, 'v1: follow the field'], [2, 'v2: + memory'], [3, 'v3: + memory, floors']]).row, slider('memory (s)', 'customMemory', 0, 120, 0.5, 1), slider('exponent', 'customGamma', 0.2, 4, 0.01, 2, undefined, () => rc.rule().view.customGamma ?? 2),
       slider('contrast', 'customContrast', 0.5, 3, 0.01, 2, undefined, () => rc.rule().view.customContrast ?? 1.2),
-      slider('saturation', 'customSaturation', 0, 3, 0.01, 2, undefined, () => rc.rule().view.customSaturation ?? 1));
+      slider('saturation', 'customSaturation', 0, 3, 0.01, 2, undefined, () => rc.rule().view.customSaturation ?? 1),
+      slider('brightness', 'brightness', 0.05, 2, 0.01, 2));
   let customKey = '';
   // (shown while any reagent is soloed)
   const soloOff = button('no solo', () => { s.custom.forEach((c) => delete c.solo); customRefresh(); }, 'untick every solo: back to all the reagents switched on');

@@ -1141,11 +1141,31 @@ async function init() {
     }
   }
 
+  // the view: how many cells it spans (the field, or more when tiled fullscreen) and where it starts (pan: ctrl+drag,
+  // or two fingers; the field wraps, so it can go any way)
+  let tiled = false, tileSpan: [number, number] = [1, 1];
+  let pan: [number, number] = [0, 0];
+  const viewSpan = (): [number, number] => (tiled ? tileSpan : [sim.width, sim.height]);
+
   // --- canvas sizing: keep the grid's aspect, as large as the stage allows, at device resolution;
   // filling (the narrow ⛶), as large as covers the stage, the rest cropped
   function fit() {
     const r = stage.getBoundingClientRect();
     const filling = app.classList.contains('fill');
+    // fullscreen (the wide ⛶): the whole stage, the field at the size that fits it whole, tiled round it
+    tiled = app.classList.contains('ui-hidden') && !filling && !app.classList.contains('split');
+    if (tiled) {
+      const dpr = window.devicePixelRatio || 1, k = Math.min(1, 4096 / (dpr * Math.max(r.width, r.height)));
+      const sc = Math.min(r.width / sim.width, r.height / sim.height);
+      tileSpan = [r.width / sc, r.height / sc];
+      for (const c of [canvas, overlayCanvas]) {
+        c.style.width = `${Math.floor(r.width)}px`;
+        c.style.height = `${Math.floor(r.height)}px`;
+        c.width = Math.floor(r.width * dpr * k);
+        c.height = Math.floor(r.height * dpr * k);
+      }
+      return;
+    }
     // split: the sim gets the first 55% of the stage's longer side (the analysis the rest)
     const split = app.classList.contains('split');
     const bw = split && r.width > r.height ? r.width * 0.55 : r.width, bh = split && r.width <= r.height ? r.height * 0.55 : r.height;
@@ -1246,9 +1266,11 @@ async function init() {
   }
 
   // --- pointer → grid coordinates
+  // (through the view's span and pan, wrapped into the field)
+  const wrapTo = (v: number, n: number) => v - Math.floor(v / n) * n;
   const toGrid = (e: PointerEvent): [number, number] => {
-    const r = canvas.getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * sim.width, ((e.clientY - r.top) / r.height) * sim.height];
+    const r = canvas.getBoundingClientRect(), [sw, sh] = viewSpan();
+    return [wrapTo(((e.clientX - r.left) / r.width) * sw + pan[0], sim.width), wrapTo(((e.clientY - r.top) / r.height) * sh + pan[1], sim.height)];
   };
   const clampToGrid = (x: number, y: number): [number, number] => [
     Math.min(Math.max(x, 0), sim.width),
@@ -1294,6 +1316,13 @@ async function init() {
   function dragTo(x: number, y: number, t: number) {
     const d = drag!, pts = d.pts, last = pts[pts.length - 1];
     if (Math.hypot(x - last[0], y - last[1]) < 0.5) return; // (closer than half a cell: wait for more)
+    // (across the field's edge, panned or tiled: the stroke starts again on the other side)
+    if (Math.abs(x - last[0]) > sim.width / 2 || Math.abs(y - last[1]) > sim.height / 2) {
+      d.pts = [[x, y, t]];
+      d.x = x;
+      d.y = y;
+      return;
+    }
     pts.push([x, y, t]);
     if (pts.length > 4) pts.shift();
     if (pts.length >= 3) {
@@ -1325,9 +1354,39 @@ async function init() {
     return { x, y, w: Math.max(1, x2 - x), h: Math.max(1, y2 - y) };
   };
 
+  // panning the view: ctrl+drag (mouse or pen), or two fingers (a stroke the first finger began is dropped); one finger
+  // left after two carries on panning until it's lifted. Ctrl+double-click puts it back.
+  const touches = new Map<number, [number, number]>();
+  let panFrom: [number, number] | null = null, touchPan = false;
+  const centroid = (): [number, number] => {
+    let x = 0, y = 0;
+    for (const [tx, ty] of touches.values()) { x += tx; y += ty; }
+    return [x / touches.size, y / touches.size];
+  };
+  function panTo(p: [number, number]) {
+    const r = canvas.getBoundingClientRect(), [sw, sh] = viewSpan();
+    if (panFrom) pan = [wrapTo(pan[0] - ((p[0] - panFrom[0]) / r.width) * sw, sim.width), wrapTo(pan[1] - ((p[1] - panFrom[1]) / r.height) * sh, sim.height)];
+    panFrom = p;
+  }
+  canvas.addEventListener('dblclick', (e) => { if (e.ctrlKey) pan = [0, 0]; });
+
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (touches.size >= 2 || touchPan) {
+        drag = null;
+        shapeDrag = null;
+        rectDrag = null;
+        touchPan = true;
+        panFrom = centroid();
+        return;
+      }
+    } else if (e.ctrlKey) {
+      panFrom = [e.clientX, e.clientY];
+      return;
+    }
     const [x, y] = toGrid(e);
     const alt = e.button === 2;
     if (alt && s.tool === 'params') {
@@ -1365,6 +1424,16 @@ async function init() {
     strokes.push(...toBrush(x, y, x, y, alt));
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch' && touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touchPan) {
+      if (touches.size) panTo(centroid());
+      return;
+    }
+    if (panFrom) {
+      panTo([e.clientX, e.clientY]);
+      return;
+    }
+    canvas.style.cursor = e.ctrlKey ? 'grab' : '';
     const [x, y] = toGrid(e);
     hover = [x, y];
     if (rectDrag) {
@@ -1381,7 +1450,16 @@ async function init() {
     const evs = e.getCoalescedEvents?.() ?? [];
     for (const ev of evs.length ? evs : [e]) dragTo(...toGrid(ev), ev.timeStamp);
   });
+  // (a finger lifted: pan on from the rest, from where they are)
+  function liftTouch(e: PointerEvent) {
+    touches.delete(e.pointerId);
+    panFrom = touches.size ? centroid() : null;
+    if (!touches.size) touchPan = false;
+  }
   canvas.addEventListener('pointerup', (e) => {
+    if (e.pointerType === 'touch' && touchPan) { liftTouch(e); return; }
+    if (e.pointerType === 'touch') touches.delete(e.pointerId);
+    if (panFrom) { panFrom = null; return; }
     if (drag && !drag.alt && s.tool === 'smooth') smoothNudge(e.clientX, e.clientY);
     if (drag) dragEnd();
     drag = null;
@@ -1410,7 +1488,9 @@ async function init() {
       captureStamp(r);
     }
   });
-  canvas.addEventListener('pointercancel', () => {
+  canvas.addEventListener('pointercancel', (e) => {
+    if (e.pointerType === 'touch') liftTouch(e);
+    else panFrom = null;
     drag = null;
     shapeDrag = null;
     rectDrag = null;
@@ -1547,6 +1627,9 @@ async function init() {
       fleckGain: s.fleckGain,
       ...blendedCustom(),
       showWalls: s.showWalls,
+      brightness: s.brightness,
+      span: viewSpan(),
+      offset: pan,
       paramMix: s.showParamMix ? (rule.view.paramMix ?? []).map((m) => ({ slot: layoutOf(rule).paramNames.indexOf(m.param), low: m.low ?? 0, high: m.high, color: m.color })).filter((m) => m.slot >= 0) : [],
       // param map / outline colours go red, green, blue, orange in this order: absorbing walls red, reflecting
       // walls green, potential V blue, damping gamma (or traps, once drawn) orange, whatever order a scene lists them in
@@ -1654,7 +1737,7 @@ async function init() {
     if (s.radius !== ringRadius) { ringRadius = s.radius; ringUntil = tNow + 1500; }
     const ring = tNow < ringUntil && !shapeDrag
       ? { x: hover ? hover[0] : sim.width / 2, y: hover ? hover[1] : sim.height / 2, r: s.radius / cellScale, a: Math.min(1, (ringUntil - tNow) / 500) } : null;
-    overlay.draw(sim.width, sim.height, probes.probes, s.reagent, dragRect(), s.tool === 'probe' ? '#ffcc66' : '#66d9ff', ghost, shape, ring);
+    overlay.draw(sim.width, sim.height, probes.probes, s.reagent, dragRect(), s.tool === 'probe' ? '#ffcc66' : '#66d9ff', ghost, shape, ring, { span: viewSpan(), offset: pan });
 
     frames++;
     const now = performance.now();

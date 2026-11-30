@@ -20,7 +20,7 @@ const KSE_PARAMS = ['timestep', 'kse_octaves', 'kse_lacunarity', 'kse_roughness'
 const B_BOX = 12, B_SEED = 16, B_MASK = B_SEED + MAX_REAGENTS, B_NOISE = B_MASK + MAX_REAGENTS, B_REST = B_NOISE + MAX_REAGENTS, B_PAINT = B_REST + MAX_REAGENTS;
 const BRUSH_BYTES = (B_PAINT + 8) * 4;
 const V_CUSTOM = 40, V_GRADE = V_CUSTOM + 8 * MAX_REAGENTS;
-const V_PMIX = V_GRADE + 8, VIEW_BYTES = (V_PMIX + 64) * 4;
+const V_PMIX = V_GRADE + 8, V_TILE = V_PMIX + 64, VIEW_BYTES = (V_TILE + 4) * 4;
 
 export const BrushMode = {
   Seed: 0,
@@ -125,6 +125,11 @@ export interface ViewOptions {
   customSaturation?: number;
   /** Custom palette: the summed colour raised to this power first (above 1 darkens the mid-tones, so contrast has room). */
   customGamma?: number;
+  /** Every palette's colour times this (1 = as is). */
+  brightness?: number;
+  /** How many cells the view spans, x and y (over the field's size, it tiles; default the field), and where it starts. */
+  span?: [number, number];
+  offset?: [number, number];
   /** Draw walls over the field (default true). */
   showWalls?: boolean;
   /** Custom palette: painted params added into the sum too (up to 8), each fitted from low to high times colour. */
@@ -682,10 +687,12 @@ export class Simulation {
       f.set([c.low, c.high, c.power, c.on ? 1 : 0, ...c.color, 0], V_CUSTOM + 8 * r);
     });
     f[V_GRADE] = v.customContrast ?? 1; f[V_GRADE + 1] = v.customSaturation ?? 1; f[V_GRADE + 2] = v.customGamma ?? 1;
+    f[V_GRADE + 3] = v.brightness ?? 1;
     f[V_GRADE + 4] = v.showWalls === false ? 0 : 1;
     const pm = (v.paramMix ?? []).slice(0, 8);
     f[V_GRADE + 5] = pm.length;
     pm.forEach((m, k) => f.set([m.slot, m.low, m.high, 0, ...m.color, 0], V_PMIX + 8 * k));
+    f.set([...(v.span ?? [this.width, this.height]), ...(v.offset ?? [0, 0])], V_TILE);
     this.device.queue.writeBuffer(this.viewUniform, 0, buf);
 
     const pass = enc.beginRenderPass({

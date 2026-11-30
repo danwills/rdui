@@ -30,9 +30,10 @@ struct View {
   paramKind: vec4<u32>,   // 1 = a wall distance field (signed distance in cells, negative inside)
   fleck: vec4<f32>,       // fleck palettes: the range (low, high) a, b and c are mapped through first; z, the intensity lightness and chroma are scaled by
   custom: array<vec4<f32>, 64>, // custom palette, per reagent (up to 32): (low, high, power, on), (r, g, b, -)
-  customGrade: vec4<f32>,       // custom palette: contrast, saturation, gamma applied to the sum
+  customGrade: vec4<f32>,       // custom palette: contrast, saturation, gamma applied to the sum; w, brightness (every palette)
   showWalls: vec4<f32>,         // x: 1 draws walls, 0 hides them; y: how many paramMix entries
   paramMix: array<vec4<f32>, 16>, // custom palette, painted params added in too (up to 8): (slot, low, high, -), (r, g, b, -)
+  tile: vec4<f32>,              // the view: how many cells it spans (x, y; over the field's size, it tiles) and its offset (z, w)
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -272,7 +273,10 @@ fn norm(v: f32, lo: f32, hi: f32) -> f32 {
 
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-  let g = pos.xy / vec2<f32>(view.canvasW, view.canvasH) * vec2<f32>(f32(view.width), f32(view.height));
+  // the view's span and offset (cells), wrapped into the field: tiled where it spans more than the field
+  let size = vec2<f32>(f32(view.width), f32(view.height));
+  let gv = pos.xy / vec2<f32>(view.canvasW, view.canvasH) * view.tile.xy + view.tile.zw;
+  let g = gv - floor(gv / size) * size;
   let cell = cellIdx(vec2<i32>(floor(g)));
 
   var col: vec3<f32>;
@@ -336,6 +340,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
       col = mix(col, lc, 0.85 * edge);
     }
   }
+
+  col *= view.customGrade.w;
 
   // walls: coverage smoothed between cell centres (a cubic B-spline over the nearest 4x4 cells), its
   // 0.5 contour antialiased over a screen pixel, so a wall's edge is a smooth curve, not the cells' stairs
