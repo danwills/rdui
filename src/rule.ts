@@ -9157,17 +9157,18 @@ float hit = max(-v*(gux*gdx + guy*gdy), 0.0)/(abs(v)*sqrt((gux*gux + guy*guy)*(g
  *  (|u| over ue2) start a second kind of pulse on it (e2, green, with its own recovery r2), which eats the coral behind
  *  it as it goes (where r2 has built up, k2), a fuse burning along the wall. It only runs where there's ripple energy
  *  (w, u² averaged over ~50 steps, over w0), so it fizzles out at the edge of a spark's ripples rather than burning the
- *  whole coral. */
+ *  whole coral. The ripples don't eat the coral themselves (kw 0): the fuses do, from the sparks' holes out, raggedly.
+ *  (Lab: with kw 3 too, the ripples had eaten the walls at the holes' rims before fuses could run along them.) */
 const CS5_W = 'smoothstep(w0, 2.0*w0, w)';
 export const CORAL_SPARKS_5: RuleDef = {
   ...CORAL_SPARKS_4,
   name: 'Coral sparks 5 (ripples light fuses)',
-  description: CORAL_SPARKS_4.description + ' Where ripples hit a wall head-on they light a fuse (green), a second kind of pulse '
-    + 'that runs along the coral eating it behind it, as long as there are ripples about to keep it going.',
+  description: CORAL_SPARKS_4.description.replace('Strong ripples, slow ones here, eat the coral where they hit its walls head-on, boring channels out from the sparks;', 'Slow ripples here, which don\'t eat the coral: where they hit its walls head-on they light fuses (green), a second kind of pulse that runs along the coral eating it behind it, as long as there are ripples about to keep it going;'),
   reagents: [...CORAL_SPARKS_4.reagents, 'e2', 'r2', 'w'], rest: [...CORAL_SPARKS_4.rest, 0, 0, 0],
   seed: [...CORAL_SPARKS_4.seed, null, null, null], seedNoise: [...CORAL_SPARKS_4.seedNoise, 0, 0, 0],
-  params: [...CORAL_SPARKS_4.params,
-    { name: 'ue2', value: 0.06, min: 0, max: 1 }, { name: 'k2t', value: 0.5, min: 0, max: 1 }, { name: 'k2', value: 0.05, min: 0, max: 1 },
+  // (the ripples don't eat the coral themselves, kw 0: the fuses do it)
+  params: [...CORAL_SPARKS_4.params.map((p) => (p.name === 'kw' ? { ...p, value: 0 } : p)),
+    { name: 'ue2', value: 0.04, min: 0, max: 1 }, { name: 'k2t', value: 0.5, min: 0, max: 1 }, { name: 'k2', value: 0.2, min: 0, max: 1 },
     { name: 'w0', value: 0.0005, min: 0, max: 0.1 }, { name: 'fz', value: 0.05, min: 0, max: 1 }],
   paramHints: {
     ...CORAL_SPARKS_4.paramHints,
@@ -9175,7 +9176,7 @@ export const CORAL_SPARKS_5: RuleDef = {
     k2: 'how fast a fuse eats the coral behind it', w0: 'fuses only run where the ripples\' energy (w) is over this', fz: 'how fast a fuse fizzles out where there are no ripples',
   },
   formula: CORAL_SPARKS_4.formula
-    .replace('*smoothstep(ha, 1.0, hit) + kz*z)', '*smoothstep(ha, 1.0, hit) + kz*z + k2*smoothstep(0.08, 0.16, r2))')
+    .replace('*smoothstep(ha, 1.0, hit) + kz*z)', '*smoothstep(ha, 1.0, hit) + kz*z + k2*smoothstep(0.02, 0.06, r2))')
     .replace('and hit its wall head-on, and under a lit\n// spark', 'and hit its wall head-on, under a lit\n// spark, and behind a fuse')
     + `
 // fuses: a second kind of pulse on the coral, lit where ripples hit its wall head-on, running only where there's
