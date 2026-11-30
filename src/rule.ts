@@ -9275,7 +9275,10 @@ const csScaled = (cs: number, name: string, what: string): RuleDef => ({
       .replace('delta_b = Db*laplacian_b + kb*(', 'delta_b = Db*laplacian_b + cr*kb*('),
 });
 export const CORAL_SPARKS_8 = csScaled(1.5, 'Coral sparks 8 (big coral)', 'one and a half times the size: fewer, fatter channels');
-export const CORAL_SPARKS_9 = csScaled(0.7, 'Coral sparks 9 (fine coral)', 'finer: a dense maze');
+// (fine coral's charge lowers k, fattening its walls a touch: raising it made the coral go wavy where it was charged)
+const CS9 = csScaled(0.7, 'Coral sparks 9 (fine coral)', 'finer: a dense maze');
+export const CORAL_SPARKS_9: RuleDef = { ...CS9, params: CS9.params.map((p) => (p.name === 'kq' ? { ...p, value: -0.0005, min: -0.01 } : p)),
+  paramHints: { ...CS9.paramHints, kq: 'how much strong charge shifts the coral\'s k (here down, fattening the walls a touch; up, it goes wavy)' } };
 
 /** Coral sparks 10: Coral sparks 7 inside out (inv 1): the pulses, charge, sparks and fuses run in the gaps between the
  *  coral's walls rather than on them, and a fuse eats the walls within 3 cells of its tail (r2 there; its own cells have
