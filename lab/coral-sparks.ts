@@ -11,7 +11,7 @@ import { makeLab, saveFrame, log } from './lab';
 
 const RULES = [R.CORAL_SPARKS, R.CORAL_SPARKS_2, R.CORAL_SPARKS_3, R.CORAL_SPARKS_4, R.CORAL_SPARKS_5, R.CORAL_SPARKS_6];
 
-export default async function (cfg: { grid?: boolean; dbg?: number; nopace?: boolean; v?: number; border?: boolean; from?: number; calm?: number; pr?: number; steps?: number; grow?: number; period?: number; video?: number; every?: number; g?: Record<string, number> }) {
+export default async function (cfg: { seed?: number; grid?: boolean; dbg?: number; nopace?: boolean; v?: number; border?: boolean; from?: number; calm?: number; pr?: number; steps?: number; grow?: number; period?: number; video?: number; every?: number; g?: Record<string, number> }) {
   const N = 512, steps = cfg.steps ?? 40000, period = cfg.period ?? 3000;
   const RULE: R.RuleDef = { ...RULES[(cfg.v ?? 1) - 1], name: 'coral sparks (lab)', initial: [] };
   const l = await makeLab(RULE, N, { period, ...cfg.g }, 'rest');
@@ -20,9 +20,11 @@ export default async function (cfg: { grid?: boolean; dbg?: number; nopace?: boo
   const P = (n: string) => pn.indexOf(n), Rg = (n: string) => rg.indexOf(n);
   const ic = Rg('c'), id = Rg('d'), ie = Rg('e'), ir = Rg('r'), ick = Rg('clock'), ib = Rg('b'), iz = Rg('z'), ij = Math.max(Rg('j'), Rg('q')), v2 = Rg('q') >= 0, iu = Rg('u');
   const grow = cfg.grow ?? 6000;
+  // (seed: a different, random start, so runs differ)
+  let rs = cfg.seed ?? 0; const rnd = () => ((rs = (rs * 1103515245 + 12345) % 2147483648) / 2147483648);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, rr = Math.hypot(x - 256, y - 256), edge = Math.min(x, N - 1 - x, y, N - 1 - y);
-    if (rr < 20) { state[i * S4 + ic] = 0.5; state[i * S4 + id] = 0.25 + 0.05 * Math.sin(x * 0.7 + y * 1.3); }
+    if (rr < 20) { state[i * S4 + ic] = 0.5; state[i * S4 + id] = 0.25 + (cfg.seed ? 0.1 * (rnd() - 0.5) : 0.05 * Math.sin(x * 0.7 + y * 1.3)); }
     if (!cfg.nopace && rr < (cfg.calm ?? 40)) params[i * P4 + P('calm')] = 1;
     if (!cfg.nopace && rr < (cfg.pr ?? 10)) params[i * P4 + P('pace')] = 0.3;
     params[i * P4 + P('sponge')] = (cfg.g?.sponge ?? 0.002) + (cfg.border && edge < 30 ? 0.3 * ((30 - edge) / 30) ** 2 : 0);

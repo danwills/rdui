@@ -9195,10 +9195,11 @@ delta_w = 0.02*(u*u - w);`,
 
 /** Coral sparks 6: Coral sparks 5 with fuses that run on along the walls past the ripples. A fuse carries a life (fl):
  *  ripples lighting one set it full, and each cell a fuse reaches takes the most life of the lit cells next to it, less
- *  fd, so a fuse runs ~ln(0.15)/ln(1 - fd) cells (fd 0.05, ~37) down the coral from where it was lit, eating it behind
+ *  fd, so a fuse runs ~ln(0.15)/ln(1 - fd) cells (fd 0.01, ~190) down the coral from where it was lit, eating it behind
  *  it, and branches at forks, before it fizzles out (its excitability gated by its life rather than by ripple energy w,
  *  which is gone, with w0). Lab, 36000 steps: fd 0.02 cleared half the field (coral down to ~48k cells, 17 sparks);
- *  fd 0.05 cuts holes ~100-150 across, the coral swinging between ~84k and ~130k, 186 sparks. */
+ *  fd 0.05 cuts holes ~100-150 across, the coral swinging between ~84k and ~130k, 186 sparks. Dan liked 0.01 best (it
+ *  sometimes nearly wipes the coral out, but it comes back). */
 const CS6_G = 'smoothstep(0.1, 0.2, fl)';
 const CS6_EX = (o: string) => `sample_fl(${o})*smoothstep(0.2, 0.5, sample_e2(${o}))`;
 export const CORAL_SPARKS_6: RuleDef = {
@@ -9206,7 +9207,7 @@ export const CORAL_SPARKS_6: RuleDef = {
   name: 'Coral sparks 6 (fuses that run down the walls)',
   description: CORAL_SPARKS_5.description.replace('while there are ripples about to keep it going,', 'on down the walls past the ripples, branching at forks, until it\'s run out of life (fd),'),
   reagents: CORAL_SPARKS_5.reagents.map((r) => (r === 'w' ? 'fl' : r)),
-  params: [...CORAL_SPARKS_5.params.filter((p) => p.name !== 'w0'), { name: 'fd', value: 0.05, min: 0.001, max: 0.2 }],
+  params: [...CORAL_SPARKS_5.params.filter((p) => p.name !== 'w0'), { name: 'fd', value: 0.01, min: 0.001, max: 0.2 }],
   paramHints: { ...CORAL_SPARKS_5.paramHints, fd: 'how much life a fuse loses each cell it runs (lower, it runs further down the walls: ~ln(0.15)/ln(1 - fd) cells)',
     fz: 'how fast a fuse fizzles out once it\'s out of life' },
   formula: CORAL_SPARKS_5.formula
