@@ -8,6 +8,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import * as R from '../src/rule.ts';
 import { randomGenome, mutate, cross, compile, summary, kinOf } from './fuzz/genes.ts';
+import { interest } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const DB = path.join(here, 'out', 'fuzz-db'), CLIPS = path.join(DB, 'clips'), FRAMES = path.join(here, 'out', 'fuzz');
@@ -38,15 +39,20 @@ function nextBatch() {
   }
   const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id)).map(([id, r]) => ({ id, w: r.score * r.score }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
-  // the Lenia hunt: two slots a batch climbing toward Lenia that lives and moves, from the fittest tried so far (even
-  // the rejected: how far each got), now and then a fresh one
-  const lenias = Object.values(db.entries).filter((e) => e.genome.kin === 'lenia' && e.status).map((e) => ({ e, f: leniaFit(e) })).sort((a, b) => b.f - a.f).slice(0, 12);
-  for (let i = 0; i < 2 && out.length < BATCH; i++) {
-    if (lenias.length < 4 || Math.random() < 0.25) add(randomGenome('lenia'), 'hunt');
-    else { const p = pick(lenias.slice(0, Math.random() < 0.6 ? 4 : 12)).e; add(mutate(p.genome, lenias[0].f > 1 ? 0.6 : 1), 'hunt', [p.id]); }
+  // the hunts: slots a batch climbing toward rules of a family that live and move, from the fittest tried so far
+  // (even the rejected: how far each got), now and then a fresh one. Two for Lenia, one for Dan's complex orbits
+  // (julia, nova: mostly they settle into one even oscillation, which reads as flat)
+  for (const [kins, slots] of [[['lenia'], 2], [['julia', 'nova'], 1]]) {
+    const fam = Object.values(db.entries).filter((e) => kins.includes(e.genome.kin) && e.status).map((e) => ({ e, f: huntFit(e) })).sort((a, b) => b.f - a.f).slice(0, 12);
+    for (let i = 0; i < slots && out.length < BATCH; i++) {
+      if (fam.length < 4 || Math.random() < 0.25) add(randomGenome(pick(kins)), 'hunt');
+      else { const p = pick(fam.slice(0, Math.random() < 0.6 ? 4 : 12)).e; add(mutate(p.genome, fam[0].f > 1 ? 0.6 : 1), 'hunt', [p.id]); }
+    }
   }
   // the most interesting keepers (by the lab's look at them), bred from a little whether rated or not
-  const top = Object.values(db.entries).filter((e) => e.status === 'kept' && e.interest && !/ orbit/.test(e.summary) && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => b.interest - a.interest).slice(0, 20);
+  // (older ones' interest with their morph, from extra.json)
+  const ex = read(path.join(DB, 'extra.json'), {}), iof = (e) => (ex[e.id]?.morph !== undefined ? ex[e.id].interest : e.interest);
+  const top = Object.values(db.entries).filter((e) => e.status === 'kept' && iof(e) && !/ orbit/.test(e.summary) && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => iof(b) - iof(a)).slice(0, 20);
   while (out.length < BATCH) {
     const r = Math.random();
     if (top.length >= 5 && Math.random() < 0.2) { const p = pick(top).id; add(mutate(db.entries[p].genome), 'auto', [p]); }
@@ -58,7 +64,7 @@ function nextBatch() {
 }
 
 // how near a Lenia came: kept (moving) best, then settled, then the later it died the better
-const leniaFit = (e) => {
+const huntFit = (e) => {
   if (e.status === 'kept') return 1 + (e.interest ?? 0);
   const r = e.reason ?? '', n = Number(r.match(/by (\d+)/)?.[1] ?? 0);
   if (/^(steady|settled)/.test(r)) return 0.6 + Math.min(0.3, (e.change ?? 0) * 10);
@@ -67,8 +73,6 @@ const leniaFit = (e) => {
   return 0;
 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
-// sharp, varied structure: heterogeneity, times sharpness (to a point)
-const interest = (r) => (r.het ?? 0) * Math.min((r.sharp ?? 0) / 0.2, 1.5);
 const count = (k) => (db.counts[k] = (db.counts[k] ?? 0) + 1);
 for (let done = 0; done < MAX; done++) {
   if (fs.existsSync(path.join(DB, 'stop'))) { status({ state: 'stopped' }); logf('stopped'); break; }
@@ -92,7 +96,7 @@ for (let done = 0; done < MAX; done++) {
   for (const r of res) {
     const e = db.entries[r.id];
     if (!e) continue;
-    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp });
+    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp, morph: r.morph });
     if (r.status === 'kept') e.interest = interest(r);
     count(e.status === 'kept' ? `kept ${e.kind}` : e.status === 'rejected' ? String(e.reason).replace(/ by \d+| \(.*\)/g, '') : 'error');
     if (e.status !== 'kept') continue;

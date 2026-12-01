@@ -1,6 +1,7 @@
 // The fuzzer's genes: rules built from a reaction (one of a dozen kinetics families), a transport operator for each
 // species (diffusion and a slosh of others: bilaplacian, cross-diffusion, anisotropic, ring-shaped nonlocal, chemotaxis,
-// swirl, drift, density-dependent) and a few modifiers (memory, inertia, saturation, forcing, thresholds). A genome is
+// swirl, drift, density-dependent, vector grad-div/curl-curl, contour curvature) and a few modifiers (memory, inertia,
+// saturation, forcing, thresholds, trails, wakes). A genome is
 // plain JSON: it compiles to an ordinary RuleDef, and mutates and crosses with others. Used by lab/fuzz-worker.ts (which
 // makes and breeds them) and lab/fuzz.ts (which runs them).
 import type { RuleDef, ParamSpec, Overlay } from '../../src/rule';
@@ -110,6 +111,29 @@ export const KINETICS: Record<string, Kinetics> = {
     f: { u: 'gam*((1.0 - r2)*u - (w0 + q*r2)*v)', v: 'gam*((1.0 - r2)*v + (w0 + q*r2)*u)' },
     rest: () => [0, 0], D: { u: [0.02, 0.25], v: [0.02, 0.25] }, dt: 1, spot: ['u', 1],
   },
+  // Dan's orbits (Ready, 2013), loosely: u + iv as a complex z, relaxing toward a fractal map's step,
+  // julia's z^P + C with a complex power P = pr + i pq (the phase offset ph0 skewing it), held inside |z| < 2
+  julia: {
+    species: ['u', 'v'], p: { pr: [1.5, 3.5], pq: [-0.4, 0.4], cr: [0.1, 0.7], ci: [-0.3, 0.3], ph0: [-0.6, 0.6], rl: [0.5, 1.2], gam: [0.02, 0.5] }, log: ['gam'],
+    pre: 'float lm = 0.5*log(max(u*u + v*v, 1e-8));\nfloat ph = atan2(v, u + 1e-7) + ph0;\nfloat pm = min(exp(pr*lm - pq*ph), 4.0);\nfloat pa = pq*lm + pr*ph;',
+    f: { u: 'gam*(pm*cos(pa) + cr - rl*u) + (clamp(u, -2.0, 2.0) - u)/timestep', v: 'gam*(pm*sin(pa) + ci - rl*v) + (clamp(v, -2.0, 2.0) - v)/timestep' },
+    // (they live with u spreading 2-10 times faster than v: equal, the field just oscillates as one)
+    rest: () => [0, 0], D: { u: [0.12, 0.3], v: [0.01, 0.12] }, dt: 1, spot: ['u', 0.5],
+  },
+  // and nova: a relaxed Newton step on z^P = 1 (the step's size a complex R = rr + i rq), plus C
+  nova: {
+    species: ['u', 'v'], p: { pr: [1.5, 4], pq: [-0.3, 0.3], rr: [0.2, 1.2], rq: [-0.5, 0.5], cr: [-0.5, 0.5], ci: [-0.5, 0.5], ph0: [-0.6, 0.6], gam: [0.02, 0.5] }, log: ['gam'],
+    pre: [
+      'float lm = 0.5*log(max(u*u + v*v, 1e-8));', 'float ph = atan2(v, u + 1e-7) + ph0;',
+      // z^P - 1, and P z^(P-1)
+      'float pm = min(exp(pr*lm - pq*ph), 8.0);', 'float pa = pq*lm + pr*ph;', 'float nr = pm*cos(pa) - 1.0;', 'float ni = pm*sin(pa);',
+      'float qm = min(exp((pr - 1.0)*lm - pq*ph), 8.0);', 'float qa = pq*lm + (pr - 1.0)*ph;',
+      'float dr = qm*(pr*cos(qa) - pq*sin(qa));', 'float di = qm*(pr*sin(qa) + pq*cos(qa));',
+      'float dd = dr*dr + di*di + 1e-4;', 'float xr = clamp((nr*dr + ni*di)/dd, -4.0, 4.0);', 'float xi = clamp((ni*dr - nr*di)/dd, -4.0, 4.0);',
+    ].join('\n'),
+    f: { u: 'gam*(cr - (rr*xr - rq*xi)) + (clamp(u, -3.0, 3.0) - u)/timestep', v: 'gam*(ci - (rr*xi + rq*xr)) + (clamp(v, -3.0, 3.0) - v)/timestep' },
+    rest: () => [1, 0], D: { u: [0.12, 0.3], v: [0.01, 0.12] }, dt: 1, spot: ['u', -0.5],
+  },
   // a sparse random polynomial in u and v (or u, v, w), cubic damping keeping it bounded: the wild card. Its terms are
   // chosen when a genome is made (lit: which monomials, their coefficients are params)
   poly: {
@@ -143,7 +167,7 @@ export function randomTree(sp: string[], depth = 0): string {
 const SPECIES = ['u', 'v', 'w', 'z'];
 const rename = (t: string, m: Record<string, string>) => t.replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, (w) => m[w] ?? w);
 // the classic two-species systems a hybrid couples
-const PAIRS = ['gs', 'schnakenberg', 'brusselator', 'gierer', 'fhn', 'barkley', 'predator', 'selkov', 'lambdaomega'];
+const PAIRS = ['gs', 'schnakenberg', 'brusselator', 'gierer', 'fhn', 'barkley', 'predator', 'selkov', 'lambdaomega', 'julia', 'nova'];
 
 /** A genome's kinetics: a classic one as it is, a tree or hybrid built from its genes. */
 export function kinOf(g: Genome): Kinetics {
@@ -161,7 +185,8 @@ export function kinOf(g: Genome): Kinetics {
   if (g.kin === 'hybrid') {
     const A = KINETICS[g.x!.a!], B = KINETICS[g.x!.b!];
     // B's species become w, z and its params get a 2
-    const m: Record<string, string> = { u: 'w', v: 'z', r2: 'r2b' };
+    // (and the floats its pre declares get a b)
+    const m: Record<string, string> = { u: 'w', v: 'z', ...Object.fromEntries([...(B.pre ?? '').matchAll(/float (\w+)/g)].map(([, x]) => [x, `${x}b`])) };
     for (const k of Object.keys(B.p)) m[k] = `${k}2`;
     const p: Record<string, Range> = { ...A.p, ...Object.fromEntries(Object.entries(B.p).map(([k, r]) => [m[k], r])) };
     const fs: Record<string, string> = { ...A.f };
@@ -199,6 +224,8 @@ interface Transport {
 }
 const f = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(+x.toPrecision(6)));
 const grad = (r: string, axis: 'x' | 'y') => (axis === 'x' ? `0.5*(sample_${r}(1.0, 0.0) - sample_${r}(-1.0, 0.0))` : `0.5*(sample_${r}(0.0, 1.0) - sample_${r}(0.0, -1.0))`);
+const dd = (r: string, axis: 'x' | 'y') => (axis === 'x' ? `(sample_${r}(1.0, 0.0) + sample_${r}(-1.0, 0.0) - 2.0*${r})` : `(sample_${r}(0.0, 1.0) + sample_${r}(0.0, -1.0) - 2.0*${r})`);
+const dxy = (r: string) => `0.25*(sample_${r}(1.0, 1.0) - sample_${r}(1.0, -1.0) - sample_${r}(-1.0, 1.0) + sample_${r}(-1.0, -1.0))`;
 export const TRANSPORT: Record<string, Transport> = {
   lap: { w: 8, p: (s, D) => ({ [`D_${s}`]: D }), term: (s) => `D_${s}*laplacian_${s}` },
   none: { w: 1, p: () => ({}), term: () => '0.0' },
@@ -242,6 +269,22 @@ export const TRANSPORT: Record<string, Transport> = {
   nonlin: {
     w: 2, p: (s, D) => ({ [`D_${s}`]: [D[0], D[1] / 2], [`nl_${s}`]: [-0.9, 3] }),
     term: (s) => `D_${s}*(max(1.0 + nl_${s}*${s}, 0.05)*laplacian_${s} + nl_${s}*gradient_mag_squared_${s})`,
+  },
+  // (s, o) as a vector field, s its x or y part (ax): grad-div (squeezing: spreads along the field) and minus
+// curl-curl (shearing: spreads across it), an elastic medium's two halves; equal, they'd make an ordinary Laplacian
+  vec: {
+    w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`gd_${s}`]: [-0.05, 0.12], [`cc_${s}`]: [-0.05, 0.12] }), lit: () => ({ ax: Math.random() < 0.5 ? 0 : 1 }),
+    term: (s, o, l) => {
+      const [a, b] = l.ax ? [dd(s, 'y'), dd(s, 'x')] : [dd(s, 'x'), dd(s, 'y')];
+      return `D_${s}*laplacian_${s} + gd_${s}*(${a} + ${dxy(o)}) + cc_${s}*(${b} - ${dxy(o)})`;
+    },
+  },
+  // the curvature of o's contours, div(grad o/|grad o|), pushing s: fed at o's bulges, starved in its dents
+  // (or, negative, the other way round); scaled by |grad s|, it moves s's own fronts like a curvature flow
+  curv: {
+    w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`cv_${s}`]: [-0.3, 0.3] }), lit: () => ({ fr: Math.random() < 0.5 ? 0 : 1 }),
+    pre: (s, o) => `float ox_${s} = ${grad(o, 'x')};\nfloat oy_${s} = ${grad(o, 'y')};\nfloat og_${s} = ox_${s}*ox_${s} + oy_${s}*oy_${s} + 1e-6;\nfloat ka_${s} = clamp((${dd(o, 'x')}*oy_${s}*oy_${s} - 2.0*ox_${s}*oy_${s}*${dxy(o)} + ${dd(o, 'y')}*ox_${s}*ox_${s})/(og_${s}*sqrt(og_${s})), -2.0, 2.0);`,
+    term: (s, _o, l) => `D_${s}*laplacian_${s} + cv_${s}*ka_${s}${l.fr ? `*sqrt(gradient_mag_squared_${s})*4.0` : ''}`,
   },
   // pulled toward itself ro cells away, the offset turning round in time: a nonlocal coupling that orbits
   // (Dan, 2026-12-01: not keen on neighbourhoods that keep rotating; kept for old genomes, never picked)
@@ -291,6 +334,12 @@ export const MODS: Record<string, Mod> = {
   hetero: { w: 2, p: (n) => ({ [`hv${n}`]: [0.1, 1.2] }), adds: (n) => `hz${n}` },
   // one of the kinetics' params switches back and forth in time
   switch: { w: 2, p: (n) => ({ [`sv${n}`]: [0.05, 0.5], [`sf${n}`]: [0.002, 0.05] }) },
+  // after Dan's historyWave moreLifelike: a slow trail laid down by s (filling to 1, fading, spreading a little)
+  // that bends one of the kinetics' params where it lies, so movers can't go back over their own tracks
+  trail: { w: 3, p: (n) => ({ [`et${n}`]: [0.002, 0.05], [`dt${n}`]: [0.0002, 0.005], [`Dt${n}`]: [0, 0.02], [`ct${n}`]: [-0.9, 0.9] }), adds: (n) => `tr${n}` },
+  // and its wake: a damped wave (height wk, velocity wv) driven by s's edges (its Laplacian: no build-up under
+  // still shapes), bending a param as it ripples past
+  wake: { w: 2, p: (n) => ({ [`cw${n}`]: [0.05, 0.4], [`gw${n}`]: [0.001, 0.03], [`ow${n}`]: [0.0005, 0.01], [`bw${n}`]: [0.05, 1], [`kw${n}`]: [-0.4, 0.4] }), adds: (n) => `wk${n}` },
 };
 
 // --- random choice
@@ -311,14 +360,16 @@ export function ranges(g: Genome): Record<string, Range> {
   if (g.kin.startsWith('poly')) for (const k of Object.keys(g.p)) if (/^c\d+_/.test(k)) out[k] = [-1, 1];
   return out;
 }
-const isLog = (g: Genome, k: string) => (kinOf(g).log ?? []).includes(k) || /^(em|gi|fw)\d/.test(k);
+const isLog = (g: Genome, k: string) => (kinOf(g).log ?? []).includes(k) || /^(em|gi|fw|et|dt|gw|ow)\d/.test(k);
 
 /** A new random genome. */
 export function randomGenome(force?: string): Genome {
   // wild half the time: a tree rule, or two classics coupled
   // and the life-like ones (Lenia, Gray-Scott's edge) more often than the other classics
   // (Lenia rarely here: the worker's hunt slots climb it instead)
-  const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.5 ? 'lenia' : r < 0.65 ? 'gsedge' : pick(Object.keys(KINETICS)));
+  // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova)
+  const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.5 ? 'lenia' : r < 0.58 ? 'gsedge' : r < 0.7 ? 'lifelike' : r < 0.8 ? pick(['julia', 'nova']) : pick(Object.keys(KINETICS)));
+  if (kin === 'lifelike') return lifelike();
   const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
@@ -336,7 +387,8 @@ export function randomGenome(force?: string): Genome {
     });
   }
   for (const s of K.species) {
-    const op = pickW(TRANSPORT), o = TRANSPORT[op].o ? pick(K.species) : undefined;
+    // (julia and nova: mostly plain diffusion, as they live so rarely)
+    const op = (kin === 'julia' || kin === 'nova') && Math.random() < 0.6 ? 'lap' : pickW(TRANSPORT), o = TRANSPORT[op].o ? pick(K.species) : undefined;
     g.tr[s] = { op, o, lit: { ...(g.tr[s]?.lit ?? {}), ...(TRANSPORT[op].lit?.() ?? {}) } };
   }
   const nm = Math.random() < 0.4 ? 0 : Math.random() < 0.7 ? 1 : 2;
@@ -379,6 +431,22 @@ export function mutate(parent: Genome, strength = 1): Genome {
   return g;
 }
 // a kinetics param for hetero and switch to vary (not its rate gam: that's just faster or slower)
+/** Dan's historyWave moreLifelike, loosely: Gray-Scott near its edge, with a trail and a wake laid by v, bending F and k. */
+function lifelike(): Genome {
+  const g = randomGenome(Math.random() < 0.7 ? 'gsedge' : 'gs');
+  for (const s of ['u', 'v']) if (Math.random() < 0.8) g.tr[s] = { op: 'lap' };
+  const ps = Object.keys(kinOf(g).p), other = () => pick(ps);
+  g.mods = [{ op: 'trail', s: 'v', n: 1, pn: ps.includes('F') ? 'F' : other() }];
+  if (Math.random() < 0.7) g.mods.push({ op: 'wake', s: 'v', n: 2, pn: other() });
+  if (Math.random() < 0.25) { const op = pickW(MODS); g.mods.push({ op, s: pick(['u', 'v']), o: MODS[op].o ? pick(['u', 'v']) : undefined, n: g.mods.length + 1, pn: other() }); }
+  for (const k of Object.keys(g.p)) if (!ranges(g)[k]) delete g.p[k];
+  for (const [k, r] of Object.entries(ranges(g))) if (g.p[k] === undefined) g.p[k] = inRange(r, isLog(g, k));
+  // often near Dan's own numbers (F 0.054, k 0.063, D 0.164 and half that, the trail taking F down by 2/3), from spots
+  // (from noise his goes uniform)
+  if (g.kin === 'gs' && Math.random() < 0.7) Object.assign(g.p, { F: 0.054 + 0.008 * gauss(), k: 0.063 + 0.002 * gauss(), ct1: -0.3 - 0.5 * Math.random(), et1: 0.005 * Math.exp(gauss()), dt1: 0.0005 * Math.exp(gauss()) }, g.tr.u.op === 'lap' && g.tr.v.op === 'lap' ? { D_u: 0.164, D_v: 0.082 } : {});
+  g.init = 'spots';
+  return g;
+}
 const pickParam = (K: Kinetics) => pick(Object.keys(K.p).filter((k) => k !== 'gam').concat(Object.keys(K.p).length === 1 ? ['gam'] : []));
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
@@ -447,11 +515,20 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   const inertia = new Map<string, string>();
   // params varied over space or in time, first (so they reach every reaction)
   for (const m of g.mods) {
-    if ((m.op !== 'hetero' && m.op !== 'switch') || !m.pn || !K.p[m.pn]) continue;
-    const n = m.n, by = m.op === 'hetero' ? `(1.0 + hv${n}*(hz${n} - 0.5))` : `(1.0 + sv${n}*tanh(8.0*sin(sf${n}*time)))`;
+    if (!['hetero', 'switch', 'trail', 'wake'].includes(m.op) || !m.pn || !K.p[m.pn]) continue;
+    const n = m.n, by = {
+      hetero: `(1.0 + hv${n}*(hz${n} - 0.5))`, switch: `(1.0 + sv${n}*tanh(8.0*sin(sf${n}*time)))`,
+      trail: `(1.0 + ct${n}*tr${n})`, wake: `(1.0 + kw${n}*tanh(wk${n}))`,
+    }[m.op];
     for (const s of K.species) R[s] = rename(R[s], { [m.pn]: `(${m.pn}*${by})` });
     if (pre.length) pre[0] = rename(pre[0], { [m.pn]: `(${m.pn}*${by})` });
     if (m.op === 'hetero') { species.push(`hz${n}`); extra[`hz${n}`] = `delta_hz${n} = 0.0;`; }
+    if (m.op === 'trail') { species.push(`tr${n}`); extra[`tr${n}`] = `delta_tr${n} = et${n}*max(${m.s}, 0.0)*(1.0 - tr${n}) - dt${n}*tr${n} + Dt${n}*laplacian_tr${n};`; }
+    if (m.op === 'wake') {
+      species.push(`wk${n}`, `wv${n}`);
+      // (stepped symplectically, the height by the new velocity: plain Euler grows any undamped wave)
+      extra[`wk${n}`] = `float aw${n} = cw${n}*laplacian_wk${n} - gw${n}*wv${n} - ow${n}*wk${n} + bw${n}*laplacian_${m.s};\ndelta_wv${n} = aw${n};\ndelta_wk${n} = wv${n} + timestep*aw${n};`;
+    }
   }
   for (const m of g.mods) {
     const n = m.n;

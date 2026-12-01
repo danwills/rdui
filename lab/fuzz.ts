@@ -5,6 +5,7 @@
 // to lab/out/fuzz/<id>/f0000.jpg…
 import type { RuleDef } from '../src/rule';
 import { makeLab, gpu, log, type Lab } from './lab';
+import { grey, morph } from './fuzz/morph';
 
 interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number] }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120;
@@ -214,8 +215,10 @@ export default async function (cfg: { batch: string }) {
       const hue0 = Math.random();
       const chans = live.map(({ x, r }, k) => ({ r, lo: x.lo, hi: x.hi > x.lo ? x.hi : x.lo + 1e-6, c: hueRgb((hue0 + k / live.length) % 1) }));
       let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0, hv: 0, hp: 0 }, mid: Float32Array<ArrayBufferLike> = new Float32Array(0), midS: Stats = [];
+      const greys: Float32Array[] = [];
       for (let fi = 0; fi < FRAMES; fi++) {
         const img = await frame(l, S4, chans, `${it.id}/f${String(fi).padStart(4, '0')}.jpg`);
+        if (fi % 30 === 29 || fi === FRAMES - 1) greys.push(grey(img.data, N));
         if (fi === 60) {
           // the still: dull ones are dropped here
           seen = look(img);
@@ -237,9 +240,11 @@ export default async function (cfg: { batch: string }) {
         if (late < 0.05) lateBad = `settled in the clip (${late.toFixed(4)})`;
       }
       if (lateBad) { out.push({ ...res, status: 'rejected', reason: lateBad }); log(`${it.id} ${lateBad}`); continue; }
+      // how much its shapes change, past sliding and pulsing: frames 30 apart, at their best shift
+      const ms = greys.slice(1).map((g, i) => morph(greys[i], g)), mo = ms.reduce((a, b) => a + b, 0) / Math.max(1, ms.length);
       const kind = ch < 0.005 ? 'static' : ch > 0.5 ? 'turbulent' : 'moving';
-      out.push({ ...res, status: 'kept', kind, spf, change: ch, rough, live: live.length, ...seen, ms: Math.round(performance.now() - t0) });
-      log(`${it.id} kept: ${kind}, change ${ch.toFixed(4)}, rough ${rough.toFixed(2)}, ${spf} steps/frame, ${Math.round(performance.now() - t0)} ms`);
+      out.push({ ...res, status: 'kept', kind, spf, change: ch, rough, live: live.length, ...seen, morph: mo, ms: Math.round(performance.now() - t0) });
+      log(`${it.id} kept: ${kind}, change ${ch.toFixed(4)}, rough ${rough.toFixed(2)}, ${spf} steps/frame, morph ${mo.toFixed(2)}, ${Math.round(performance.now() - t0)} ms`);
     } catch (e) {
       out.push({ ...res, status: 'error', reason: (e as Error).message.slice(0, 200) });
       log(`${it.id} error: ${(e as Error).message.slice(0, 120)}`);
