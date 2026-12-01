@@ -317,7 +317,8 @@ const isLog = (g: Genome, k: string) => (kinOf(g).log ?? []).includes(k) || /^(e
 export function randomGenome(): Genome {
   // wild half the time: a tree rule, or two classics coupled
   // and the life-like ones (Lenia, Gray-Scott's edge) more often than the other classics
-  const r = Math.random(), kin = r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.57 ? 'lenia' : r < 0.7 ? 'gsedge' : pick(Object.keys(KINETICS));
+  // (Lenia rarely: its survivors so far all settled, and this trial wants dynamics)
+  const r = Math.random(), kin = r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.5 ? 'lenia' : r < 0.65 ? 'gsedge' : pick(Object.keys(KINETICS));
   const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));

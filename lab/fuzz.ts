@@ -192,16 +192,19 @@ export default async function (cfg: { batch: string }) {
       const rough = Math.min(...live.map(({ x }) => x.rough));
       if (rough > 0.9) { out.push({ ...res, status: 'rejected', reason: `white noise (${rough.toFixed(2)})` }); log(`${it.id} noise`); continue; }
       const ch = change(a, b, S4, R, s2);
+      // (Dan, 2026-12-01: dynamic patterns only, for now: steady states are dropped)
+      if (ch < 0.02) { out.push({ ...res, status: 'rejected', reason: `steady (${ch.toFixed(4)})` }); log(`${it.id} steady`); continue; }
       // steps a frame: about 4% of a reagent's spread changing each frame (static ones, slowly coarsening, at 100)
       const spf = Math.max(1, Math.min(100, Math.round((PROBE * 0.04) / Math.max(ch, 1e-6))));
       const hue0 = Math.random();
       const chans = live.map(({ x, r }, k) => ({ r, lo: x.lo, hi: x.hi > x.lo ? x.hi : x.lo + 1e-6, c: hueRgb((hue0 + k / live.length) % 1) }));
-      let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0 };
+      let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0 }, mid: Float32Array<ArrayBufferLike> = new Float32Array(0), midS: Stats = [];
       for (let fi = 0; fi < FRAMES; fi++) {
         const img = await frame(l, S4, chans, `${it.id}/f${String(fi).padStart(4, '0')}.jpg`);
         if (fi === 60) {
           // the still: dull ones are dropped here
           seen = look(img);
+          mid = (await l.read()).state; midS = stats(mid, S4, R);
           if (!seen.contrast) { lateBad = 'uniform (in the clip)'; break; }
           if (seen.sharp < 0.09) { lateBad = `blurry (${seen.sharp.toFixed(3)})`; break; }
           // (no cut for few features: sparse spots and lone gliders have few too)
@@ -212,6 +215,11 @@ export default async function (cfg: { batch: string }) {
           if (s3.some((x) => !x.finite || x.big)) { lateBad = `blew up in the clip (frame ${fi})`; break; }
           if (s3.every(flat)) { lateBad = `went flat in the clip (frame ${fi})`; break; }
         }
+      }
+      if (!lateBad && mid.length) {
+        // settled during the clip: its second half hardly changed
+        const late = change(mid, (await l.read()).state, S4, R, midS);
+        if (late < 0.05) lateBad = `settled in the clip (${late.toFixed(4)})`;
       }
       if (lateBad) { out.push({ ...res, status: 'rejected', reason: lateBad }); log(`${it.id} ${lateBad}`); continue; }
       const kind = ch < 0.005 ? 'static' : ch > 0.5 ? 'turbulent' : 'moving';

@@ -184,6 +184,8 @@ http.createServer(async (req, res) => {
       // retired: dropped by a later screen (retired.json), or using an operator since dropped
       const retired = read('retired.json', {});
       for (const e of entries) if (/ orbit/.test(e.summary)) retired[e.id] = 'orbit';
+      // (Dan: dynamic patterns only, for this trial)
+      for (const e of entries) if (e.kind === 'static' || (e.status === 'kept' && e.change < 0.02)) retired[e.id] = 'steady';
       return json(res, { entries, counts: db.counts, ratings: ratings().ratings, status: read('status.json', {}), retired });
     }
     const m = url.pathname.match(/^\/api\/rule\/(f\d+)$/);
