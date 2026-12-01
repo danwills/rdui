@@ -142,6 +142,19 @@ export const KINETICS: Record<string, Kinetics> = {
     f: { u: 'gam*(cr - (rr*xr - rq*xi)) + (clamp(u, -3.0, 3.0) - u)/timestep', v: 'gam*(ci - (rr*xi + rq*xr)) + (clamp(v, -3.0, 3.0) - v)/timestep' },
     rest: () => [1, 0], D: { u: [0.12, 0.3], v: [0.01, 0.12] }, dt: 1, spot: ['u', -0.5], range: () => ({ u: [-2, 2], v: [-2, 2] }),
   },
+  // nova 2 (2026-12-02): nova's capped z^P let C push most of them out to the clamp (u pinned near 3 in its clips),
+  // so the step is taken exactly, as (z - z^(1-P))/P (only z^(1-P) capped, inside the unit circle), and C is smaller
+  nova2: {
+    species: ['u', 'v'], p: { pr: [1.5, 4], pq: [-0.3, 0.3], rr: [0.2, 1.2], rq: [-0.5, 0.5], cr: [-0.25, 0.25], ci: [-0.25, 0.25], ph0: [-0.6, 0.6], gam: [0.02, 0.5] }, log: ['gam'],
+    pre: [
+      'float lm = 0.5*log(max(u*u + v*v, 1e-8));', 'float ph = atan2(v, u + 1e-7) + ph0;',
+      'float em = min(exp((1.0 - pr)*lm + pq*ph), 4.0);', 'float ea = (1.0 - pr)*ph - pq*lm;',
+      'float ar = u - em*cos(ea);', 'float ai = v - em*sin(ea);', 'float pp = pr*pr + pq*pq;',
+      'float xr = (ar*pr + ai*pq)/pp;', 'float xi = (ai*pr - ar*pq)/pp;',
+    ].join('\n'),
+    f: { u: 'gam*(cr - (rr*xr - rq*xi)) + (clamp(u, -3.0, 3.0) - u)/timestep', v: 'gam*(ci - (rr*xi + rq*xr)) + (clamp(v, -3.0, 3.0) - v)/timestep' },
+    rest: () => [1, 0], D: { u: [0.12, 0.3], v: [0.01, 0.12] }, dt: 1, spot: ['u', -0.5], range: () => ({ u: [-1.5, 1.5], v: [-1.5, 1.5] }),
+  },
   // a sparse random polynomial in u and v (or u, v, w), cubic damping keeping it bounded: the wild card. Its terms are
   // chosen when a genome is made (lit: which monomials, their coefficients are params)
   poly: {
@@ -175,7 +188,7 @@ export function randomTree(sp: string[], depth = 0): string {
 const SPECIES = ['u', 'v', 'w', 'z'];
 const rename = (t: string, m: Record<string, string>) => t.replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, (w) => m[w] ?? w);
 // the classic two-species systems a hybrid couples
-const PAIRS = ['gs', 'schnakenberg', 'brusselator', 'gierer', 'fhn', 'barkley', 'predator', 'selkov', 'lambdaomega', 'julia', 'nova'];
+const PAIRS = ['gs', 'schnakenberg', 'brusselator', 'gierer', 'fhn', 'barkley', 'predator', 'selkov', 'lambdaomega', 'julia', 'nova2'];
 
 /** A genome's kinetics: a classic one as it is, a tree or hybrid built from its genes. */
 export function kinOf(g: Genome): Kinetics {
@@ -499,8 +512,8 @@ export function randomGenome(force?: string): Genome {
   // wild half the time: a tree rule, or two classics coupled
   // and the life-like ones (Gray-Scott's edge) more often than the other classics
   // (no Lenia, since 2026-12-01: Dan doesn't like its sharp features)
-  // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova)
-  const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.58 ? 'gsedge' : r < 0.7 ? 'lifelike' : r < 0.8 ? pick(['julia', 'nova']) : pick(Object.keys(KINETICS).filter((k) => k !== 'lenia')));
+  // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova; nova 2 now for nova)
+  const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.58 ? 'gsedge' : r < 0.7 ? 'lifelike' : r < 0.8 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => k !== 'lenia' && k !== 'nova')));
   if (kin === 'lifelike') return lifelike();
   const g: Genome = { v: 2, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
@@ -520,7 +533,7 @@ export function randomGenome(force?: string): Genome {
   }
   for (const s of K.species) {
     // (julia and nova: mostly plain diffusion, as they live so rarely)
-    const op = (kin === 'julia' || kin === 'nova') && Math.random() < 0.6 ? 'lap' : pickW(TRANSPORT), o = TRANSPORT[op].o ? pick(K.species) : undefined;
+    const op = (kin === 'julia' || kin.startsWith('nova')) && Math.random() < 0.6 ? 'lap' : pickW(TRANSPORT), o = TRANSPORT[op].o ? pick(K.species) : undefined;
     g.tr[s] = { op, o, lit: { ...(g.tr[s]?.lit ?? {}), ...(TRANSPORT[op].lit?.() ?? {}) } };
   }
   const nm = Math.random() < 0.4 ? 0 : Math.random() < 0.7 ? 1 : 2;
@@ -585,6 +598,11 @@ const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * M
 
 /** Operators since retired (weight 0) swapped for live ones, so children don't carry them on. */
 function unretire(g: Genome) {
+  // (and nova to nova 2, its C brought into nova 2's range)
+  const half = (k: string) => { if (g.p[k] !== undefined) g.p[k] /= 2; };
+  if (g.kin === 'nova') { g.kin = 'nova2'; half('cr'); half('ci'); }
+  if (g.x?.a === 'nova') { g.x.a = 'nova2'; half('cr'); half('ci'); }
+  if (g.x?.b === 'nova') { g.x.b = 'nova2'; half('cr2'); half('ci2'); }
   const K = kinOf(g);
   for (const [s, t] of Object.entries(g.tr)) if (TRANSPORT[t.op].w === 0) {
     const op = pickW(TRANSPORT);

@@ -41,9 +41,9 @@ function nextBatch() {
   const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
   // the hunts: slots a batch climbing toward rules of a family that live and move, from the fittest tried so far
-  // (even the rejected: how far each got), now and then a fresh one. Two for Dan's complex orbits (julia, nova:
+  // (even the rejected: how far each got), now and then a fresh one. Two for Dan's complex orbits (julia, nova 2:
   // mostly they settle into one even oscillation, which reads as flat). (Lenia's hunt ended 2026-12-01: Dan's no)
-  for (const [kins, slots] of [[['julia', 'nova'], 2]]) {
+  for (const [kins, slots] of [[['julia', 'nova2'], 2]]) {
     const fam = Object.values(db.entries).filter((e) => kins.includes(e.genome.kin) && e.status).map((e) => ({ e, f: huntFit(e) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
       if (fam.length < 4 || Math.random() < 0.25) add(randomGenome(pick(kins)), 'hunt');
