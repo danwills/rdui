@@ -144,7 +144,7 @@ pv.addEventListener('timeupdate', () => { if (pv.currentTime < 0.2 && pv.dataset
 $('#pprev').onclick = () => step(-1); $('#pnext').onclick = () => step(1); $('#pclose').onclick = closePlayer;
 $('#pmore').onclick = async () => { await api('more', { id: plist[pi].id }); $('#pmore').textContent = '🧬 asked'; };
 $('#pbreed').onclick = async () => { const id = plist[pi].id; if (!breedFrom) breedFrom = id; else if (breedFrom === id) breedFrom = null; else { await api('breed', { a: breedFrom, b: id }); breedFrom = null; $('#pbreed').textContent = '⚭ asked'; return; } show(); };
-$('#pfxb').onclick = async () => { const p = $('#pfx'); if (p.classList.toggle('show')) { const r = await (await fetch('/api/rule/' + plist[pi].id)).json(); p.textContent = r.formula + '\n\n' + r.params.map((q) => q.name + ' = ' + (+q.value.toPrecision(4))).join('  '); } };
+$('#pfxb').onclick = async () => { const p = $('#pfx'); if (p.classList.toggle('show')) { const r = await (await fetch('/api/rule/' + plist[pi].id)).json(); p.textContent = r.formula + '\\n\\n' + r.params.map((q) => q.name + ' = ' + (+q.value.toPrecision(4))).join('  '); } };
 $('#pnote').onchange = () => { const e = plist[pi]; data.ratings[e.id] = { ...data.ratings[e.id], score: score(e.id) ?? 0, note: $('#pnote').value }; api('rate', { id: e.id, score: score(e.id) ?? 0, note: $('#pnote').value }); stale = true; };
 $('#playall').onclick = () => openPlayer();
 document.addEventListener('keydown', (k) => {
