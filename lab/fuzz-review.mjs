@@ -41,7 +41,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 </style>
 <header><b>rdui fuzz</b><span id="stat">…</span>
 <label>show <select id="filter"><option value="new">unrated</option><option value="liked">liked</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
-<label>sort <select id="sort"><option value="new">newest</option><option value="old">oldest</option><option value="score">best</option><option value="interest">most interesting</option><option value="hp">pattern entropy ↓</option><option value="hpm">pattern entropy, mid first</option><option value="hv">value entropy ↓</option></select></label>
+<label>sort <select id="sort"><option value="new">newest</option><option value="old">oldest</option><option value="score">best</option><option value="interest">most interesting</option><option value="hp">pattern entropy ↓</option><option value="hpm" title="nearest 3 bits first: rich spiral and labyrinth fields (under 1.5: a few big shapes; over 4: fine grain; ~7: noise)">pattern entropy, ~3 first</option><option value="hv">value entropy ↓</option></select></label>
 <button id="playall" title="each clip in turn, full screen, looping: ← → to move, keys to rate">▶ play all fullscreen</button>
 <label title="only the clip under the mouse plays (lighter on the GPU)"><input type="checkbox" id="hoverplay"> play on hover</label>
 <button id="pause">pause</button><span class="reasons" id="reasons"></span></header>
@@ -93,7 +93,7 @@ function shown() {
   // retired: unrated ones from before a screen or an operator was dropped
   const es = data.entries.filter((e) => e.status === 'kept' && !(data.retired[e.id] && !score(e.id))).filter((e) => { const s = score(e.id); return f === 'new' ? !s : f === 'liked' ? s > 0 : f === 'hidden' ? s < 0 : !(s < -1); });
   return es.sort((a, b) => so === 'old' ? a.at - b.at : so === 'score' ? (score(b.id) ?? 0) - (score(a.id) ?? 0) || b.at - a.at : so === 'interest' ? (b.interest ?? -1) - (a.interest ?? -1) : so === 'hp' || so === 'hv' ? (b[so] ?? -1) - (a[so] ?? -1)
-    : so === 'hpm' ? Math.abs((a.hp ?? 99) - 4.5) - Math.abs((b.hp ?? 99) - 4.5) : b.at - a.at);
+    : so === 'hpm' ? Math.abs((a.hp ?? 99) - 3) - Math.abs((b.hp ?? 99) - 3) : b.at - a.at);
 }
 function render() {
   if (playerOpen()) { stale = true; return; }
