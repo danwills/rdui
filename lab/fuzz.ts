@@ -118,9 +118,12 @@ async function frame(l: Lab, S4: number, chans: { r: number; lo: number; hi: num
 /** How a frame looks, per colour channel (the best one counts): its contrast; its sharpness (the steepest 1% of
  *  gradients, 2×2-smoothed, over its range: blurry blobs are under ~0.09, fronts, lines and spots over 0.11); how many
  *  features (crossings of mid-range per row); and its heterogeneity: how much the local texture (gradient energy in 32-cell
- *  tiles) differs from place to place, so mixed, life-like structure rates higher than an even labyrinth. */
+ *  tiles) differs from place to place, so mixed, life-like structure rates higher than an even labyrinth. And two
+ *  entropies, in bits: of its values (32 bins over its range, at most 5) and of its local patterns (3×3 cells thresholded
+ *  at mid-range, at most 9: 0 for uniform, near 9 for noise, structure between). */
 function look(img: ImageData) {
-  let best = { contrast: 0, sharp: 0, zc: 0, het: 0 };
+  let best = { contrast: 0, sharp: 0, zc: 0, het: 0, hv: 0, hp: 0 };
+  const H = (counts: Float64Array | number[], n: number) => { let h = 0; for (const c of counts) if (c) h -= (c / n) * Math.log2(c / n); return h; };
   const g = new Float32Array(N * N), x = new Float32Array(N * N);
   for (let c = 0; c < 3; c++) {
     for (let i = 0; i < N * N; i++) {
@@ -145,7 +148,16 @@ function look(img: ImageData) {
       tiles.push(e);
     }
     const m = tiles.reduce((a, b) => a + b, 0) / tiles.length, sd = Math.sqrt(tiles.reduce((a, b) => a + (b - m) ** 2, 0) / tiles.length);
-    if (sharp > best.sharp) best = { contrast: hi - lo, sharp, zc: (zc / (N * N)) * 128, het: sd / (m + 1e-9) };
+    if (sharp <= best.sharp) continue;
+    const vb = new Float64Array(32), pb = new Float64Array(512);
+    for (let i = 0; i < N * N; i++) {
+      vb[Math.max(0, Math.min(31, Math.floor(((x[i] - lo) / (hi - lo)) * 32)))]++;
+      const X = i % N, Y = (i - X) / N;
+      let code = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) code = (code << 1) | (x[((Y + dy + N) % N) * N + ((X + dx + N) % N)] > med ? 1 : 0);
+      pb[code]++;
+    }
+    best = { contrast: hi - lo, sharp, zc: (zc / (N * N)) * 128, het: sd / (m + 1e-9), hv: H(vb, N * N), hp: H(pb, N * N) };
   }
   return best;
 }
@@ -201,7 +213,7 @@ export default async function (cfg: { batch: string }) {
       const spf = Math.max(1, Math.min(100, Math.round((PROBE * 0.04) / Math.max(ch, 1e-6))));
       const hue0 = Math.random();
       const chans = live.map(({ x, r }, k) => ({ r, lo: x.lo, hi: x.hi > x.lo ? x.hi : x.lo + 1e-6, c: hueRgb((hue0 + k / live.length) % 1) }));
-      let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0 }, mid: Float32Array<ArrayBufferLike> = new Float32Array(0), midS: Stats = [];
+      let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0, hv: 0, hp: 0 }, mid: Float32Array<ArrayBufferLike> = new Float32Array(0), midS: Stats = [];
       for (let fi = 0; fi < FRAMES; fi++) {
         const img = await frame(l, S4, chans, `${it.id}/f${String(fi).padStart(4, '0')}.jpg`);
         if (fi === 60) {
