@@ -7,7 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import * as R from '../src/rule.ts';
-import { randomGenome, mutate, cross, compile, summary, kinOf, RETIRED } from './fuzz/genes.ts';
+import { randomGenome, mutate, cross, compile, summary, kinOf, RETIRED, RETIRED_KIN } from './fuzz/genes.ts';
 import { interest } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -37,12 +37,13 @@ function nextBatch() {
     if (q.type === 'more' && has(q.id)) for (let i = 0; i < 3; i++) add(mutate(db.entries[q.id].genome, i === 0 ? 0.5 : 1), 'more', [q.id]);
     if (q.type === 'breed' && has(q.a) && has(q.b)) for (let i = 0; i < 2; i++) add(cross(db.entries[q.a].genome, db.entries[q.b].genome), 'breed', [q.a, q.b]);
   }
-  const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id)).map(([id, r]) => ({ id, w: r.score * r.score }));
+  // (not a retired kinetics: no operator to swap out there)
+  const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
   // the hunts: slots a batch climbing toward rules of a family that live and move, from the fittest tried so far
-  // (even the rejected: how far each got), now and then a fresh one. Two for Lenia, one for Dan's complex orbits
-  // (julia, nova: mostly they settle into one even oscillation, which reads as flat)
-  for (const [kins, slots] of [[['lenia'], 2], [['julia', 'nova'], 1]]) {
+  // (even the rejected: how far each got), now and then a fresh one. Two for Dan's complex orbits (julia, nova:
+  // mostly they settle into one even oscillation, which reads as flat). (Lenia's hunt ended 2026-12-01: Dan's no)
+  for (const [kins, slots] of [[['julia', 'nova'], 2]]) {
     const fam = Object.values(db.entries).filter((e) => kins.includes(e.genome.kin) && e.status).map((e) => ({ e, f: huntFit(e) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
       if (fam.length < 4 || Math.random() < 0.25) add(randomGenome(pick(kins)), 'hunt');
@@ -63,7 +64,7 @@ function nextBatch() {
   return out;
 }
 
-// how near a Lenia came: kept (moving) best, then settled, then the later it died the better
+// how near a hunted rule came: kept (moving) best, then settled, then the later it died the better
 const huntFit = (e) => {
   if (e.status === 'kept') return 1 + (e.interest ?? 0);
   const r = e.reason ?? '', n = Number(r.match(/by (\d+)/)?.[1] ?? 0);

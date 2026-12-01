@@ -311,8 +311,10 @@ export const TRANSPORT: Record<string, Transport> = {
   },
 };
 
-/** Rules using a retired operator (orbit, and the anisotropic ones), by their summaries. */
-export const RETIRED = new RegExp(` (${Object.entries(TRANSPORT).filter(([, t]) => t.w === 0).map(([k]) => k).join('|')})\\b`);
+/** Rules of a retired kinetics, by their summaries (Lenia: Dan doesn't like its sharp features), never made or bred. */
+export const RETIRED_KIN = /^lenia\b/;
+/** And with a retired operator too (orbit, and the anisotropic ones). */
+export const RETIRED = new RegExp(`^lenia\\b| (${Object.entries(TRANSPORT).filter(([, t]) => t.w === 0).map(([k]) => k).join('|')})\\b`);
 
 /** Modifiers: each n-numbered, so a genome can have several. Some add a species. */
 interface Mod {
@@ -370,10 +372,10 @@ const isLog = (g: Genome, k: string) => (kinOf(g).log ?? []).includes(k) || /^(e
 /** A new random genome. */
 export function randomGenome(force?: string): Genome {
   // wild half the time: a tree rule, or two classics coupled
-  // and the life-like ones (Lenia, Gray-Scott's edge) more often than the other classics
-  // (Lenia rarely here: the worker's hunt slots climb it instead)
+  // and the life-like ones (Gray-Scott's edge) more often than the other classics
+  // (no Lenia, since 2026-12-01: Dan doesn't like its sharp features)
   // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova)
-  const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.5 ? 'lenia' : r < 0.58 ? 'gsedge' : r < 0.7 ? 'lifelike' : r < 0.8 ? pick(['julia', 'nova']) : pick(Object.keys(KINETICS)));
+  const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.58 ? 'gsedge' : r < 0.7 ? 'lifelike' : r < 0.8 ? pick(['julia', 'nova']) : pick(Object.keys(KINETICS).filter((k) => k !== 'lenia')));
   if (kin === 'lifelike') return lifelike();
   const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
