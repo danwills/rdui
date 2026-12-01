@@ -1,6 +1,7 @@
 // The fuzzer's genes: rules built from a reaction (one of a dozen kinetics families), a transport operator for each
 // species (diffusion and a slosh of others: bilaplacian, cross-diffusion, anisotropic, ring-shaped nonlocal, chemotaxis,
-// swirl, drift, density-dependent, vector grad-div/curl-curl, contour curvature) and a few modifiers (memory, inertia,
+// swirl, density-dependent, contour curvature, sharpening shock and Perona-Malik, dilation, Cahn-Hilliard, KPZ,
+// eikonal) and a few modifiers (memory, inertia (waves), twist (odd diffusion),
 // saturation, forcing, thresholds, trails, wakes). A genome is
 // plain JSON: it compiles to an ordinary RuleDef, and mutates and crosses with others. Used by lab/fuzz-worker.ts (which
 // makes and breeds them) and lab/fuzz.ts (which runs them).
@@ -226,6 +227,12 @@ const f = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(+x.toPreci
 const grad = (r: string, axis: 'x' | 'y') => (axis === 'x' ? `0.5*(sample_${r}(1.0, 0.0) - sample_${r}(-1.0, 0.0))` : `0.5*(sample_${r}(0.0, 1.0) - sample_${r}(0.0, -1.0))`);
 const dd = (r: string, axis: 'x' | 'y') => (axis === 'x' ? `(sample_${r}(1.0, 0.0) + sample_${r}(-1.0, 0.0) - 2.0*${r})` : `(sample_${r}(0.0, 1.0) + sample_${r}(0.0, -1.0) - 2.0*${r})`);
 const dxy = (r: string) => `0.25*(sample_${r}(1.0, 1.0) - sample_${r}(1.0, -1.0) - sample_${r}(-1.0, 1.0) + sample_${r}(-1.0, -1.0))`;
+// the most and least of s's 8 neighbours (the diagonals 1 out, not 1.4: rounder)
+const extremes = (s: string) => {
+  const n = ['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0', '0.7071, 0.7071', '-0.7071, 0.7071', '0.7071, -0.7071', '-0.7071, -0.7071'].map((o) => `sample_${s}(${o})`);
+  const fold = (f: string) => n.slice(1).reduce((a, b) => `${f}(${a}, ${b})`, n[0]);
+  return `float mx_${s} = ${fold('max')};\nfloat mn_${s} = ${fold('min')};`;
+};
 export const TRANSPORT: Record<string, Transport> = {
   lap: { w: 8, p: (s, D) => ({ [`D_${s}`]: D }), term: (s) => `D_${s}*laplacian_${s}` },
   none: { w: 1, p: () => ({}), term: () => '0.0' },
@@ -288,6 +295,43 @@ export const TRANSPORT: Record<string, Transport> = {
     pre: (s, o) => `float ox_${s} = ${grad(o, 'x')};\nfloat oy_${s} = ${grad(o, 'y')};\nfloat og_${s} = ox_${s}*ox_${s} + oy_${s}*oy_${s} + 1e-6;\nfloat ka_${s} = clamp((${dd(o, 'x')}*oy_${s}*oy_${s} - 2.0*ox_${s}*oy_${s}*${dxy(o)} + ${dd(o, 'y')}*ox_${s}*ox_${s})/(og_${s}*sqrt(og_${s})), -2.0, 2.0);`,
     term: (s, _o, l) => `D_${s}*laplacian_${s} + cv_${s}*ka_${s}${l.fr ? `*sqrt(gradient_mag_squared_${s})*4.0` : ''}`,
   },
+  // sharpening: a shock filter (Kramer-Bruckner's), s pushed toward its neighbours' most where it's a bump (curving
+  // down) and their least where it's a dip, so edges steepen; never past the neighbours, so it can't blow up
+  shock: {
+    w: 2, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`sk_${s}`]: [0.02, 0.3] }),
+    pre: (s) => extremes(s),
+    term: (s) => `D_${s}*laplacian_${s} + sk_${s}*mix(mx_${s} - ${s}, mn_${s} - ${s}, 0.5 + 0.5*tanh(20.0*laplacian_${s}))`,
+  },
+  // sharpening too: Perona-Malik, diffusing across small steps but hardly across big ones (bigger than pk), where it
+  // runs backward and steepens them
+  pm: {
+    w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`pk_${s}`]: [0.02, 0.5] }),
+    term: (s) => `D_${s}*(${['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => { const d = `(sample_${s}(${o}) - ${s})`; return `${d}/(1.0 + ${d}*${d}/(pk_${s}*pk_${s}))`; }).join(' + ')})`,
+  },
+  // grassfire: s spreading out as the most of its neighbours (dilation), or eaten in as the least (erosion)
+  dilate: {
+    w: 2, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`dl_${s}`]: [0, 0.1], [`er_${s}`]: [0, 0.1] }),
+    pre: (s) => extremes(s),
+    term: (s) => `D_${s}*laplacian_${s} + dl_${s}*(mx_${s} - ${s}) + er_${s}*(mn_${s} - ${s})`,
+  },
+  // Cahn-Hilliard: conserved, s unmixing into two phases (either side of c) that coarsen, their walls ch thick
+  ch: {
+    w: 2, p: (s) => ({ [`ch_${s}`]: [0.01, 0.06], [`cm_${s}`]: [0, 1], [`ca_${s}`]: [0.05, 0.5], [`E_${s}`]: [0.001, 0.02] }),
+    term: (s) => {
+      const c = (x: string) => `(${x} - cm_${s})*(${x} - cm_${s})*(${x} - cm_${s})`, n = ['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => c(`sample_${s}(${o})`));
+      return `ch_${s}*(${n.join(' + ')} - 4.0*${c(s)} - ca_${s}*laplacian_${s}) - E_${s}*bilaplacian_${s}`;
+    },
+  },
+  // KPZ: growth where s is steep ((kp/2)|grad s|^2), the fronts going cusped and faceted
+  kpz: {
+    w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`kp_${s}`]: [-0.5, 0.5] }),
+    term: (s) => `D_${s}*laplacian_${s} + kp_${s}*gradient_mag_squared_${s}`,
+  },
+  // eikonal: s's fronts moving at a steady speed ek along their normal (out, or in), like a burning edge
+  eik: {
+    w: 2, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`ek_${s}`]: [-0.2, 0.2] }),
+    term: (s) => `D_${s}*laplacian_${s} + ek_${s}*sqrt(gradient_mag_squared_${s})`,
+  },
   // pulled toward itself ro cells away, the offset turning round in time: a nonlocal coupling that orbits
   // (Dan, 2026-12-01: not keen on neighbourhoods that keep rotating; kept for old genomes, never picked)
   orbit: {
@@ -328,7 +372,7 @@ export const MODS: Record<string, Mod> = {
   // a slow memory of s (diffusing a little), fed back into o
   memory: { w: 3, o: true, p: (n) => ({ [`em${n}`]: [0.001, 0.05], [`cm${n}`]: [-0.1, 0.1], [`Dm${n}`]: [0, 0.1] }), adds: (n) => `m${n}` },
   // s with momentum: a wave-like medium (its velocity q, damped)
-  inertia: { w: 1, p: (n) => ({ [`gi${n}`]: [0.02, 0.5] }), adds: (n) => `q${n}` },
+  inertia: { w: 2, p: (n) => ({ [`gi${n}`]: [0.02, 0.5] }), adds: (n) => `q${n}` },
   // s's reaction squashed by tanh: no runaway
   saturate: { w: 2, p: (n) => ({ [`sat${n}`]: [1, 20] }) },
   // a beat: s nudged up and down in time
@@ -337,6 +381,9 @@ export const MODS: Record<string, Mod> = {
   threshold: { w: 2, o: true, p: (n) => ({ [`tc${n}`]: [-0.05, 0.05], [`t0${n}`]: [0, 1], [`tw${n}`]: [0.01, 0.3] }) },
   // s's reaction only (or mostly) where o is high
   gate: { w: 2, o: true, p: (n) => ({ [`ga${n}`]: [0.3, 1], [`gt${n}`]: [-0.5, 1] }) },
+  // a twist: odd (chiral) diffusion between s and o, each pushed by the other's Laplacian with opposite signs,
+  // as in the complex Ginzburg-Landau's imaginary diffusion or Schrodinger's waves; it turns patterns one way
+  twist: { w: 2, o: true, p: (n) => ({ [`om${n}`]: [-0.1, 0.1] }) },
   // a patchy medium: one of the kinetics' params varies over space (a frozen smooth-noise field)
   hetero: { w: 2, p: (n) => ({ [`hv${n}`]: [0.1, 1.2] }), adds: (n) => `hz${n}` },
   // one of the kinetics' params switches back and forth in time
@@ -542,6 +589,7 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
     if (m.op === 'gate') R[m.s] = `(${R[m.s]})*(1.0 - ga${n} + ga${n}*smoothstep(gt${n}, gt${n} + 0.2, ${m.o}))`;
     if (m.op === 'saturate') R[m.s] = `tanh(sat${n}*(${R[m.s]}))/sat${n}`;
     else if (m.op === 'forcing') (extraTerms[m.s] ??= []).push(`fa${n}*sin(fw${n}*time)`);
+    else if (m.op === 'twist' && m.o && m.o !== m.s) { (extraTerms[m.s] ??= []).push(`om${n}*laplacian_${m.o}`); (extraTerms[m.o] ??= []).push(`-om${n}*laplacian_${m.s}`); }
     else if (m.op === 'threshold') (extraTerms[m.s] ??= []).push(`tc${n}*smoothstep(t0${n}, t0${n} + tw${n}, ${m.o})`);
     else if (m.op === 'memory') {
       const ms = `m${n}`;
