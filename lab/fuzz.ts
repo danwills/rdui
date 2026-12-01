@@ -103,6 +103,42 @@ async function frame(l: Lab, S4: number, chans: { r: number; lo: number; hi: num
   x.imageSmoothingEnabled = true;
   x.drawImage(t, 0, 0, 2 * N, 2 * N);
   await window.__save(name, c.toDataURL('image/jpeg', 0.9));
+  return img;
+}
+
+/** How a frame looks, per colour channel (the best one counts): its contrast; its sharpness (the steepest 1% of
+ *  gradients, 2×2-smoothed, over its range: blurry blobs are under ~0.09, fronts, lines and spots over 0.11); how many
+ *  features (crossings of mid-range per row); and its heterogeneity: how much the local texture (gradient energy in 32-cell
+ *  tiles) differs from place to place, so mixed, life-like structure rates higher than an even labyrinth. */
+function look(img: ImageData) {
+  let best = { contrast: 0, sharp: 0, zc: 0, het: 0 };
+  const g = new Float32Array(N * N), x = new Float32Array(N * N);
+  for (let c = 0; c < 3; c++) {
+    for (let i = 0; i < N * N; i++) {
+      const X = i % N, Y = (i - X) / N, at = (dx: number, dy: number) => img.data[((((Y - dy + N) % N) * N) + ((X - dx + N) % N)) * 4 + c];
+      x[i] = (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4;
+    }
+    // (crossings of the range's middle, not the median: a flat background can be over half the field)
+    const sorted = x.slice().sort(), lo = sorted[Math.floor(N * N * 0.02)], hi = sorted[Math.floor(N * N * 0.98)], med = (lo + hi) / 2;
+    if (hi - lo < 20) continue;
+    let zc = 0;
+    for (let i = 0; i < N * N; i++) {
+      const X = i % N, up = x[(i + N) % (N * N)], rt = x[i - X + ((X + 1) % N)];
+      g[i] = Math.hypot(x[i] - up, x[i] - rt);
+      if ((x[i] > med) !== (rt > med)) zc++;
+      if ((x[i] > med) !== (up > med)) zc++;
+    }
+    const gs = g.slice().sort(), sharp = gs[Math.floor(N * N * 0.99)] / (hi - lo);
+    const T = 32, tiles: number[] = [];
+    for (let ty = 0; ty < N; ty += T) for (let tx = 0; tx < N; tx += T) {
+      let e = 0;
+      for (let y = ty; y < ty + T; y++) for (let xx = tx; xx < tx + T; xx++) e += g[y * N + xx];
+      tiles.push(e);
+    }
+    const m = tiles.reduce((a, b) => a + b, 0) / tiles.length, sd = Math.sqrt(tiles.reduce((a, b) => a + (b - m) ** 2, 0) / tiles.length);
+    if (sharp > best.sharp) best = { contrast: hi - lo, sharp, zc: (zc / (N * N)) * 128, het: sd / (m + 1e-9) };
+  }
+  return best;
 }
 
 export default async function (cfg: { batch: string }) {
@@ -151,9 +187,16 @@ export default async function (cfg: { batch: string }) {
       const spf = Math.max(1, Math.min(100, Math.round((PROBE * 0.04) / Math.max(ch, 1e-6))));
       const hue0 = Math.random();
       const chans = live.map(({ x, r }, k) => ({ r, lo: x.lo, hi: x.hi > x.lo ? x.hi : x.lo + 1e-6, c: hueRgb((hue0 + k / live.length) % 1) }));
-      let lateBad = '';
+      let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0 };
       for (let fi = 0; fi < FRAMES; fi++) {
-        await frame(l, S4, chans, `${it.id}/f${String(fi).padStart(4, '0')}.jpg`);
+        const img = await frame(l, S4, chans, `${it.id}/f${String(fi).padStart(4, '0')}.jpg`);
+        if (fi === 60) {
+          // the still: dull ones are dropped here
+          seen = look(img);
+          if (!seen.contrast) { lateBad = 'uniform (in the clip)'; break; }
+          if (seen.sharp < 0.09) { lateBad = `blurry (${seen.sharp.toFixed(3)})`; break; }
+          // (no cut for few features: sparse spots and lone gliders have few too)
+        }
         await l.run(spf);
         if (fi % 20 === 19) {
           const s3 = stats((await l.read()).state, S4, R);
@@ -163,7 +206,7 @@ export default async function (cfg: { batch: string }) {
       }
       if (lateBad) { out.push({ ...res, status: 'rejected', reason: lateBad }); log(`${it.id} ${lateBad}`); continue; }
       const kind = ch < 0.005 ? 'static' : ch > 0.5 ? 'turbulent' : 'moving';
-      out.push({ ...res, status: 'kept', kind, spf, change: ch, rough, live: live.length, ms: Math.round(performance.now() - t0) });
+      out.push({ ...res, status: 'kept', kind, spf, change: ch, rough, live: live.length, ...seen, ms: Math.round(performance.now() - t0) });
       log(`${it.id} kept: ${kind}, change ${ch.toFixed(4)}, rough ${rough.toFixed(2)}, ${spf} steps/frame, ${Math.round(performance.now() - t0)} ms`);
     } catch (e) {
       out.push({ ...res, status: 'error', reason: (e as Error).message.slice(0, 200) });

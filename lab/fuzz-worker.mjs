@@ -38,15 +38,21 @@ function nextBatch() {
   }
   const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id)).map(([id, r]) => ({ id, w: r.score * r.score }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
+  // the most interesting keepers (by the lab's look at them), bred from a little whether rated or not
+  const top = Object.values(db.entries).filter((e) => e.status === 'kept' && e.interest && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => b.interest - a.interest).slice(0, 20);
   while (out.length < BATCH) {
     const r = Math.random();
-    if (liked.length && r < 0.45) { const p = pickLiked(); add(mutate(db.entries[p].genome), 'mutant', [p]); }
+    if (top.length >= 5 && Math.random() < 0.2) { const p = pick(top).id; add(mutate(db.entries[p].genome), 'auto', [p]); }
+    else if (liked.length && r < 0.45) { const p = pickLiked(); add(mutate(db.entries[p].genome), 'mutant', [p]); }
     else if (liked.length >= 2 && r < 0.6) { const a = pickLiked(), b = pickLiked(); if (a !== b) add(cross(db.entries[a].genome, db.entries[b].genome), 'cross', [a, b]); }
     else add(randomGenome(), 'random');
   }
   return out;
 }
 
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// sharp, varied structure: heterogeneity, times sharpness (to a point)
+const interest = (r) => (r.het ?? 0) * Math.min((r.sharp ?? 0) / 0.2, 1.5);
 const count = (k) => (db.counts[k] = (db.counts[k] ?? 0) + 1);
 for (let done = 0; done < MAX; done++) {
   if (fs.existsSync(path.join(DB, 'stop'))) { status({ state: 'stopped' }); logf('stopped'); break; }
@@ -70,7 +76,8 @@ for (let done = 0; done < MAX; done++) {
   for (const r of res) {
     const e = db.entries[r.id];
     if (!e) continue;
-    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest });
+    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het });
+    if (r.status === 'kept') e.interest = interest(r);
     count(e.status === 'kept' ? `kept ${e.kind}` : e.status === 'rejected' ? String(e.reason).replace(/ by \d+| \(.*\)/g, '') : 'error');
     if (e.status !== 'kept') continue;
     // the clip, at 24 fps, and a still from its middle

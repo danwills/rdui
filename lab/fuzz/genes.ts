@@ -38,6 +38,21 @@ interface Kinetics {
 }
 
 export const KINETICS: Record<string, Kinetics> = {
+  // Gray-Scott on its edge: k just past the saddle-node line F = 4(F + k)², where solitons, mitosis, worms and
+  // u-skates live
+  gsedge: {
+    species: ['u', 'v'], p: { F: [0.01, 0.07], dk: [-0.003, 0.006] }, pre: 'float k = 0.5*sqrt(F) - F + dk;',
+    f: { u: '-u*v*v + F*(1.0 - u)', v: 'u*v*v - (F + k)*v' },
+    rest: () => [1, 0], D: { u: [0.16, 0.22], v: [0.06, 0.11] }, dt: 1, spot: ['v', 0.25],
+  },
+  // Lenia-like: growth set by a ring-shaped neighbourhood's mean (rings 0.4 R and 0.8 R out), as a bump round mu,
+  // kept in 0-1: gliders, cells and other creatures
+  lenia: {
+    species: ['u'], p: { mu: [0.1, 0.4], sg: [0.015, 0.07], R: [3, 10], gam: [0.03, 0.25] }, log: ['gam'],
+    pre: 'float K = 0.0625*(' + [0.4, 0.8].map((q) => [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]].map(([a, b]) => `sample_u(${(q * a).toFixed(4)}*R, ${(q * b).toFixed(4)}*R)`).join(' + ')).join(' + ') + ');',
+    f: { u: 'gam*(2.0*exp(-(K - mu)*(K - mu)/(2.0*sg*sg)) - 1.0) + (clamp(u, 0.0, 1.0) - u)/timestep' },
+    rest: () => [0], D: { u: [0, 0.03] }, dt: 1, spot: ['u', 0.8],
+  },
   gs: {
     species: ['u', 'v'], p: { F: [0.01, 0.07], k: [0.04, 0.07] },
     f: { u: '-u*v*v + F*(1.0 - u)', v: 'u*v*v - (F + k)*v' },
@@ -223,8 +238,9 @@ export const TRANSPORT: Record<string, Transport> = {
     term: (s) => `D_${s}*(max(1.0 + nl_${s}*${s}, 0.05)*laplacian_${s} + nl_${s}*gradient_mag_squared_${s})`,
   },
   // pulled toward itself ro cells away, the offset turning round in time: a nonlocal coupling that orbits
+  // (Dan, 2026-12-01: not keen on neighbourhoods that keep rotating; kept for old genomes, never picked)
   orbit: {
-    w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`O_${s}`]: [0, 0.2], [`ow_${s}`]: [-0.05, 0.05] }), lit: () => ({ ro: 2 + Math.random() * 10 }),
+    w: 0, p: (s, D) => ({ [`D_${s}`]: D, [`O_${s}`]: [0, 0.2], [`ow_${s}`]: [-0.05, 0.05] }), lit: () => ({ ro: 2 + Math.random() * 10 }),
     term: (s, _o, l) => `D_${s}*laplacian_${s} + O_${s}*(sample_${s}(${f(l.ro)}*cos(ow_${s}*time), ${f(l.ro)}*sin(ow_${s}*time)) - ${s})`,
   },
   // pulled toward itself at an offset set by the other species: the other one warps it
@@ -294,8 +310,9 @@ const isLog = (g: Genome, k: string) => (kinOf(g).log ?? []).includes(k) || /^(e
 /** A new random genome. */
 export function randomGenome(): Genome {
   // wild half the time: a tree rule, or two classics coupled
-  const r = Math.random(), kin = r < 0.35 ? 'tree' : r < 0.55 ? 'hybrid' : pick(Object.keys(KINETICS));
-  const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: 1, init: pick(['noise', 'smooth', 'spots'] as const) };
+  // and the life-like ones (Lenia, Gray-Scott's edge) more often than the other classics
+  const r = Math.random(), kin = r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.57 ? 'lenia' : r < 0.7 ? 'gsedge' : pick(Object.keys(KINETICS));
+  const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? 'spots' : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };
