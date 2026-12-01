@@ -123,10 +123,13 @@ export default async function (cfg: { batch: string }) {
       const S4 = l.layout.S * 4;
       // warm up, watching for a blow-up
       let s: Stats = [], st: Float32Array<ArrayBufferLike> = new Float32Array(0), bad = '';
+      // each reagent's mean as it goes (the whole field swinging in step isn't a pattern)
+      const means: number[][] = Array.from({ length: R }, () => []);
       for (let n = 0; n < WARM; n += 500) {
         await l.run(500);
         st = (await l.read()).state;
         s = stats(st, S4, R);
+        s.forEach((x, r) => means[r].push(x.mean));
         if (s.some((x) => !x.finite || x.big)) { bad = `blew up by ${n + 500}`; break; }
       }
       if (bad) { out.push({ ...res, status: 'rejected', reason: bad }); log(`${it.id} ${bad}`); continue; }
@@ -134,6 +137,11 @@ export default async function (cfg: { batch: string }) {
       await l.run(PROBE);
       const b = (await l.read()).state, s2 = stats(b, S4, R);
       if (s2.some((x) => !x.finite || x.big)) { out.push({ ...res, status: 'rejected', reason: `blew up by ${WARM + PROBE}` }); continue; }
+      s2.forEach((x, r) => means[r].push(x.mean));
+      const swing = means.map((m) => Math.max(...m.slice(1)) - Math.min(...m.slice(1)));
+      if (s2.every((x, r) => it.rule.reagents[r].startsWith('hz') || x.std < 0.05 * swing[r] + 1e-3 * (1 + Math.abs(x.mean)))) {
+        out.push({ ...res, status: 'rejected', reason: 'uniform' }); log(`${it.id} uniform`); continue;
+      }
       const live = s2.map((x, r) => ({ x, r })).filter(({ x, r }) => !flat(x) && !it.rule.reagents[r].startsWith('hz'));
       if (!live.length) { out.push({ ...res, status: 'rejected', reason: 'flat' }); log(`${it.id} flat`); continue; }
       const rough = Math.min(...live.map(({ x }) => x.rough));
