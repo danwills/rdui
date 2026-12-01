@@ -1,0 +1,369 @@
+// The fuzzer's genes: rules built from a reaction (one of a dozen kinetics families), a transport operator for each
+// species (diffusion and a slosh of others: bilaplacian, cross-diffusion, anisotropic, ring-shaped nonlocal, chemotaxis,
+// swirl, drift, density-dependent) and a few modifiers (memory, inertia, saturation, forcing, thresholds). A genome is
+// plain JSON: it compiles to an ordinary RuleDef, and mutates and crosses with others. Used by lab/fuzz-worker.ts (which
+// makes and breeds them) and lab/fuzz.ts (which runs them).
+import type { RuleDef, ParamSpec, Overlay } from '../../src/rule';
+
+export interface Genome {
+  kin: string;
+  /** every tunable number, by param name (kinetics, transport, modifiers alike) */
+  p: Record<string, number>;
+  /** each species' transport: its operator and, for some, the species it reads */
+  tr: Record<string, { op: string; o?: string; lit?: Record<string, number> }>;
+  mods: { op: string; s: string; o?: string; n: number }[];
+  dt: number;
+  init: 'noise' | 'smooth' | 'spots';
+}
+
+type Range = [number, number];
+interface Kinetics {
+  species: string[];
+  /** its params' ranges (and a log scale where they span decades) */
+  p: Record<string, Range>;
+  log?: string[];
+  /** each species' reaction term */
+  f: Record<string, string>;
+  /** floats the terms share, written first */
+  pre?: string;
+  /** a guess at the rest state (the lab relaxes it) */
+  rest: (p: Record<string, number>) => number[];
+  /** diffusion ranges per species */
+  D: Record<string, Range>;
+  dt: number;
+  /** the species to seed spots of, and with what */
+  spot: [string, number];
+}
+
+export const KINETICS: Record<string, Kinetics> = {
+  gs: {
+    species: ['u', 'v'], p: { F: [0.01, 0.07], k: [0.04, 0.07] },
+    f: { u: '-u*v*v + F*(1.0 - u)', v: 'u*v*v - (F + k)*v' },
+    rest: () => [1, 0], D: { u: [0.12, 0.25], v: [0.04, 0.13] }, dt: 1, spot: ['v', 0.25],
+  },
+  schnakenberg: {
+    species: ['u', 'v'], p: { A: [0.05, 0.25], B: [0.6, 1.2], gam: [0.02, 0.4] }, log: ['gam'],
+    f: { u: 'gam*(A - u + u*u*v)', v: 'gam*(B - u*u*v)' },
+    rest: (p) => [p.A + p.B, p.B / (p.A + p.B) ** 2], D: { u: [0.004, 0.03], v: [0.08, 0.25] }, dt: 1, spot: ['u', 1.5],
+  },
+  brusselator: {
+    species: ['u', 'v'], p: { A: [1, 3], B: [1.5, 5], gam: [0.01, 0.15] }, log: ['gam'],
+    f: { u: 'gam*(A - (B + 1.0)*u + u*u*v)', v: 'gam*(B*u - u*u*v)' },
+    rest: (p) => [p.A, p.B / p.A], D: { u: [0.01, 0.06], v: [0.05, 0.25] }, dt: 1, spot: ['u', 1],
+  },
+  gierer: {
+    species: ['u', 'v'], p: { mu: [0.5, 1.5], nu: [0.6, 2], kap: [0, 0.2], sig: [0, 0.05], gam: [0.02, 0.3] }, log: ['gam'],
+    f: { u: 'gam*(u*u/((v + 0.001)*(1.0 + kap*u*u)) - mu*u + sig)', v: 'gam*(u*u - nu*v)' },
+    rest: () => [1, 1], D: { u: [0.004, 0.03], v: [0.08, 0.25] }, dt: 1, spot: ['u', 2],
+  },
+  fhn: {
+    species: ['u', 'v'], p: { eps: [0.01, 0.2], a: [0, 1.2], b: [0.3, 1.5], I: [-0.5, 0.5], gam: [0.1, 1] }, log: ['eps', 'gam'],
+    f: { u: 'gam*(u - u*u*u/3.0 - v + I)', v: 'gam*eps*(u + a - b*v)' },
+    rest: () => [0, 0], D: { u: [0.05, 0.25], v: [0, 0.25] }, dt: 0.5, spot: ['u', 1.5],
+  },
+  barkley: {
+    species: ['u', 'v'], p: { a: [0.5, 1], b: [0.01, 0.1], eps: [0.01, 0.1], gam: [0.2, 1] }, log: ['eps'],
+    f: { u: 'gam*u*(1.0 - u)*(u - (v + b)/a)', v: 'gam*eps*(u - v)' },
+    rest: () => [0, 0], D: { u: [0.05, 0.25], v: [0, 0.05] }, dt: 1, spot: ['u', 1],
+  },
+  predator: {
+    species: ['u', 'v'], p: { h: [0.1, 0.5], e: [0.5, 2], m: [0.1, 0.6], gam: [0.05, 0.5] }, log: ['gam'],
+    f: { u: 'gam*(u*(1.0 - u) - u*v/(u + h))', v: 'gam*(e*u*v/(u + h) - m*v)' },
+    rest: () => [0.5, 0.3], D: { u: [0.02, 0.25], v: [0.02, 0.25] }, dt: 1, spot: ['v', 0.5],
+  },
+  selkov: {
+    species: ['u', 'v'], p: { a: [0.05, 0.12], b: [0.4, 0.8], gam: [0.05, 0.5] }, log: ['gam'],
+    f: { u: 'gam*(-u + a*v + u*u*v)', v: 'gam*(b - a*v - u*u*v)' },
+    rest: (p) => [p.b, p.b / (p.a + p.b * p.b)], D: { u: [0.01, 0.1], v: [0.05, 0.25] }, dt: 1, spot: ['u', 1],
+  },
+  mayleonard: {
+    species: ['u', 'v', 'w'], p: { al: [0.3, 1.6], be: [0.3, 1.6], gam: [0.05, 0.5] }, log: ['gam'],
+    f: { u: 'gam*u*(1.0 - u - al*v - be*w)', v: 'gam*v*(1.0 - v - al*w - be*u)', w: 'gam*w*(1.0 - w - al*u - be*v)' },
+    rest: (p) => [1, 1, 1].map(() => 1 / (1 + p.al + p.be)), D: { u: [0.02, 0.25], v: [0.02, 0.25], w: [0.02, 0.25] }, dt: 1, spot: ['u', 1],
+  },
+  lambdaomega: {
+    species: ['u', 'v'], p: { w0: [-1, 1], q: [-2, 2], gam: [0.02, 0.3] }, log: ['gam'],
+    pre: 'float r2 = u*u + v*v;',
+    f: { u: 'gam*((1.0 - r2)*u - (w0 + q*r2)*v)', v: 'gam*((1.0 - r2)*v + (w0 + q*r2)*u)' },
+    rest: () => [0, 0], D: { u: [0.02, 0.25], v: [0.02, 0.25] }, dt: 1, spot: ['u', 1],
+  },
+  // a sparse random polynomial in u and v (or u, v, w), cubic damping keeping it bounded: the wild card. Its terms are
+  // chosen when a genome is made (lit: which monomials, their coefficients are params)
+  poly: {
+    species: ['u', 'v'], p: { gam: [0.02, 0.5], cu: [0.5, 2], cv: [0.5, 2] }, log: ['gam'],
+    f: { u: '', v: '' }, rest: () => [0, 0], D: { u: [0.01, 0.25], v: [0.01, 0.25] }, dt: 1, spot: ['u', 0.8],
+  },
+  poly3: {
+    species: ['u', 'v', 'w'], p: { gam: [0.02, 0.5], cu: [0.5, 2], cv: [0.5, 2], cw: [0.5, 2] }, log: ['gam'],
+    f: { u: '', v: '', w: '' }, rest: () => [0, 0, 0], D: { u: [0.01, 0.25], v: [0.01, 0.25], w: [0.01, 0.25] }, dt: 1, spot: ['u', 0.8],
+  },
+};
+
+// the monomials a polynomial's terms are drawn from
+const MONO2 = ['1.0', 'u', 'v', 'u*v', 'u*u', 'v*v', 'u*u*v', 'u*v*v'];
+const MONO3 = ['1.0', 'u', 'v', 'w', 'u*v', 'v*w', 'u*w', 'u*u', 'v*v', 'w*w', 'u*v*w'];
+
+/** Transport operators: what each species does besides react. `o` operators read another species; `lit` ones fix a
+ *  structural number (a radius, an angle) into the formula. Each gives its term and its own params' ranges. */
+interface Transport {
+  w: number;
+  o?: boolean;
+  p: (s: string, D: Range) => Record<string, Range>;
+  lit?: () => Record<string, number>;
+  term: (s: string, o: string, lit: Record<string, number>) => string;
+  /** floats it needs first */
+  pre?: (s: string, o: string, lit: Record<string, number>) => string;
+}
+const f = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(+x.toPrecision(6)));
+const grad = (r: string, axis: 'x' | 'y') => (axis === 'x' ? `0.5*(sample_${r}(1.0, 0.0) - sample_${r}(-1.0, 0.0))` : `0.5*(sample_${r}(0.0, 1.0) - sample_${r}(0.0, -1.0))`);
+export const TRANSPORT: Record<string, Transport> = {
+  lap: { w: 8, p: (s, D) => ({ [`D_${s}`]: D }), term: (s) => `D_${s}*laplacian_${s}` },
+  none: { w: 1, p: () => ({}), term: () => '0.0' },
+  // Swift-Hohenberg-like: diffusion (sometimes negative: growth at a wavelength) checked by a fourth-order term
+  bilap: { w: 2, p: (s, D) => ({ [`D_${s}`]: [-0.1, D[1]], [`E_${s}`]: [0.001, 0.02] }), term: (s) => `D_${s}*laplacian_${s} - E_${s}*bilaplacian_${s}` },
+  cross: { w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`X_${s}`]: [-0.1, 0.1] }), term: (s, o) => `D_${s}*laplacian_${s} + X_${s}*laplacian_${o}` },
+  // spreading faster along one direction (at angle th) than across it
+  aniso: {
+    w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`an_${s}`]: [0.1, 1.9] }), lit: () => ({ th: Math.random() * Math.PI }),
+    term: (s, _o, l) => {
+      const c = f(Math.cos(l.th)), n = f(Math.sin(l.th)), mc = f(-Math.cos(l.th)), mn = f(-Math.sin(l.th));
+      return `D_${s}*(an_${s}*(sample_${s}(${c}, ${n}) + sample_${s}(${mc}, ${mn}) - 2.0*${s}) + (2.0 - an_${s})*(sample_${s}(${mn}, ${c}) + sample_${s}(${n}, ${mc}) - 2.0*${s}))`;
+    },
+  },
+  // nonlocal: pulled toward (or, negative, pushed from) the mean on a ring rr cells out, of itself or another
+  ring: {
+    w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`R_${s}`]: [-0.15, 0.15] }), lit: () => ({ rr: 2 + Math.random() * 8 }),
+    pre: (s, o, l) => {
+      const r = f(l.rr), m = f(-l.rr), d = f(l.rr * Math.SQRT1_2), md = f(-l.rr * Math.SQRT1_2);
+      return `float ring_${s} = 0.125*(sample_${o}(${r}, 0.0) + sample_${o}(${m}, 0.0) + sample_${o}(0.0, ${r}) + sample_${o}(0.0, ${m}) + sample_${o}(${d}, ${d}) + sample_${o}(${md}, ${d}) + sample_${o}(${d}, ${md}) + sample_${o}(${md}, ${md}));`;
+    },
+    term: (s, o) => `D_${s}*laplacian_${s} + R_${s}*(ring_${s} - ${o})`,
+  },
+  // chemotaxis: drifting up (or down) the other species' gradient, -chi div(s grad o)
+  chemo: {
+    w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`chi_${s}`]: [-0.5, 0.5] }),
+    term: (s, o) => `D_${s}*laplacian_${s} - chi_${s}*(${s}*laplacian_${o} + ${grad(s, 'x')}*${grad(o, 'x')} + ${grad(s, 'y')}*${grad(o, 'y')})`,
+  },
+  // carried along the other species' gradient turned by an angle: round its contours at 90°, up or down them at 0, 180
+  swirl: {
+    w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`sw_${s}`]: [-3, 3] }), lit: () => ({ th: Math.random() * 2 * Math.PI }),
+    pre: (s, o, l) => `float gx_${s} = ${grad(o, 'x')};\nfloat gy_${s} = ${grad(o, 'y')};\nfloat vx_${s} = sw_${s}*(${f(Math.cos(l.th))}*gx_${s} - ${f(Math.sin(l.th))}*gy_${s});\nfloat vy_${s} = sw_${s}*(${f(Math.sin(l.th))}*gx_${s} + ${f(Math.cos(l.th))}*gy_${s});`,
+    term: (s) => `D_${s}*laplacian_${s} + (advect_${s}(vx_${s}, vy_${s}) - ${s})/timestep`,
+  },
+  // a steady drift, at angle th
+  drift: {
+    w: 1, p: (s, D) => ({ [`D_${s}`]: D, [`dr_${s}`]: [0.02, 0.3] }), lit: () => ({ th: Math.random() * 2 * Math.PI }),
+    term: (s, _o, l) => `D_${s}*laplacian_${s} + (advect_${s}(dr_${s}*${f(Math.cos(l.th))}, dr_${s}*${f(Math.sin(l.th))}) - ${s})/timestep`,
+  },
+  // spreading faster (or slower) where there's more of it: the Laplacian of s + nl s²/2
+  nonlin: {
+    w: 2, p: (s, D) => ({ [`D_${s}`]: [D[0], D[1] / 2], [`nl_${s}`]: [-0.9, 3] }),
+    term: (s) => `D_${s}*(max(1.0 + nl_${s}*${s}, 0.05)*laplacian_${s} + nl_${s}*gradient_mag_squared_${s})`,
+  },
+};
+
+/** Modifiers: each n-numbered, so a genome can have several. Some add a species. */
+interface Mod {
+  w: number;
+  o?: boolean;
+  p: (n: number) => Record<string, Range>;
+  /** a species it adds */
+  adds?: (n: number, s: string) => string;
+}
+export const MODS: Record<string, Mod> = {
+  // a slow memory of s (diffusing a little), fed back into o
+  memory: { w: 3, o: true, p: (n) => ({ [`em${n}`]: [0.001, 0.05], [`cm${n}`]: [-0.1, 0.1], [`Dm${n}`]: [0, 0.1] }), adds: (n) => `m${n}` },
+  // s with momentum: a wave-like medium (its velocity q, damped)
+  inertia: { w: 1, p: (n) => ({ [`gi${n}`]: [0.02, 0.5] }), adds: (n) => `q${n}` },
+  // s's reaction squashed by tanh: no runaway
+  saturate: { w: 2, p: (n) => ({ [`sat${n}`]: [1, 20] }) },
+  // a beat: s nudged up and down in time
+  forcing: { w: 1, p: (n) => ({ [`fa${n}`]: [0.001, 0.02], [`fw${n}`]: [0.005, 0.2] }) },
+  // a switch: s pushed where o is over a threshold
+  threshold: { w: 2, o: true, p: (n) => ({ [`tc${n}`]: [-0.05, 0.05], [`t0${n}`]: [0, 1], [`tw${n}`]: [0.01, 0.3] }) },
+};
+
+// --- random choice
+const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+const pickW = (m: Record<string, { w: number }>) => {
+  const e = Object.entries(m), t = e.reduce((s, [, v]) => s + v.w, 0);
+  let x = Math.random() * t;
+  for (const [k, v] of e) if ((x -= v.w) < 0) return k;
+  return e[0][0];
+};
+const inRange = (r: Range, log = false) => (log && r[0] > 0 ? Math.exp(Math.log(r[0]) + Math.random() * (Math.log(r[1]) - Math.log(r[0]))) : r[0] + Math.random() * (r[1] - r[0]));
+
+/** Every param's range in this genome (its kinetics', transports', modifiers'). */
+export function ranges(g: Genome): Record<string, Range> {
+  const K = KINETICS[g.kin], out: Record<string, Range> = { ...K.p };
+  for (const [s, t] of Object.entries(g.tr)) Object.assign(out, TRANSPORT[t.op].p(s, K.D[s] ?? [0.01, 0.25]));
+  for (const m of g.mods) Object.assign(out, MODS[m.op].p(m.n));
+  if (g.kin.startsWith('poly')) for (const k of Object.keys(g.p)) if (/^c\d+_/.test(k)) out[k] = [-1, 1];
+  return out;
+}
+const isLog = (g: Genome, k: string) => (KINETICS[g.kin].log ?? []).includes(k) || /^(em|gi|fw)\d/.test(k);
+
+/** A new random genome. */
+export function randomGenome(): Genome {
+  const kin = pick(Object.keys(KINETICS)), K = KINETICS[kin];
+  const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: K.dt, init: pick(['noise', 'smooth', 'spots'] as const) };
+  if (kin.startsWith('poly')) {
+    // 2-4 random monomials per species, each with its own coefficient
+    const mono = kin === 'poly' ? MONO2 : MONO3;
+    K.species.forEach((s) => {
+      const n = 2 + Math.floor(Math.random() * 3), terms = [...mono].sort(() => Math.random() - 0.5).slice(0, n);
+      terms.forEach((_t, i) => (g.p[`c${i}_${s}`] = (Math.random() * 2 - 1)));
+      (g.tr[s] ??= { op: 'lap' }).lit = Object.fromEntries(terms.map((t, i) => [`m${i}`, mono.indexOf(t)]));
+    });
+  }
+  for (const s of K.species) {
+    const op = pickW(TRANSPORT), o = TRANSPORT[op].o ? pick(K.species) : undefined;
+    g.tr[s] = { op, o, lit: { ...(g.tr[s]?.lit ?? {}), ...(TRANSPORT[op].lit?.() ?? {}) } };
+  }
+  const nm = Math.random() < 0.4 ? 0 : Math.random() < 0.7 ? 1 : 2;
+  for (let n = 1; n <= nm; n++) {
+    const op = pickW(MODS);
+    g.mods.push({ op, s: pick(K.species), o: MODS[op].o ? pick(K.species) : undefined, n });
+  }
+  for (const [k, r] of Object.entries(ranges(g))) if (g.p[k] === undefined) g.p[k] = inRange(r, isLog(g, k));
+  return g;
+}
+
+/** A child: params jittered, and now and then an operator swapped or a modifier added or dropped. */
+export function mutate(parent: Genome, strength = 1): Genome {
+  const g: Genome = structuredClone(parent), K = KINETICS[g.kin];
+  const r = Math.random();
+  if (r < 0.15 * strength) {
+    // swap one species' transport
+    const s = pick(K.species), op = pickW(TRANSPORT);
+    g.tr[s] = { op, o: TRANSPORT[op].o ? pick(K.species) : undefined, lit: { ...Object.fromEntries(Object.entries(g.tr[s].lit ?? {}).filter(([k]) => /^m\d/.test(k))), ...(TRANSPORT[op].lit?.() ?? {}) } };
+  } else if (r < 0.25 * strength && g.mods.length < 3) {
+    const op = pickW(MODS), n = Math.max(0, ...g.mods.map((m) => m.n)) + 1;
+    g.mods.push({ op, s: pick(K.species), o: MODS[op].o ? pick(K.species) : undefined, n });
+  } else if (r < 0.32 * strength && g.mods.length) {
+    g.mods.splice(Math.floor(Math.random() * g.mods.length), 1);
+  }
+  const R = ranges(g);
+  for (const k of Object.keys(g.p)) if (!R[k]) delete g.p[k];
+  for (const [k, rg] of Object.entries(R)) {
+    if (g.p[k] === undefined) { g.p[k] = inRange(rg, isLog(g, k)); continue; }
+    if (Math.random() > 0.6) continue;
+    // a log-normal nudge for positive ranges, a fraction of the range otherwise, kept in range
+    const x = rg[0] > 0 ? g.p[k] * Math.exp(0.3 * strength * gauss()) : g.p[k] + 0.12 * strength * (rg[1] - rg[0]) * gauss();
+    g.p[k] = Math.min(rg[1], Math.max(rg[0], x));
+  }
+  return g;
+}
+const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+
+/** A child of two: one's kinetics, each species' transport from either (where the species match), modifiers pooled. */
+export function cross(a: Genome, b: Genome): Genome {
+  const [x, y] = Math.random() < 0.5 ? [a, b] : [b, a];
+  const g: Genome = structuredClone(x), K = KINETICS[g.kin];
+  for (const s of K.species) if (y.tr[s] && Math.random() < 0.5 && !g.kin.startsWith('poly')) {
+    g.tr[s] = structuredClone(y.tr[s]);
+    if (g.tr[s].o && !K.species.includes(g.tr[s].o!)) g.tr[s].o = pick(K.species);
+    for (const [k, v] of Object.entries(y.p)) if (k.endsWith(`_${s}`)) g.p[k] = v;
+  }
+  const pool = [...x.mods, ...y.mods].filter(() => Math.random() < 0.5).slice(0, 3);
+  g.mods = pool.map((m, i) => ({ ...m, n: i + 1, s: K.species.includes(m.s) ? m.s : pick(K.species), o: m.o && !K.species.includes(m.o) ? pick(K.species) : m.o }));
+  const R = ranges(g);
+  const old = [...x.mods, ...y.mods];
+  for (const m of g.mods) {
+    // the modifier's own params, from whichever parent had it
+    const src = old.find((q) => q.op === m.op && q.s === m.s) ?? old.find((q) => q.op === m.op);
+    const from = src && (x.mods.includes(src) ? x : y);
+    for (const k of Object.keys(MODS[m.op].p(m.n))) g.p[k] = from ? from.p[k.replace(/\d+$/, String(src!.n))] ?? inRange(R[k]) : inRange(R[k]);
+  }
+  for (const k of Object.keys(g.p)) if (!R[k]) delete g.p[k];
+  for (const [k, rg] of Object.entries(R)) if (g.p[k] === undefined) g.p[k] = inRange(rg, isLog(g, k));
+  return g;
+}
+
+/** In words: "brusselator · u ring(v) · v lap · memory(u→v)". */
+export function summary(g: Genome) {
+  return [g.kin, ...Object.entries(g.tr).map(([s, t]) => `${s} ${t.op}${t.o ? `(${t.o})` : ''}`), ...g.mods.map((m) => `${m.op}(${m.s}${m.o ? `→${m.o}` : ''})`)].join(' · ');
+}
+
+/** The genome as an rdui rule (its rest a guess, which the lab relaxes and the worker writes back). */
+export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
+  const K = KINETICS[g.kin];
+  const species = [...K.species];
+  const pre: string[] = [];
+  if (K.pre) pre.push(K.pre);
+  // reactions
+  const R: Record<string, string> = {};
+  for (const s of K.species) {
+    if (g.kin.startsWith('poly')) {
+      const mono = g.kin === 'poly' ? MONO2 : MONO3, lit = g.tr[s].lit ?? {};
+      const terms = Object.entries(lit).filter(([k]) => /^m\d/.test(k)).map(([k, v]) => `c${k.slice(1)}_${s}*${mono[v]}`);
+      R[s] = `gam*(${terms.join(' + ') || '0.0'} - c${s}*${s}*${s}*${s})`;
+    } else R[s] = K.f[s];
+  }
+  // modifiers on the reactions and their extra species
+  const extra: Record<string, string> = {}, extraTerms: Record<string, string[]> = {};
+  const inertia = new Map<string, string>();
+  for (const m of g.mods) {
+    const n = m.n;
+    if (m.op === 'saturate') R[m.s] = `tanh(sat${n}*(${R[m.s]}))/sat${n}`;
+    else if (m.op === 'forcing') (extraTerms[m.s] ??= []).push(`fa${n}*sin(fw${n}*time)`);
+    else if (m.op === 'threshold') (extraTerms[m.s] ??= []).push(`tc${n}*smoothstep(t0${n}, t0${n} + tw${n}, ${m.o})`);
+    else if (m.op === 'memory') {
+      const ms = `m${n}`;
+      species.push(ms);
+      extra[ms] = `delta_${ms} = Dm${n}*laplacian_${ms} + em${n}*(${m.s} - ${ms});`;
+      (extraTerms[m.o ?? m.s] ??= []).push(`cm${n}*${ms}`);
+    } else if (m.op === 'inertia' && !inertia.has(m.s)) {
+      const q = `q${n}`;
+      species.push(q);
+      inertia.set(m.s, q);
+    }
+  }
+  // transports
+  const T: Record<string, string> = {};
+  for (const s of K.species) {
+    const t = g.tr[s], op = TRANSPORT[t.op], lit = t.lit ?? {};
+    if (op.pre) pre.push(op.pre(s, t.o ?? s, lit));
+    T[s] = op.term(s, t.o ?? s, lit);
+  }
+  const lines: string[] = [...pre];
+  for (const s of K.species) {
+    const rhs = [T[s], R[s], ...(extraTerms[s] ?? [])].filter((x) => x && x !== '0.0').join(' + ') || '0.0';
+    const q = inertia.get(s);
+    if (q) {
+      const gi = `gi${g.mods.find((m) => m.op === 'inertia' && m.s === s)!.n}`;
+      lines.push(`delta_${s} = ${q};`, `delta_${q} = ${rhs} - ${gi}*${q};`);
+    } else lines.push(`delta_${s} = ${rhs};`);
+  }
+  lines.push(...Object.values(extra));
+  // params: timestep, then every gene's (its range for the sliders, widened a little)
+  const rg = ranges(g);
+  const params: ParamSpec[] = [{ name: 'timestep', value: g.dt, min: 0, max: Math.max(1, g.dt * 1.5) },
+    ...Object.entries(g.p).map(([name, value]) => {
+      const r = rg[name] ?? [Math.min(0, value), Math.max(1, value)];
+      return { name, value, min: Math.min(r[0], value), max: Math.max(r[1], value) };
+    })];
+  const r0 = rest ?? [...K.rest(g.p), ...species.slice(K.species.length).map(() => 0)];
+  // the start: the rest state, then noise or spots on it
+  const initial: Overlay[] = species.map((s, i) => ({ chem: s, op: 'overwrite', fill: { type: 'constant', value: r0[i] ?? 0 }, shape: { type: 'everywhere' } }));
+  const amp = (i: number) => 0.05 * Math.max(0.2, Math.abs(r0[i] ?? 0));
+  if (g.init === 'spots') initial.push({ chem: K.spot[0], op: 'overwrite', fill: { type: 'constant', value: K.spot[1] }, shape: { type: 'spots', count: 16, minSize: 3, maxSize: 8, seed: 1 } });
+  for (const [i, s] of K.species.entries()) {
+    initial.push(g.init === 'smooth'
+      ? { chem: s, op: 'add', fill: { type: 'smooth_noise', low: -4 * amp(i), high: 4 * amp(i), size: 24, octaves: 3, roughness: 0.5 }, shape: { type: 'everywhere' } }
+      : { chem: s, op: 'add', fill: { type: 'white_noise', low: -amp(i), high: amp(i) }, shape: { type: 'everywhere' } });
+  }
+  return {
+    name: `Fuzz ${id}`,
+    description: `A fuzzed rule: ${summary(g)}.`,
+    reagents: species,
+    params,
+    paintable: [],
+    formula: lines.join('\n'),
+    rest: r0,
+    seed: species.map((s) => (s === K.spot[0] ? K.spot[1] : null)),
+    seedNoise: species.map(() => 0),
+    initial,
+    view: { reagent: species[0], low: 0, high: 1, stepsPerFrame: 20 },
+  };
+}

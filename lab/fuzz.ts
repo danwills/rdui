@@ -1,0 +1,161 @@
+// node lab/run.mjs fuzz '{"batch":"/lab/out/fuzz-db/batch.json"}'
+// Runs a batch of fuzzed rules (lab/fuzz-worker.ts writes the batch and reads the result): each from its relaxed rest,
+// perturbed (noise, smooth noise or spots), screened (blown up, flat, white noise: dropped), its speed measured, and for
+// the keepers a short clip's frames saved (every reagent in a colour of its own, at a steps/frame that shows it moving)
+// to lab/out/fuzz/<id>/f0000.jpg…
+import type { RuleDef } from '../src/rule';
+import { makeLab, gpu, log, type Lab } from './lab';
+
+interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots'; spot: [number, number] }
+const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120;
+
+type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
+function stats(st: Float32Array, S4: number, R: number): Stats {
+  return Array.from({ length: R }, (_, r) => {
+    let s = 0, s2 = 0, n = 0, d = 0, finite = true, big = false;
+    const v: number[] = [];
+    for (let i = 0; i < N * N; i += 3) {
+      const x = st[i * S4 + r];
+      if (!Number.isFinite(x)) { finite = false; continue; }
+      if (Math.abs(x) > 1e6) big = true;
+      s += x; s2 += x * x; n++;
+      const xr = st[(i - (i % N) + ((i % N) + 1) % N) * S4 + r];
+      if (Number.isFinite(xr)) d += Math.abs(x - xr);
+      if (i % 9 === 0) v.push(x);
+    }
+    const mean = s / Math.max(1, n), std = Math.sqrt(Math.max(0, s2 / Math.max(1, n) - mean * mean));
+    v.sort((a, b) => a - b);
+    return { mean, std, rough: d / Math.max(1, n) / (std + 1e-12), finite, big, lo: v[Math.floor(v.length * 0.02)] ?? 0, hi: v[Math.floor(v.length * 0.98)] ?? 1 };
+  });
+}
+const flat = (x: Stats[number]) => x.std < 1e-5 * (1 + Math.abs(x.mean));
+function change(a: Float32Array, b: Float32Array, S4: number, R: number, s: Stats) {
+  let worst = 0;
+  for (let r = 0; r < R; r++) {
+    if (flat(s[r])) continue;
+    let d = 0;
+    for (let i = 0; i < N * N; i += 3) d += Math.abs(a[i * S4 + r] - b[i * S4 + r]);
+    worst = Math.max(worst, d / (N * N / 3) / (s[r].std + 1e-12));
+  }
+  return worst;
+}
+
+// a seeded random, so a rule's start can be made again
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+async function perturb(l: Lab, it: Item, seed: number) {
+  const { state, params } = await l.sim.readRegion(0, 0, N, N);
+  const S4 = l.layout.S * 4, R = it.rule.reagents.length, rest = l.rule.rest, rnd = rng(seed);
+  const amp = rest.map((x) => 0.05 * Math.max(0.2, Math.abs(x)));
+  if (it.init === 'spots') {
+    const [r, val] = it.spot;
+    for (let k = 0; k < 16; k++) {
+      const cx = rnd() * N, cy = rnd() * N, rad = 3 + rnd() * 5;
+      for (let y = Math.floor(cy - rad); y <= cy + rad; y++) for (let x = Math.floor(cx - rad); x <= cx + rad; x++) {
+        if ((x - cx) ** 2 + (y - cy) ** 2 > rad * rad) continue;
+        state[(((y % N) + N) % N * N + ((x % N) + N) % N) * S4 + r] = val;
+      }
+    }
+  }
+  // smooth: a few wrapping waves of random direction; noise (and on spots too): white
+  const waves = Array.from({ length: 6 }, () => ({ kx: Math.floor(rnd() * 9) - 4, ky: Math.floor(rnd() * 9) - 4, ph: rnd() * 6.283 }));
+  for (let i = 0; i < N * N; i++) {
+    const x = i % N, y = (i - x) / N;
+    for (let r = 0; r < Math.min(R, rest.length); r++) {
+      let n: number;
+      if (it.init === 'smooth') { n = 0; for (const w of waves) n += Math.sin((2 * Math.PI * (w.kx * x + w.ky * y)) / N + w.ph + r); n *= amp[r] * 0.8; }
+      else n = (rnd() * 2 - 1) * amp[r];
+      state[i * S4 + r] += n;
+    }
+  }
+  l.sim.writeRegion(0, 0, N, N, params, state);
+}
+
+// each reagent its own colour, summed: a hue round the wheel, bright
+function hueRgb(h: number): [number, number, number] {
+  return [0, 2, 4].map((o) => Math.max(0, Math.min(1, Math.abs(((h * 6 + o) % 6) - 3) - 1))) as [number, number, number];
+}
+async function frame(l: Lab, S4: number, chans: { r: number; lo: number; hi: number; c: [number, number, number] }[], name: string) {
+  const { state } = await l.sim.readRegion(0, 0, N, N);
+  const img = new ImageData(N, N), k = 1.5 / Math.sqrt(chans.length);
+  for (let i = 0; i < N * N; i++) {
+    let R = 0.03, G = 0.035, B = 0.06;
+    for (const ch of chans) {
+      const t = Math.max(0, Math.min(1, (state[i * S4 + ch.r] - ch.lo) / (ch.hi - ch.lo)));
+      R += ch.c[0] * t * k; G += ch.c[1] * t * k; B += ch.c[2] * t * k;
+    }
+    img.data.set([255 * Math.min(1, R) ** 0.85, 255 * Math.min(1, G) ** 0.85, 255 * Math.min(1, B) ** 0.85, 255], i * 4);
+  }
+  const c = document.createElement('canvas');
+  c.width = c.height = 2 * N;
+  const x = c.getContext('2d')!, t = document.createElement('canvas');
+  t.width = t.height = N;
+  t.getContext('2d')!.putImageData(img, 0, 0);
+  x.imageSmoothingEnabled = true;
+  x.drawImage(t, 0, 0, 2 * N, 2 * N);
+  await window.__save(name, c.toDataURL('image/jpeg', 0.9));
+}
+
+export default async function (cfg: { batch: string }) {
+  const batch: { items: Item[] } = await (await fetch(cfg.batch, { cache: 'no-store' })).json();
+  const d = await gpu();
+  const out = [];
+  for (const it of batch.items) {
+    const t0 = performance.now(), R = it.rule.reagents.length;
+    const res: Record<string, unknown> = { id: it.id };
+    let l: Lab | undefined;
+    try {
+      d.pushErrorScope('validation');
+      l = await makeLab(it.rule, N, {}, 'rest');
+      const err = await d.popErrorScope();
+      if (err) { out.push({ ...res, status: 'error', reason: 'shader: ' + err.message.slice(0, 200) }); log(`${it.id} shader error`); continue; }
+      res.rest = l.rule.rest;
+      await perturb(l, it, Number(it.id.replace(/\D/g, '')) || 1);
+      const S4 = l.layout.S * 4;
+      // warm up, watching for a blow-up
+      let s: Stats = [], st: Float32Array<ArrayBufferLike> = new Float32Array(0), bad = '';
+      for (let n = 0; n < WARM; n += 500) {
+        await l.run(500);
+        st = (await l.read()).state;
+        s = stats(st, S4, R);
+        if (s.some((x) => !x.finite || x.big)) { bad = `blew up by ${n + 500}`; break; }
+      }
+      if (bad) { out.push({ ...res, status: 'rejected', reason: bad }); log(`${it.id} ${bad}`); continue; }
+      const a = st;
+      await l.run(PROBE);
+      const b = (await l.read()).state, s2 = stats(b, S4, R);
+      if (s2.some((x) => !x.finite || x.big)) { out.push({ ...res, status: 'rejected', reason: `blew up by ${WARM + PROBE}` }); continue; }
+      const live = s2.map((x, r) => ({ x, r })).filter(({ x }) => !flat(x));
+      if (!live.length) { out.push({ ...res, status: 'rejected', reason: 'flat' }); log(`${it.id} flat`); continue; }
+      const rough = Math.min(...live.map(({ x }) => x.rough));
+      if (rough > 0.9) { out.push({ ...res, status: 'rejected', reason: `white noise (${rough.toFixed(2)})` }); log(`${it.id} noise`); continue; }
+      const ch = change(a, b, S4, R, s2);
+      // steps a frame: about 4% of a reagent's spread changing each frame (static ones, slowly coarsening, at 100)
+      const spf = Math.max(1, Math.min(100, Math.round((PROBE * 0.04) / Math.max(ch, 1e-6))));
+      const hue0 = Math.random();
+      const chans = live.map(({ x, r }, k) => ({ r, lo: x.lo, hi: x.hi > x.lo ? x.hi : x.lo + 1e-6, c: hueRgb((hue0 + k / live.length) % 1) }));
+      let lateBad = '';
+      for (let fi = 0; fi < FRAMES; fi++) {
+        await frame(l, S4, chans, `${it.id}/f${String(fi).padStart(4, '0')}.jpg`);
+        await l.run(spf);
+        if (fi % 20 === 19) {
+          const s3 = stats((await l.read()).state, S4, R);
+          if (s3.some((x) => !x.finite || x.big)) { lateBad = `blew up in the clip (frame ${fi})`; break; }
+          if (s3.every(flat)) { lateBad = `went flat in the clip (frame ${fi})`; break; }
+        }
+      }
+      if (lateBad) { out.push({ ...res, status: 'rejected', reason: lateBad }); log(`${it.id} ${lateBad}`); continue; }
+      const kind = ch < 0.005 ? 'static' : ch > 0.5 ? 'turbulent' : 'moving';
+      out.push({ ...res, status: 'kept', kind, spf, change: ch, rough, live: live.length, ms: Math.round(performance.now() - t0) });
+      log(`${it.id} kept: ${kind}, change ${ch.toFixed(4)}, rough ${rough.toFixed(2)}, ${spf} steps/frame, ${Math.round(performance.now() - t0)} ms`);
+    } catch (e) {
+      out.push({ ...res, status: 'error', reason: (e as Error).message.slice(0, 200) });
+      log(`${it.id} error: ${(e as Error).message.slice(0, 120)}`);
+    } finally {
+      l?.sim.destroy();
+    }
+  }
+  return out;
+}

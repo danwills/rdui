@@ -1,0 +1,86 @@
+// npx tsx lab/fuzz-worker.mjs [batch size]
+// The fuzzer's worker: makes batches of rules (fresh ones, and mutants and crosses of the ones rated well in the review
+// page, lab/fuzz-review.mjs, and what it's asked for there: more like this, or two bred), runs them (lab/fuzz.ts, by
+// lab/run.mjs), encodes the keepers' clips (ffmpeg) and records everything in lab/out/fuzz-db/db.json, for good. Stops
+// when lab/out/fuzz-db/stop exists, waits while lab/out/fuzz-db/pause does.
+import fs from 'fs';
+import path from 'path';
+import { spawnSync } from 'child_process';
+import * as R from '../src/rule.ts';
+import { randomGenome, mutate, cross, compile, summary, KINETICS } from './fuzz/genes.ts';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+const DB = path.join(here, 'out', 'fuzz-db'), CLIPS = path.join(DB, 'clips'), FRAMES = path.join(here, 'out', 'fuzz');
+fs.mkdirSync(CLIPS, { recursive: true });
+const BATCH = Number(process.argv[2] ?? 8);
+
+
+const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const write = (f, x) => { fs.writeFileSync(f + '.tmp', JSON.stringify(x)); fs.renameSync(f + '.tmp', f); };
+const logf = (s) => { const line = `${new Date().toISOString().slice(11, 19)} ${s}`; console.log(line); fs.appendFileSync(path.join(DB, 'worker.log'), line + '\n'); };
+const status = (x) => write(path.join(DB, 'status.json'), { ...x, at: Date.now(), pid: process.pid });
+
+const db = read(path.join(DB, 'db.json'), { next: 1, entries: {}, reqDone: 0, batches: 0, counts: {} });
+
+/** The next batch: what was asked for first, then breeding from the liked (weighted by score), the rest fresh. */
+function nextBatch() {
+  const rt = read(path.join(DB, 'ratings.json'), { ratings: {}, requests: [] });
+  const out = [];
+  const add = (genome, origin, parents = []) => {
+    const id = `f${db.next++}`;
+    out.push({ id, genome, origin, parents, at: Date.now(), summary: summary(genome) });
+  };
+  const has = (id) => !!id && !!db.entries[id];
+  for (; db.reqDone < rt.requests.length && out.length < BATCH; db.reqDone++) {
+    const q = rt.requests[db.reqDone];
+    if (q.type === 'more' && has(q.id)) for (let i = 0; i < 3; i++) add(mutate(db.entries[q.id].genome, i === 0 ? 0.5 : 1), 'more', [q.id]);
+    if (q.type === 'breed' && has(q.a) && has(q.b)) for (let i = 0; i < 2; i++) add(cross(db.entries[q.a].genome, db.entries[q.b].genome), 'breed', [q.a, q.b]);
+  }
+  const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id)).map(([id, r]) => ({ id, w: r.score * r.score }));
+  const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
+  while (out.length < BATCH) {
+    const r = Math.random();
+    if (liked.length && r < 0.45) { const p = pickLiked(); add(mutate(db.entries[p].genome), 'mutant', [p]); }
+    else if (liked.length >= 2 && r < 0.6) { const a = pickLiked(), b = pickLiked(); if (a !== b) add(cross(db.entries[a].genome, db.entries[b].genome), 'cross', [a, b]); }
+    else add(randomGenome(), 'random');
+  }
+  return out;
+}
+
+const count = (k) => (db.counts[k] = (db.counts[k] ?? 0) + 1);
+for (;;) {
+  if (fs.existsSync(path.join(DB, 'stop'))) { status({ state: 'stopped' }); logf('stopped'); break; }
+  if (fs.existsSync(path.join(DB, 'pause'))) { status({ state: 'paused' }); await new Promise((r) => setTimeout(r, 5000)); continue; }
+  const batch = nextBatch(), items = [];
+  for (const e of batch) {
+    db.entries[e.id] = e;
+    const rule = compile(e.genome, e.id);
+    try { R.compileRule(rule); } catch (err) { e.status = 'error'; e.reason = 'compile: ' + err.message.slice(0, 200); count('error'); continue; }
+    const K = KINETICS[e.genome.kin];
+    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]] });
+  }
+  write(path.join(DB, 'batch.json'), { items });
+  status({ state: 'running', batch: batch.map((e) => e.id), batches: db.batches });
+  logf(`batch ${db.batches + 1}: ${batch.map((e) => `${e.id} (${e.origin}) ${e.summary}`).join(' | ')}`);
+  fs.rmSync(FRAMES, { recursive: true, force: true });
+  const run = spawnSync('node', [path.join(here, 'run.mjs'), 'fuzz', JSON.stringify({ batch: '/lab/out/fuzz-db/batch.json' })],
+    { cwd: path.join(here, '..'), encoding: 'utf8', timeout: 40 * 60 * 1000, env: { ...process.env, LAB_LIVE: '0' } });
+  const res = read(path.join(FRAMES, 'result.json'), []);
+  if (!res.length) logf(`batch failed: ${(run.stderr || run.stdout || '').slice(-400)}`);
+  for (const r of res) {
+    const e = db.entries[r.id];
+    if (!e) continue;
+    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest });
+    count(e.status === 'kept' ? `kept ${e.kind}` : e.status === 'rejected' ? String(e.reason).replace(/ by \d+| \(.*\)/g, '') : 'error');
+    if (e.status !== 'kept') continue;
+    // the clip, at 24 fps, and a still from its middle
+    const src = path.join(FRAMES, e.id);
+    const enc = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '24', '-i', path.join(src, 'f%04d.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '24', '-movflags', '+faststart', path.join(CLIPS, `${e.id}.mp4`)], { encoding: 'utf8' });
+    if (enc.status !== 0) { e.status = 'error'; e.reason = 'ffmpeg: ' + enc.stderr.slice(0, 200); continue; }
+    fs.copyFileSync(path.join(src, 'f0060.jpg'), path.join(CLIPS, `${e.id}.jpg`));
+  }
+  db.batches++;
+  write(path.join(DB, 'db.json'), db);
+  const kept = res.filter((r) => r.status === 'kept').length;
+  logf(`batch ${db.batches} done: ${kept}/${batch.length} kept`);
+}
