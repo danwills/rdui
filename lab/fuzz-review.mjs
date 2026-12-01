@@ -31,22 +31,43 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 .sum { color: #b9c0cf; word-break: break-word; } .row { display: flex; gap: 4px; flex-wrap: wrap; }
 .row button { padding: 2px 6px; } .note { width: 100%; } pre { margin: 0; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; color: #9fb3d1; background: #0b0d12; max-height: 260px; overflow: auto; font-size: 11px; }
 .reasons { color: var(--dim); font-size: 12px; }
+#player { position: fixed; inset: 0; z-index: 20; background: #000; display: none; flex-direction: column; }
+#player.open { display: flex; } #pstage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+#pstage video, #pstage canvas { max-width: 100%; max-height: 100%; aspect-ratio: 1; height: 100%; object-fit: contain; }
+#pbar { background: #0d0f14ee; border-top: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+#pbar .big { font-size: 18px; padding: 4px 12px; } #pinfo { flex: 1 1 300px; min-width: 0; } #pinfo .sum { font-size: 12px; } #pbar .note { width: 220px; }
+#pfx { position: absolute; left: 12px; top: 12px; max-width: min(640px, 90vw); max-height: 70vh; opacity: 0.92; display: none; } #pfx.show { display: block; }
+#pkeys { color: var(--dim); font-size: 11px; }
 </style>
 <header><b>rdui fuzz</b><span id="stat">…</span>
 <label>show <select id="filter"><option value="new">unrated</option><option value="liked">liked</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
 <label>sort <select id="sort"><option value="new">newest</option><option value="old">oldest</option><option value="score">best</option></select></label>
+<button id="playall" title="each clip in turn, full screen, looping: ← → to move, keys to rate">▶ play all fullscreen</button>
+<label title="only the clip under the mouse plays (lighter on the GPU)"><input type="checkbox" id="hoverplay"> play on hover</label>
 <button id="pause">pause</button><span class="reasons" id="reasons"></span></header>
 <div id="grid"></div>
+<div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><pre id="pfx"></pre>
+<div id="pbar"><button class="big" id="pprev" title="previous (←)">⏮</button><button class="big" id="pnext" title="next (→)">⏭</button>
+<span id="prate"></span><button id="pmore" title="three mutants of this, next batch (m)">🧬 more</button><button id="pbreed" title="pick this, then another to breed them (b)">⚭ breed</button>
+<a id="prule"><button title="this as an rdui rule: My rules → import">⤓ rule</button></a><button id="pfxb" title="the formula (f)">{ }</button>
+<input class="note" id="pnote" placeholder="note…"><label title="move on by itself after 3 loops"><input type="checkbox" id="pauto"> auto-next</label>
+<span id="pinfo"><span class="id" id="pid"></span> <span class="kind" id="pkind"></span><div class="sum" id="psum"></div></span>
+<span id="pkeys">← → · 1 ❤️ 2 👍 3 👎 4 🙈 (👎 🙈 move on) · m b f · space pause · esc</span><button class="big" id="pclose" title="close (esc)">✕</button></div></div>
 <script>
 let data = { entries: [], ratings: {}, status: {} }, breedFrom = null;
 const $ = (s) => document.querySelector(s);
 const api = (p, body) => fetch('/api/' + p, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
-const seen = new IntersectionObserver((es) => es.forEach((e) => { const v = e.target; if (e.isIntersecting) { if (!v.src) v.src = v.dataset.src; v.play().catch(() => {}); } else v.pause(); }), { rootMargin: '200px' });
+const hover = () => $('#hoverplay').checked;
+const seen = new IntersectionObserver((es) => es.forEach((e) => { const v = e.target; if (e.isIntersecting) { if (!v.src) v.src = v.dataset.src; if (!hover() && !playerOpen()) v.play().catch(() => {}); } else v.pause(); }), { rootMargin: '200px' });
+const playerOpen = () => $('#player').classList.contains('open');
 function score(id) { return data.ratings[id]?.score; }
 function card(e) {
   const c = document.createElement('div'); c.className = 'card'; c.dataset.id = e.id;
   const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'none'; v.poster = '/clips/' + e.id + '.jpg'; v.dataset.src = '/clips/' + e.id + '.mp4';
   seen.observe(v); c.append(v);
+  v.onmouseenter = () => { if (hover()) { if (!v.src) v.src = v.dataset.src; v.play().catch(() => {}); } };
+  v.onmouseleave = () => { if (hover()) v.pause(); };
+  v.ondblclick = () => openPlayer(e.id);
   const m = document.createElement('div'); m.className = 'meta';
   const sc = score(e.id);
   m.innerHTML = '<div class="top"><span class="id">' + e.id + '</span><span class="kind">' + (e.kind ?? '') + ' · ' + (e.spf ?? '?') + ' steps/frame · ' + e.origin + (e.parents.length ? ' of ' + e.parents.join(' × ') : '') + '</span></div><div class="sum"></div>';
@@ -67,13 +88,74 @@ function card(e) {
   if (breedFrom === e.id) c.classList.add('sel');
   return c;
 }
-function render() {
+function shown() {
   const f = $('#filter').value, so = $('#sort').value;
-  let es = data.entries.filter((e) => e.status === 'kept').filter((e) => { const s = score(e.id); return f === 'new' ? !s : f === 'liked' ? s > 0 : f === 'hidden' ? s < 0 : !(s < -1); });
-  es.sort((a, b) => so === 'old' ? a.at - b.at : so === 'score' ? (score(b.id) ?? 0) - (score(a.id) ?? 0) || b.at - a.at : b.at - a.at);
-  const g = $('#grid');
-  g.replaceChildren(...es.slice(0, 200).map((e) => card(e)));
+  const es = data.entries.filter((e) => e.status === 'kept').filter((e) => { const s = score(e.id); return f === 'new' ? !s : f === 'liked' ? s > 0 : f === 'hidden' ? s < 0 : !(s < -1); });
+  return es.sort((a, b) => so === 'old' ? a.at - b.at : so === 'score' ? (score(b.id) ?? 0) - (score(a.id) ?? 0) || b.at - a.at : b.at - a.at);
 }
+function render() {
+  if (playerOpen()) { stale = true; return; }
+  $('#grid').replaceChildren(...shown().slice(0, 200).map((e) => card(e)));
+}
+let stale = false;
+
+// --- the player: the list as it was when opened (so rating doesn't pull clips out from under it), one at a time
+let plist = [], pi = 0, loops = 0;
+const pv = $('#pv');
+function openPlayer(startId) {
+  plist = shown(); if (!plist.length) return;
+  pi = Math.max(0, plist.findIndex((e) => e.id === startId));
+  document.querySelectorAll('#grid video').forEach((v) => v.pause());
+  $('#player').classList.add('open');
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  show();
+}
+function closePlayer() {
+  $('#player').classList.remove('open'); pv.pause(); pv.removeAttribute('src'); pv.load();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (stale) { stale = false; render(); } else document.querySelectorAll('#grid video').forEach((v) => { if (!hover() && v.src) v.play().catch(() => {}); });
+}
+function show() {
+  const e = plist[pi]; loops = 0;
+  pv.poster = '/clips/' + e.id + '.jpg'; pv.src = '/clips/' + e.id + '.mp4'; pv.play().catch(() => {});
+  // the next one, fetched ahead
+  const n = plist[pi + 1]; if (n) fetch('/clips/' + n.id + '.mp4').catch(() => {});
+  $('#pid').textContent = e.id + '  ' + (pi + 1) + '/' + plist.length;
+  $('#pkind').textContent = (e.kind ?? '') + ' · ' + (e.spf ?? '?') + ' steps/frame · ' + e.origin + (e.parents.length ? ' of ' + e.parents.join(' × ') : '');
+  $('#psum').textContent = e.summary;
+  $('#prule').href = '/api/rule/' + e.id; $('#prule').download = 'fuzz-' + e.id + '.json';
+  $('#pnote').value = data.ratings[e.id]?.note ?? '';
+  $('#pmore').textContent = '🧬 more';
+  $('#pbreed').textContent = breedFrom === e.id ? '⚭ with…' : breedFrom ? '⚭ with ' + breedFrom : '⚭ breed';
+  $('#pfx').classList.remove('show');
+  const sc = score(e.id);
+  $('#prate').replaceChildren(...[[2, '❤️', 'love (1)'], [1, '👍', 'like (2)'], [-1, '👎', 'no (3): moves on'], [-2, '🙈', 'hide (4): moves on']].map(([s, l, t]) => {
+    const b = document.createElement('button'); b.className = 'big' + (sc === s ? ' on' : ''); b.textContent = l; b.title = t; b.onclick = () => prate(s); return b;
+  }));
+}
+async function prate(s) {
+  const e = plist[pi], sc = score(e.id), v = sc === s ? 0 : s;
+  data.ratings[e.id] = { ...data.ratings[e.id], score: v };
+  await api('rate', { id: e.id, score: v }); stale = true;
+  if (v < 0) step(1); else show();
+}
+function step(d) { const n = pi + d; if (n < 0 || n >= plist.length) return; pi = n; show(); }
+pv.addEventListener('timeupdate', () => { if (pv.currentTime < 0.2 && pv.dataset.t > pv.duration - 0.5) { loops++; if ($('#pauto').checked && loops >= 3) step(1); } pv.dataset.t = pv.currentTime; });
+$('#pprev').onclick = () => step(-1); $('#pnext').onclick = () => step(1); $('#pclose').onclick = closePlayer;
+$('#pmore').onclick = async () => { await api('more', { id: plist[pi].id }); $('#pmore').textContent = '🧬 asked'; };
+$('#pbreed').onclick = async () => { const id = plist[pi].id; if (!breedFrom) breedFrom = id; else if (breedFrom === id) breedFrom = null; else { await api('breed', { a: breedFrom, b: id }); breedFrom = null; $('#pbreed').textContent = '⚭ asked'; return; } show(); };
+$('#pfxb').onclick = async () => { const p = $('#pfx'); if (p.classList.toggle('show')) { const r = await (await fetch('/api/rule/' + plist[pi].id)).json(); p.textContent = r.formula + '\n\n' + r.params.map((q) => q.name + ' = ' + (+q.value.toPrecision(4))).join('  '); } };
+$('#pnote').onchange = () => { const e = plist[pi]; data.ratings[e.id] = { ...data.ratings[e.id], score: score(e.id) ?? 0, note: $('#pnote').value }; api('rate', { id: e.id, score: score(e.id) ?? 0, note: $('#pnote').value }); stale = true; };
+$('#playall').onclick = () => openPlayer();
+document.addEventListener('keydown', (k) => {
+  if (!playerOpen() || k.target.tagName === 'INPUT') return;
+  const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: closePlayer, '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2),
+    m: () => $('#pmore').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), ' ': () => (pv.paused ? pv.play() : pv.pause()) }[k.key];
+  if (a) { k.preventDefault(); a(); }
+});
+// leaving fullscreen (esc in the browser) closes the player too
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && playerOpen()) closePlayer(); });
+$('#hoverplay').onchange = () => document.querySelectorAll('#grid video').forEach((v) => (hover() ? v.pause() : v.src && v.play().catch(() => {})));
 async function load() {
   data = await api('db');
   const st = data.status, kept = data.entries.filter((e) => e.status === 'kept').length;
