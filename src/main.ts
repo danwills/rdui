@@ -355,19 +355,28 @@ async function init() {
   }
 
   /** Custom palette: each reagent's low and high from its 1st to 99th percentile (a strided sample of the middle 512²). */
-  /** Each reagent's values, sorted (a strided sample of the middle 512²; non-finite ones left out). */
-  async function reagentSamples(): Promise<number[][]> {
+  /**
+   * Each reagent's values, sorted (a strided sample of the middle 512², ~24k cells; non-finite ones left out), or only
+   * the `want`ed ones' (the rest empty). Typed arrays, sorted natively: with a comparator, a rule of 17 reagents took
+   * ~0.5 s a fit, every 250 ms, and the frames came in bursts.
+   */
+  async function reagentSamples(want: (r: number) => boolean = () => true): Promise<Float32Array[]> {
     const w = Math.min(512, sim.width), h = Math.min(512, sim.height);
     const { state } = await sim.readRegion((sim.width - w) >> 1, (sim.height - h) >> 1, w, h);
-    const S4 = sim.layout.S * 4;
+    const S4 = sim.layout.S * 4, STRIDE = 11;
     return s.custom.map((_, r) => {
-      const v: number[] = [];
-      for (let i = 0; i < w * h; i += 7) if (Number.isFinite(state[i * S4 + r])) v.push(state[i * S4 + r]);
-      return v.sort((p, q) => p - q);
+      if (!want(r)) return new Float32Array(0);
+      const v = new Float32Array(Math.ceil((w * h) / STRIDE));
+      let n = 0;
+      for (let i = 0; i < w * h; i += STRIDE) {
+        const x = state[i * S4 + r];
+        if (Number.isFinite(x)) v[n++] = x;
+      }
+      return v.subarray(0, n).sort();
     });
   }
   /** A channel's 1st-99th percentile (plus headroom), or null if (nearly) uniform for its size (Smoke lives at ~1e-7). */
-  function fitRange(v: number[]): [number, number] | null {
+  function fitRange(v: ArrayLike<number>): [number, number] | null {
     if (!v.length) return null;
     const lo = v[Math.floor(v.length * 0.01)], hi = v[Math.floor(v.length * 0.99)];
     // the high end leaves headroom above the field's peaks, so they (and reagents overlapping) don't burn out
@@ -386,7 +395,7 @@ async function init() {
     return [mid - floor / 2, mid + floor / 2];
   }
   /** Fits a custom channel's low and high to its 1st-99th percentile at once; false if (nearly) uniform. */
-  function fitChannel(c: CustomChannel, v: number[]) {
+  function fitChannel(c: CustomChannel, v: ArrayLike<number>) {
     const f = fitRange(v);
     if (!f) return false;
     [c.low, c.high] = f;
@@ -441,9 +450,10 @@ async function init() {
     if (fitBusy) return;
     fitBusy = true;
     try {
-      const samples = await reagentSamples();
-      const now = performance.now(), ranges = samples.map(fitRange);
+      // (only the channels it'll fit: auto ones, and while settling, the untouched)
       const settling = !!settle && !settle.end;
+      const samples = await reagentSamples((r) => !!s.custom[r]?.auto || (settling && !fits[r]?.touched));
+      const now = performance.now(), ranges = samples.map(fitRange);
       s.custom.forEach((c, r) => {
         const f = (fits[r] ??= {});
         let range = ranges[r];
