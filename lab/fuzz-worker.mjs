@@ -1,4 +1,4 @@
-// npx tsx lab/fuzz-worker.mjs [batch size]
+// npx tsx lab/fuzz-worker.mjs [batch size] [batches, default forever]
 // The fuzzer's worker: makes batches of rules (fresh ones, and mutants and crosses of the ones rated well in the review
 // page, lab/fuzz-review.mjs, and what it's asked for there: more like this, or two bred), runs them (lab/fuzz.ts, by
 // lab/run.mjs), encodes the keepers' clips (ffmpeg) and records everything in lab/out/fuzz-db/db.json, for good. Stops
@@ -12,7 +12,7 @@ import { randomGenome, mutate, cross, compile, summary, KINETICS } from './fuzz/
 const here = path.dirname(new URL(import.meta.url).pathname);
 const DB = path.join(here, 'out', 'fuzz-db'), CLIPS = path.join(DB, 'clips'), FRAMES = path.join(here, 'out', 'fuzz');
 fs.mkdirSync(CLIPS, { recursive: true });
-const BATCH = Number(process.argv[2] ?? 8);
+const BATCH = Number(process.argv[2] ?? 8), MAX = Number(process.argv[3] ?? Infinity);
 
 
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
@@ -48,7 +48,7 @@ function nextBatch() {
 }
 
 const count = (k) => (db.counts[k] = (db.counts[k] ?? 0) + 1);
-for (;;) {
+for (let done = 0; done < MAX; done++) {
   if (fs.existsSync(path.join(DB, 'stop'))) { status({ state: 'stopped' }); logf('stopped'); break; }
   if (fs.existsSync(path.join(DB, 'pause'))) { status({ state: 'paused' }); await new Promise((r) => setTimeout(r, 5000)); continue; }
   const batch = nextBatch(), items = [];
