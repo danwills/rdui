@@ -118,7 +118,7 @@ function closePlayer() {
   if (stale) { stale = false; render(); } else document.querySelectorAll('#grid video').forEach((v) => { if (!hover() && v.src) v.play().catch(() => {}); });
 }
 function show() {
-  const e = plist[pi]; loops = 0;
+  const e = plist[pi]; loops = 0; poke();
   pv.poster = '/clips/' + e.id + '.jpg'; pv.src = '/clips/' + e.id + '.mp4'; pv.play().catch(() => {});
   // the next one, fetched ahead
   const n = plist[pi + 1]; if (n) fetch('/clips/' + n.id + '.mp4').catch(() => {});
@@ -142,6 +142,10 @@ async function prate(s) {
   if (v < 0) step(1); else show();
 }
 function step(d) { const n = pi + d; if (n < 0 || n >= plist.length) return; pi = n; show(); }
+// a minute with no input (keys, mouse, touch) moves on, unless paused
+let idle = 0;
+function poke() { clearTimeout(idle); if (playerOpen()) idle = setTimeout(() => { if (playerOpen() && !pv.paused) step(1); poke(); }, 60000); }
+for (const ev of ['keydown', 'mousemove', 'mousedown', 'wheel', 'touchstart']) document.addEventListener(ev, poke, { passive: true });
 pv.addEventListener('timeupdate', () => { if (pv.currentTime < 0.2 && pv.dataset.t > pv.duration - 0.5) { loops++; if ($('#pauto').checked && loops >= 3) step(1); } pv.dataset.t = pv.currentTime; });
 $('#pprev').onclick = () => step(-1); $('#pnext').onclick = () => step(1); $('#pclose').onclick = closePlayer;
 $('#pmore').onclick = async () => { await api('more', { id: plist[pi].id }); $('#pmore').textContent = '🧬 asked'; };
