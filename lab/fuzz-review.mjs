@@ -5,7 +5,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
-import { compile } from './fuzz/genes.ts';
+import { compile, RETIRED } from './fuzz/genes.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const DB = path.join(here, 'out', 'fuzz-db'), CLIPS = path.join(DB, 'clips');
@@ -195,7 +195,8 @@ http.createServer(async (req, res) => {
       });
       // retired: dropped by a later screen (retired.json), or using an operator since dropped
       const retired = read('retired.json', {});
-      for (const e of entries) if (/ orbit/.test(e.summary)) retired[e.id] = 'orbit';
+      // (orbit, and the anisotropic ones: Dan's an instant no)
+      for (const e of entries) if (RETIRED.test(e.summary)) retired[e.id] = 'operator';
       // (Dan: dynamic patterns only, for this trial)
       for (const e of entries) if (e.kind === 'static' || (e.status === 'kept' && e.change < 0.02)) retired[e.id] = 'steady';
       // waiting on more: asked for (🧬), and its three mutants not all run yet (Dan: out of the list till then)

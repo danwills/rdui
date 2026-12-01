@@ -7,7 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import * as R from '../src/rule.ts';
-import { randomGenome, mutate, cross, compile, summary, kinOf } from './fuzz/genes.ts';
+import { randomGenome, mutate, cross, compile, summary, kinOf, RETIRED } from './fuzz/genes.ts';
 import { interest } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -52,7 +52,7 @@ function nextBatch() {
   // the most interesting keepers (by the lab's look at them), bred from a little whether rated or not
   // (older ones' interest with their morph, from extra.json)
   const ex = read(path.join(DB, 'extra.json'), {}), iof = (e) => (ex[e.id]?.morph !== undefined ? ex[e.id].interest : e.interest);
-  const top = Object.values(db.entries).filter((e) => e.status === 'kept' && iof(e) && !/ orbit/.test(e.summary) && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => iof(b) - iof(a)).slice(0, 20);
+  const top = Object.values(db.entries).filter((e) => e.status === 'kept' && iof(e) && !RETIRED.test(e.summary) && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => iof(b) - iof(a)).slice(0, 20);
   while (out.length < BATCH) {
     const r = Math.random();
     if (top.length >= 5 && Math.random() < 0.2) { const p = pick(top).id; add(mutate(db.entries[p].genome), 'auto', [p]); }

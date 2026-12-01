@@ -233,8 +233,10 @@ export const TRANSPORT: Record<string, Transport> = {
   bilap: { w: 2, p: (s, D) => ({ [`D_${s}`]: [-0.1, D[1]], [`E_${s}`]: [0.001, 0.02] }), term: (s) => `D_${s}*laplacian_${s} - E_${s}*bilaplacian_${s}` },
   cross: { w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`X_${s}`]: [-0.1, 0.1] }), term: (s, o) => `D_${s}*laplacian_${s} + X_${s}*laplacian_${o}` },
   // spreading faster along one direction (at angle th) than across it
+  // (Dan, 2026-12-01: an instant no to anything that looks anisotropic. Kept for old genomes, never picked, as are
+  // drift, warp and vec)
   aniso: {
-    w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`an_${s}`]: [0.1, 1.9] }), lit: () => ({ th: Math.random() * Math.PI }),
+    w: 0, p: (s, D) => ({ [`D_${s}`]: D, [`an_${s}`]: [0.1, 1.9] }), lit: () => ({ th: Math.random() * Math.PI }),
     term: (s, _o, l) => {
       const c = f(Math.cos(l.th)), n = f(Math.sin(l.th)), mc = f(-Math.cos(l.th)), mn = f(-Math.sin(l.th));
       return `D_${s}*(an_${s}*(sample_${s}(${c}, ${n}) + sample_${s}(${mc}, ${mn}) - 2.0*${s}) + (2.0 - an_${s})*(sample_${s}(${mn}, ${c}) + sample_${s}(${n}, ${mc}) - 2.0*${s}))`;
@@ -262,7 +264,7 @@ export const TRANSPORT: Record<string, Transport> = {
   },
   // a steady drift, at angle th
   drift: {
-    w: 1, p: (s, D) => ({ [`D_${s}`]: D, [`dr_${s}`]: [0.02, 0.3] }), lit: () => ({ th: Math.random() * 2 * Math.PI }),
+    w: 0, p: (s, D) => ({ [`D_${s}`]: D, [`dr_${s}`]: [0.02, 0.3] }), lit: () => ({ th: Math.random() * 2 * Math.PI }),
     term: (s, _o, l) => `D_${s}*laplacian_${s} + (advect_${s}(dr_${s}*${f(Math.cos(l.th))}, dr_${s}*${f(Math.sin(l.th))}) - ${s})/timestep`,
   },
   // spreading faster (or slower) where there's more of it: the Laplacian of s + nl s²/2
@@ -273,7 +275,7 @@ export const TRANSPORT: Record<string, Transport> = {
   // (s, o) as a vector field, s its x or y part (ax): grad-div (squeezing: spreads along the field) and minus
 // curl-curl (shearing: spreads across it), an elastic medium's two halves; equal, they'd make an ordinary Laplacian
   vec: {
-    w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`gd_${s}`]: [-0.05, 0.12], [`cc_${s}`]: [-0.05, 0.12] }), lit: () => ({ ax: Math.random() < 0.5 ? 0 : 1 }),
+    w: 0, o: true, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`gd_${s}`]: [-0.05, 0.12], [`cc_${s}`]: [-0.05, 0.12] }), lit: () => ({ ax: Math.random() < 0.5 ? 0 : 1 }),
     term: (s, o, l) => {
       const [a, b] = l.ax ? [dd(s, 'y'), dd(s, 'x')] : [dd(s, 'x'), dd(s, 'y')];
       return `D_${s}*laplacian_${s} + gd_${s}*(${a} + ${dxy(o)}) + cc_${s}*(${b} - ${dxy(o)})`;
@@ -294,7 +296,7 @@ export const TRANSPORT: Record<string, Transport> = {
   },
   // pulled toward itself at an offset set by the other species: the other one warps it
   warp: {
-    w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`W_${s}`]: [0, 0.3], [`wa_${s}`]: [-6, 6] }), lit: () => ({ th: Math.random() * 2 * Math.PI }),
+    w: 0, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`W_${s}`]: [0, 0.3], [`wa_${s}`]: [-6, 6] }), lit: () => ({ th: Math.random() * 2 * Math.PI }),
     term: (s, o, l) => `D_${s}*laplacian_${s} + W_${s}*(sample_${s}(wa_${s}*${o}*${f(Math.cos(l.th))}, wa_${s}*${o}*${f(Math.sin(l.th))}) - ${s})`,
   },
   // phase coupling with the neighbours (as Kuramoto oscillators): sin of the differences
@@ -308,6 +310,9 @@ export const TRANSPORT: Record<string, Transport> = {
     term: (s, o) => `D_${s}*(1.0 + dg_${s}*tanh(${o}))*laplacian_${s}`,
   },
 };
+
+/** Rules using a retired operator (orbit, and the anisotropic ones), by their summaries. */
+export const RETIRED = new RegExp(` (${Object.entries(TRANSPORT).filter(([, t]) => t.w === 0).map(([k]) => k).join('|')})\\b`);
 
 /** Modifiers: each n-numbered, so a genome can have several. Some add a species. */
 interface Mod {
