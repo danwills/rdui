@@ -7,7 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import * as R from '../src/rule.ts';
-import { randomGenome, mutate, cross, compile, summary, KINETICS } from './fuzz/genes.ts';
+import { randomGenome, mutate, cross, compile, summary, kinOf } from './fuzz/genes.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const DB = path.join(here, 'out', 'fuzz-db'), CLIPS = path.join(DB, 'clips'), FRAMES = path.join(here, 'out', 'fuzz');
@@ -56,7 +56,7 @@ for (let done = 0; done < MAX; done++) {
     db.entries[e.id] = e;
     const rule = compile(e.genome, e.id);
     try { R.compileRule(rule); } catch (err) { e.status = 'error'; e.reason = 'compile: ' + err.message.slice(0, 200); count('error'); continue; }
-    const K = KINETICS[e.genome.kin];
+    const K = kinOf(e.genome);
     items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]] });
   }
   write(path.join(DB, 'batch.json'), { items });

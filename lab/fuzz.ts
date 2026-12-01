@@ -64,6 +64,13 @@ async function perturb(l: Lab, it: Item, seed: number) {
   for (let i = 0; i < N * N; i++) {
     const x = i % N, y = (i - x) / N;
     for (let r = 0; r < Math.min(R, rest.length); r++) {
+      if (it.rule.reagents[r].startsWith('hz')) {
+        // a patchy medium: smooth waves, 0-1
+        let h = 0;
+        for (const w of waves) h += Math.sin((2 * Math.PI * (w.kx * x + w.ky * y)) / N + w.ph * 1.7 + r);
+        state[i * S4 + r] = 0.5 + 0.5 * Math.tanh(h / 2);
+        continue;
+      }
       let n: number;
       if (it.init === 'smooth') { n = 0; for (const w of waves) n += Math.sin((2 * Math.PI * (w.kx * x + w.ky * y)) / N + w.ph + r); n *= amp[r] * 0.8; }
       else n = (rnd() * 2 - 1) * amp[r];
@@ -127,7 +134,7 @@ export default async function (cfg: { batch: string }) {
       await l.run(PROBE);
       const b = (await l.read()).state, s2 = stats(b, S4, R);
       if (s2.some((x) => !x.finite || x.big)) { out.push({ ...res, status: 'rejected', reason: `blew up by ${WARM + PROBE}` }); continue; }
-      const live = s2.map((x, r) => ({ x, r })).filter(({ x }) => !flat(x));
+      const live = s2.map((x, r) => ({ x, r })).filter(({ x, r }) => !flat(x) && !it.rule.reagents[r].startsWith('hz'));
       if (!live.length) { out.push({ ...res, status: 'rejected', reason: 'flat' }); log(`${it.id} flat`); continue; }
       const rough = Math.min(...live.map(({ x }) => x.rough));
       if (rough > 0.9) { out.push({ ...res, status: 'rejected', reason: `white noise (${rough.toFixed(2)})` }); log(`${it.id} noise`); continue; }
