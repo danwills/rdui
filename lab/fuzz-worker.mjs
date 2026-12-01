@@ -39,7 +39,7 @@ function nextBatch() {
   const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id)).map(([id, r]) => ({ id, w: r.score * r.score }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
   // the most interesting keepers (by the lab's look at them), bred from a little whether rated or not
-  const top = Object.values(db.entries).filter((e) => e.status === 'kept' && e.interest && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => b.interest - a.interest).slice(0, 20);
+  const top = Object.values(db.entries).filter((e) => e.status === 'kept' && e.interest && !/ orbit/.test(e.summary) && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => b.interest - a.interest).slice(0, 20);
   while (out.length < BATCH) {
     const r = Math.random();
     if (top.length >= 5 && Math.random() < 0.2) { const p = pick(top).id; add(mutate(db.entries[p].genome), 'auto', [p]); }

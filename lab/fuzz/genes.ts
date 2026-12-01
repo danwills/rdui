@@ -33,6 +33,8 @@ interface Kinetics {
   /** diffusion ranges per species */
   D: Record<string, Range>;
   dt: number;
+  /** FFT Laplacians (for kernel_): no bilaplacian then */
+  spectral?: boolean;
   /** the species to seed spots of, and with what */
   spot: [string, number];
 }
@@ -47,9 +49,12 @@ export const KINETICS: Record<string, Kinetics> = {
   },
   // Lenia-like: growth set by a ring-shaped neighbourhood's mean (rings 0.4 R and 0.8 R out), as a bump round mu,
   // kept in 0-1: gliders, cells and other creatures
+  // Lenia-like: growth set by the mean over a smooth ring round each cell (the FFT kernel: a wide Gaussian less a
+  // narrow one), as a bump round mu, kept in 0-1: gliders, cells and other creatures. (Point samples on rings gave
+  // salt and pepper: each cell saw its own few points.)
   lenia: {
-    species: ['u'], p: { mu: [0.1, 0.4], sg: [0.015, 0.07], R: [3, 10], gam: [0.03, 0.25] }, log: ['gam'],
-    pre: 'float K = 0.0625*(' + [0.4, 0.8].map((q) => [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]].map(([a, b]) => `sample_u(${(q * a).toFixed(4)}*R, ${(q * b).toFixed(4)}*R)`).join(' + ')).join(' + ') + ');',
+    species: ['u'], p: { mu: [0.05, 0.35], sg: [0.01, 0.07], kernel_sigma: [2, 8], kernel_sigma2: [0.5, 2.5], kernel_b: [0.3, 0.9], gam: [0.03, 0.25] }, log: ['gam'],
+    pre: 'float K = kernel_u;', spectral: true,
     f: { u: 'gam*(2.0*exp(-(K - mu)*(K - mu)/(2.0*sg*sg)) - 1.0) + (clamp(u, 0.0, 1.0) - u)/timestep' },
     rest: () => [0], D: { u: [0, 0.03] }, dt: 1, spot: ['u', 0.8],
   },
@@ -343,7 +348,7 @@ export function randomGenome(): Genome {
 
 /** A child: params jittered, and now and then an operator swapped or a modifier added or dropped. */
 export function mutate(parent: Genome, strength = 1): Genome {
-  const g: Genome = structuredClone(parent), K = kinOf(g);
+  const g: Genome = unretire(structuredClone(parent)), K = kinOf(g);
   const r = Math.random();
   if (g.kin === 'tree' && Math.random() < 0.25 * strength) {
     // a new expression in place of one of a species'
@@ -375,13 +380,26 @@ export function mutate(parent: Genome, strength = 1): Genome {
 const pickParam = (K: Kinetics) => pick(Object.keys(K.p).filter((k) => k !== 'gam').concat(Object.keys(K.p).length === 1 ? ['gam'] : []));
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
+/** Operators since retired (weight 0) swapped for live ones, so children don't carry them on. */
+function unretire(g: Genome) {
+  const K = kinOf(g);
+  for (const [s, t] of Object.entries(g.tr)) if (TRANSPORT[t.op].w === 0) {
+    const op = pickW(TRANSPORT);
+    for (const k of Object.keys(g.p)) if (k.endsWith(`_${s}`) && !/^c\d+_/.test(k) && !/^k\d+_/.test(k) && !/^dm_/.test(k)) delete g.p[k];
+    g.tr[s] = { op, o: TRANSPORT[op].o ? pick(K.species) : undefined, lit: { ...Object.fromEntries(Object.entries(t.lit ?? {}).filter(([k]) => /^m\d/.test(k))), ...(TRANSPORT[op].lit?.() ?? {}) } };
+    for (const [k, r] of Object.entries(TRANSPORT[op].p(s, K.D[s] ?? [0.01, 0.25]))) g.p[k] = inRange(r);
+  }
+  return g;
+}
+
 /** A child of two: one's kinetics, each species' transport from either (where the species match), modifiers pooled. */
 export function cross(a: Genome, b: Genome): Genome {
   const [x, y] = Math.random() < 0.5 ? [a, b] : [b, a];
-  const g: Genome = structuredClone(x), K = kinOf(g);
+  const g: Genome = unretire(structuredClone(x)), K = kinOf(g);
   // two trees over the same species: swap some expressions too
   if (g.kin === 'tree' && y.kin === 'tree' && Object.keys(y.x!.trees!).length === K.species.length) for (const s of K.species) if (y.x!.trees![s] && Math.random() < 0.5) g.x!.trees![s] = [...y.x!.trees![s]];
   for (const s of K.species) if (y.tr[s] && Math.random() < 0.5 && !g.kin.startsWith('poly')) {
+    if (TRANSPORT[y.tr[s].op].w === 0) continue;
     g.tr[s] = structuredClone(y.tr[s]);
     if (g.tr[s].o && !K.species.includes(g.tr[s].o!)) g.tr[s].o = pick(K.species);
     for (const [k, v] of Object.entries(y.p)) if (k.endsWith(`_${s}`)) g.p[k] = v;
@@ -453,7 +471,7 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   // transports
   const T: Record<string, string> = {};
   for (const s of K.species) {
-    const t = g.tr[s], op = TRANSPORT[t.op], lit = t.lit ?? {};
+    const t = g.tr[s], op = TRANSPORT[K.spectral && t.op === 'bilap' ? 'lap' : t.op], lit = t.lit ?? {};
     if (op.pre) pre.push(op.pre(s, t.o ?? s, lit));
     T[s] = op.term(s, t.o ?? s, lit);
   }
@@ -492,6 +510,7 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
     params,
     paintable: [],
     formula: lines.join('\n'),
+    ...(K.spectral ? { laplacian: 'spectral' as const } : {}),
     rest: r0,
     seed: species.map((s) => (s === K.spot[0] ? K.spot[1] : null)),
     seedNoise: species.map(() => 0),
