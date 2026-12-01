@@ -17,6 +17,8 @@ export interface Genome {
   mods: { op: string; s: string; o?: string; n: number; pn?: string }[];
   dt: number;
   init: 'noise' | 'smooth' | 'spots' | 'soup';
+  /** 2: compiled with each species' Scale (operators coupling species of different sizes); none: as first made */
+  v?: number;
   /** for the wild kinetics: a tree rule's expressions per species; a hybrid's two systems and their couplings */
   x?: { trees?: Record<string, string[]>; a?: string; b?: string; couple?: string[] };
 }
@@ -40,6 +42,10 @@ interface Kinetics {
   spectral?: boolean;
   /** the species to seed spots of, and with what */
   spot: [string, number];
+  /** each species' typical range (for the Scale: rough, from the rest state and what these systems do), and the
+   *  kinetics' rate (an expression: how fast its reactions go, per unit of span) */
+  range?: (p: Record<string, number>) => Record<string, Range>;
+  rate?: string;
 }
 
 export const KINETICS: Record<string, Kinetics> = {
@@ -48,7 +54,7 @@ export const KINETICS: Record<string, Kinetics> = {
   gsedge: {
     species: ['u', 'v'], p: { F: [0.01, 0.07], dk: [-0.003, 0.006] }, pre: 'float k = 0.5*sqrt(F) - F + dk;',
     f: { u: '-u*v*v + F*(1.0 - u)', v: 'u*v*v - (F + k)*v' },
-    rest: () => [1, 0], D: { u: [0.16, 0.22], v: [0.06, 0.11] }, dt: 1, spot: ['v', 0.25],
+    rest: () => [1, 0], D: { u: [0.16, 0.22], v: [0.06, 0.11] }, dt: 1, spot: ['v', 0.25], range: () => ({ u: [0, 1], v: [0, 0.5] }), rate: '(F + k)',
   },
   // Lenia-like: growth set by a ring-shaped neighbourhood's mean (rings 0.4 R and 0.8 R out), as a bump round mu,
   // kept in 0-1: gliders, cells and other creatures
@@ -60,58 +66,58 @@ export const KINETICS: Record<string, Kinetics> = {
     // (the kernel's mass is 1 - b: K is 1 on a full field)
     pre: 'float K = kernel_u/(1.0 - kernel_b);', spectral: true,
     f: { u: 'gam*(2.0*exp(-(K - mu)*(K - mu)/(2.0*sg*sg)) - 1.0) + (clamp(u, 0.0, 1.0) - u)/timestep' },
-    rest: () => [0], D: { u: [0, 0.03] }, dt: 1, spot: ['u', 0.8],
+    rest: () => [0], D: { u: [0, 0.03] }, dt: 1, spot: ['u', 0.8], range: () => ({ u: [0, 1] }),
   },
   gs: {
     species: ['u', 'v'], p: { F: [0.01, 0.07], k: [0.04, 0.07] },
     f: { u: '-u*v*v + F*(1.0 - u)', v: 'u*v*v - (F + k)*v' },
-    rest: () => [1, 0], D: { u: [0.12, 0.25], v: [0.04, 0.13] }, dt: 1, spot: ['v', 0.25],
+    rest: () => [1, 0], D: { u: [0.12, 0.25], v: [0.04, 0.13] }, dt: 1, spot: ['v', 0.25], range: () => ({ u: [0, 1], v: [0, 0.5] }), rate: '(F + k)',
   },
   schnakenberg: {
     species: ['u', 'v'], p: { A: [0.05, 0.25], B: [0.6, 1.2], gam: [0.02, 0.4] }, log: ['gam'],
     f: { u: 'gam*(A - u + u*u*v)', v: 'gam*(B - u*u*v)' },
-    rest: (p) => [p.A + p.B, p.B / (p.A + p.B) ** 2], D: { u: [0.004, 0.03], v: [0.08, 0.25] }, dt: 1, spot: ['u', 1.5],
+    rest: (p) => [p.A + p.B, p.B / (p.A + p.B) ** 2], D: { u: [0.004, 0.03], v: [0.08, 0.25] }, dt: 1, spot: ['u', 1.5], range: (p) => ({ u: [0, 2.5 * (p.A + p.B)], v: [0, (2.5 * p.B) / (p.A + p.B) ** 2] }),
   },
   brusselator: {
     species: ['u', 'v'], p: { A: [1, 3], B: [1.5, 5], gam: [0.01, 0.15] }, log: ['gam'],
     f: { u: 'gam*(A - (B + 1.0)*u + u*u*v)', v: 'gam*(B*u - u*u*v)' },
-    rest: (p) => [p.A, p.B / p.A], D: { u: [0.01, 0.06], v: [0.05, 0.25] }, dt: 1, spot: ['u', 1],
+    rest: (p) => [p.A, p.B / p.A], D: { u: [0.01, 0.06], v: [0.05, 0.25] }, dt: 1, spot: ['u', 1], range: (p) => ({ u: [0, 2.5 * p.A], v: [0, (2.5 * p.B) / p.A] }),
   },
   gierer: {
     species: ['u', 'v'], p: { mu: [0.5, 1.5], nu: [0.6, 2], kap: [0, 0.2], sig: [0, 0.05], gam: [0.02, 0.3] }, log: ['gam'],
     f: { u: 'gam*(u*u/((v + 0.001)*(1.0 + kap*u*u)) - mu*u + sig)', v: 'gam*(u*u - nu*v)' },
-    rest: () => [1, 1], D: { u: [0.004, 0.03], v: [0.08, 0.25] }, dt: 1, spot: ['u', 2],
+    rest: () => [1, 1], D: { u: [0.004, 0.03], v: [0.08, 0.25] }, dt: 1, spot: ['u', 2], range: () => ({ u: [0, 3], v: [0, 3] }),
   },
   fhn: {
     species: ['u', 'v'], p: { eps: [0.01, 0.2], a: [0, 1.2], b: [0.3, 1.5], I: [-0.5, 0.5], gam: [0.1, 1] }, log: ['eps', 'gam'],
     f: { u: 'gam*(u - u*u*u/3.0 - v + I)', v: 'gam*eps*(u + a - b*v)' },
-    rest: () => [0, 0], D: { u: [0.05, 0.25], v: [0, 0.25] }, dt: 0.5, spot: ['u', 1.5],
+    rest: () => [0, 0], D: { u: [0.05, 0.25], v: [0, 0.25] }, dt: 0.5, spot: ['u', 1.5], range: () => ({ u: [-2.2, 2.2], v: [-1.5, 1.5] }),
   },
   barkley: {
     species: ['u', 'v'], p: { a: [0.5, 1], b: [0.01, 0.1], eps: [0.01, 0.1], gam: [0.2, 1] }, log: ['eps'],
     f: { u: 'gam*u*(1.0 - u)*(u - (v + b)/a)', v: 'gam*eps*(u - v)' },
-    rest: () => [0, 0], D: { u: [0.05, 0.25], v: [0, 0.05] }, dt: 1, spot: ['u', 1],
+    rest: () => [0, 0], D: { u: [0.05, 0.25], v: [0, 0.05] }, dt: 1, spot: ['u', 1], range: () => ({ u: [0, 1], v: [0, 1] }),
   },
   predator: {
     species: ['u', 'v'], p: { h: [0.1, 0.5], e: [0.5, 2], m: [0.1, 0.6], gam: [0.05, 0.5] }, log: ['gam'],
     f: { u: 'gam*(u*(1.0 - u) - u*v/(u + h))', v: 'gam*(e*u*v/(u + h) - m*v)' },
-    rest: () => [0.5, 0.3], D: { u: [0.02, 0.25], v: [0.02, 0.25] }, dt: 1, spot: ['v', 0.5],
+    rest: () => [0.5, 0.3], D: { u: [0.02, 0.25], v: [0.02, 0.25] }, dt: 1, spot: ['v', 0.5], range: () => ({ u: [0, 1], v: [0, 1] }),
   },
   selkov: {
     species: ['u', 'v'], p: { a: [0.05, 0.12], b: [0.4, 0.8], gam: [0.05, 0.5] }, log: ['gam'],
     f: { u: 'gam*(-u + a*v + u*u*v)', v: 'gam*(b - a*v - u*u*v)' },
-    rest: (p) => [p.b, p.b / (p.a + p.b * p.b)], D: { u: [0.01, 0.1], v: [0.05, 0.25] }, dt: 1, spot: ['u', 1],
+    rest: (p) => [p.b, p.b / (p.a + p.b * p.b)], D: { u: [0.01, 0.1], v: [0.05, 0.25] }, dt: 1, spot: ['u', 1], range: (p) => ({ u: [0, 2 * p.b + 0.5], v: [0, (2 * p.b) / (p.a + p.b * p.b)] }),
   },
   mayleonard: {
     species: ['u', 'v', 'w'], p: { al: [0.3, 1.6], be: [0.3, 1.6], gam: [0.05, 0.5] }, log: ['gam'],
     f: { u: 'gam*u*(1.0 - u - al*v - be*w)', v: 'gam*v*(1.0 - v - al*w - be*u)', w: 'gam*w*(1.0 - w - al*u - be*v)' },
-    rest: (p) => [1, 1, 1].map(() => 1 / (1 + p.al + p.be)), D: { u: [0.02, 0.25], v: [0.02, 0.25], w: [0.02, 0.25] }, dt: 1, spot: ['u', 1],
+    rest: (p) => [1, 1, 1].map(() => 1 / (1 + p.al + p.be)), D: { u: [0.02, 0.25], v: [0.02, 0.25], w: [0.02, 0.25] }, dt: 1, spot: ['u', 1], range: () => ({ u: [0, 1], v: [0, 1], w: [0, 1] }),
   },
   lambdaomega: {
     species: ['u', 'v'], p: { w0: [-1, 1], q: [-2, 2], gam: [0.02, 0.3] }, log: ['gam'],
     pre: 'float r2 = u*u + v*v;',
     f: { u: 'gam*((1.0 - r2)*u - (w0 + q*r2)*v)', v: 'gam*((1.0 - r2)*v + (w0 + q*r2)*u)' },
-    rest: () => [0, 0], D: { u: [0.02, 0.25], v: [0.02, 0.25] }, dt: 1, spot: ['u', 1],
+    rest: () => [0, 0], D: { u: [0.02, 0.25], v: [0.02, 0.25] }, dt: 1, spot: ['u', 1], range: () => ({ u: [-1, 1], v: [-1, 1] }),
   },
   // Dan's orbits (Ready, 2013), loosely: u + iv as a complex z, relaxing toward a fractal map's step,
   // julia's z^P + C with a complex power P = pr + i pq (the phase offset ph0 skewing it), held inside |z| < 2
@@ -120,7 +126,7 @@ export const KINETICS: Record<string, Kinetics> = {
     pre: 'float lm = 0.5*log(max(u*u + v*v, 1e-8));\nfloat ph = atan2(v, u + 1e-7) + ph0;\nfloat pm = min(exp(pr*lm - pq*ph), 4.0);\nfloat pa = pq*lm + pr*ph;',
     f: { u: 'gam*(pm*cos(pa) + cr - rl*u) + (clamp(u, -2.0, 2.0) - u)/timestep', v: 'gam*(pm*sin(pa) + ci - rl*v) + (clamp(v, -2.0, 2.0) - v)/timestep' },
     // (they live with u spreading 2-10 times faster than v: equal, the field just oscillates as one)
-    rest: () => [0, 0], D: { u: [0.12, 0.3], v: [0.01, 0.12] }, dt: 1, spot: ['u', 0.5],
+    rest: () => [0, 0], D: { u: [0.12, 0.3], v: [0.01, 0.12] }, dt: 1, spot: ['u', 0.5], range: () => ({ u: [-2, 2], v: [-2, 2] }),
   },
   // and nova: a relaxed Newton step on z^P = 1 (the step's size a complex R = rr + i rq), plus C
   nova: {
@@ -134,17 +140,17 @@ export const KINETICS: Record<string, Kinetics> = {
       'float dd = dr*dr + di*di + 1e-4;', 'float xr = clamp((nr*dr + ni*di)/dd, -4.0, 4.0);', 'float xi = clamp((ni*dr - nr*di)/dd, -4.0, 4.0);',
     ].join('\n'),
     f: { u: 'gam*(cr - (rr*xr - rq*xi)) + (clamp(u, -3.0, 3.0) - u)/timestep', v: 'gam*(ci - (rr*xi + rq*xr)) + (clamp(v, -3.0, 3.0) - v)/timestep' },
-    rest: () => [1, 0], D: { u: [0.12, 0.3], v: [0.01, 0.12] }, dt: 1, spot: ['u', -0.5],
+    rest: () => [1, 0], D: { u: [0.12, 0.3], v: [0.01, 0.12] }, dt: 1, spot: ['u', -0.5], range: () => ({ u: [-2, 2], v: [-2, 2] }),
   },
   // a sparse random polynomial in u and v (or u, v, w), cubic damping keeping it bounded: the wild card. Its terms are
   // chosen when a genome is made (lit: which monomials, their coefficients are params)
   poly: {
     species: ['u', 'v'], p: { gam: [0.02, 0.5], cu: [0.5, 2], cv: [0.5, 2] }, log: ['gam'],
-    f: { u: '', v: '' }, rest: () => [0, 0], D: { u: [0.01, 0.25], v: [0.01, 0.25] }, dt: 1, spot: ['u', 0.8],
+    f: { u: '', v: '' }, rest: () => [0, 0], D: { u: [0.01, 0.25], v: [0.01, 0.25] }, dt: 1, spot: ['u', 0.8], range: () => ({ u: [-1.5, 1.5], v: [-1.5, 1.5] }),
   },
   poly3: {
     species: ['u', 'v', 'w'], p: { gam: [0.02, 0.5], cu: [0.5, 2], cv: [0.5, 2], cw: [0.5, 2] }, log: ['gam'],
-    f: { u: '', v: '', w: '' }, rest: () => [0, 0, 0], D: { u: [0.01, 0.25], v: [0.01, 0.25], w: [0.01, 0.25] }, dt: 1, spot: ['u', 0.8],
+    f: { u: '', v: '', w: '' }, rest: () => [0, 0, 0], D: { u: [0.01, 0.25], v: [0.01, 0.25], w: [0.01, 0.25] }, dt: 1, spot: ['u', 0.8], range: () => ({ u: [-1.5, 1.5], v: [-1.5, 1.5], w: [-1.5, 1.5] }),
   },
 };
 
@@ -182,7 +188,8 @@ export function kinOf(g: Genome): Kinetics {
       fs[s] = `gam*(${ts.map((t, i) => `k${i}_${s}*${t}`).join(' + ')} - dm_${s}*${s}*${s}*${s} - 0.05*${s})`;
       D[s] = [0.005, 0.25];
     }
-    return { species: sp, p, log: ['gam'], f: fs, rest: () => sp.map(() => 0), D, dt: 1, spot: [sp[0], 0.8] };
+    // (the cubic damping holds them to about ±1.5)
+    return { species: sp, p, log: ['gam'], f: fs, rest: () => sp.map(() => 0), D, dt: 1, spot: [sp[0], 0.8], range: () => Object.fromEntries(sp.map((x) => [x, [-1.5, 1.5]])) };
   }
   if (g.kin === 'hybrid') {
     const A = KINETICS[g.x!.a!], B = KINETICS[g.x!.b!];
@@ -193,17 +200,29 @@ export function kinOf(g: Genome): Kinetics {
     const p: Record<string, Range> = { ...A.p, ...Object.fromEntries(Object.entries(B.p).map(([k, r]) => [m[k], r])) };
     const fs: Record<string, string> = { ...A.f };
     for (const [s, t] of Object.entries(B.f)) fs[m[s]] = rename(t, m);
+    const range = (q: Record<string, number>): Record<string, Range> => {
+      const a = A.range?.(q) ?? {}, b = B.range?.(Object.fromEntries(Object.keys(B.p).map((k) => [k, q[m[k]]]))) ?? {};
+      return { ...a, ...(b.u ? { w: b.u } : {}), ...(b.v ? { z: b.v } : {}) };
+    };
+    // v2: each coupling reads its species as -1..1 over their ranges, and pushes the target by up to its own span
+    // at its own system's rate (so a Gray-Scott v and a Brusselator w, ten times the size, couple evenly)
+    const rateA = A.rate ?? 'gam', rateB = rename(B.rate ?? 'gam', m);
     (g.x!.couple ?? []).forEach((c, i) => {
       const [t, e] = c.split('|');
-      p[`h${i}`] = [-0.3, 0.3];
-      fs[t] = `${fs[t]} + h${i}*(${e})`;
+      p[`h${i}`] = g.v === 2 ? [-1, 1] : [-0.3, 0.3];
+      if (g.v !== 2) { fs[t] = `${fs[t]} + h${i}*(${e})`; return; }
+      // (from the genome's params where it has them yet, else their ranges' middles)
+      const rg = range({ ...Object.fromEntries(Object.keys(p).map((k) => [k, (p[k][0] + p[k][1]) / 2])), ...g.p });
+      const cen = (x: string) => { const [lo, hi] = rg[x] ?? [0, 1]; return `(${by(f(2 / Math.max(hi - lo, 0.05)))}${less(x, (lo + hi) / 2)})`; };
+      const [lo, hi] = rg[t] ?? [0, 1];
+      fs[t] = `${fs[t]} + h${i}*${t < 'w' ? rateA : rateB}*${by(f(Math.max(hi - lo, 0.05)))}(${rename(e, Object.fromEntries(SPECIES.map((x) => [x, cen(x)])))})`;
     });
     const D: Record<string, Range> = { ...A.D, w: B.D.u, z: B.D.v };
     return {
       species: ['u', 'v', 'w', 'z'], p, log: [...(A.log ?? []), ...(B.log ?? []).map((k) => m[k])], f: fs,
       pre: [A.pre, B.pre && rename(B.pre, m)].filter(Boolean).join('\n') || undefined,
       rest: (q) => [...A.rest(q), ...B.rest(Object.fromEntries(Object.keys(B.p).map((k) => [k, q[m[k]]])))],
-      D, dt: Math.min(A.dt, B.dt), spot: A.spot,
+      D, dt: Math.min(A.dt, B.dt), spot: A.spot, range,
     };
   }
   return KINETICS[g.kin];
@@ -220,11 +239,32 @@ interface Transport {
   o?: boolean;
   p: (s: string, D: Range) => Record<string, Range>;
   lit?: () => Record<string, number>;
-  term: (s: string, o: string, lit: Record<string, number>) => string;
+  term: (s: string, o: string, lit: Record<string, number>, k: Scale) => string;
   /** floats it needs first */
-  pre?: (s: string, o: string, lit: Record<string, number>) => string;
+  pre?: (s: string, o: string, lit: Record<string, number>, k: Scale) => string;
 }
-const f = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(+x.toPrecision(6)));
+/** Each species' typical span (its kinetics' range), so that operators coupling species of different sizes (Gray-Scott's
+ *  v in 0-0.5, FitzHugh-Nagumo's u in ±2) read their inputs normalised and scale what they put out to the species they
+ *  feed (Dan, 2026-12-01). Every factor is a literal, and all are 1 (and lo 0) for v1 genomes, which compile as made. */
+export interface Scale {
+  v2: boolean;
+  /** span and bottom of x's range, as literals */
+  sp: (x: string) => string;
+  lo: (x: string) => string;
+  /** 1/span, span squared, 1/span squared, and span a / span b */
+  inv: (x: string) => string;
+  sq: (x: string) => string;
+  isq: (x: string) => string;
+  r: (a: string, b: string) => string;
+  /** x read as 0-1 over its range (raw for v1) */
+  n: (x: string) => string;
+}
+// a factor written in front of a term: nothing for 1
+const by = (fac: string) => (fac === '1.0' ? '' : `${fac}*`);
+// x less lo, tidily
+const less = (x: string, lo: number) => (lo === 0 ? x : lo < 0 ? `(${x} + ${f(-lo)})` : `(${x} - ${f(lo)})`);
+// a float literal (rounded to 6 figures, and never a bare integer)
+const f = (x: number) => { const y = +x.toPrecision(6); return Number.isInteger(y) ? y.toFixed(1) : String(y); };
 const grad = (r: string, axis: 'x' | 'y') => (axis === 'x' ? `0.5*(sample_${r}(1.0, 0.0) - sample_${r}(-1.0, 0.0))` : `0.5*(sample_${r}(0.0, 1.0) - sample_${r}(0.0, -1.0))`);
 const dd = (r: string, axis: 'x' | 'y') => (axis === 'x' ? `(sample_${r}(1.0, 0.0) + sample_${r}(-1.0, 0.0) - 2.0*${r})` : `(sample_${r}(0.0, 1.0) + sample_${r}(0.0, -1.0) - 2.0*${r})`);
 const dxy = (r: string) => `0.25*(sample_${r}(1.0, 1.0) - sample_${r}(1.0, -1.0) - sample_${r}(-1.0, 1.0) + sample_${r}(-1.0, -1.0))`;
@@ -241,7 +281,7 @@ export const TRANSPORT: Record<string, Transport> = {
   none: { w: 1, p: () => ({}), term: () => '0.0' },
   // Swift-Hohenberg-like: diffusion (sometimes negative: growth at a wavelength) checked by a fourth-order term
   bilap: { w: 2, p: (s, D) => ({ [`D_${s}`]: [-0.1, D[1]], [`E_${s}`]: [0.001, 0.02] }), term: (s) => `D_${s}*laplacian_${s} - E_${s}*bilaplacian_${s}` },
-  cross: { w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`X_${s}`]: [-0.1, 0.1] }), term: (s, o) => `D_${s}*laplacian_${s} + X_${s}*laplacian_${o}` },
+  cross: { w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`X_${s}`]: [-0.1, 0.1] }), term: (s, o, _l, k) => `D_${s}*laplacian_${s} + X_${s}*${by(k.r(s, o))}laplacian_${o}` },
   // spreading faster along one direction (at angle th) than across it
   // (Dan, 2026-12-01: an instant no to anything that looks anisotropic. Kept for old genomes, never picked, as are
   // drift, warp and vec)
@@ -259,17 +299,17 @@ export const TRANSPORT: Record<string, Transport> = {
       const r = f(l.rr), m = f(-l.rr), d = f(l.rr * Math.SQRT1_2), md = f(-l.rr * Math.SQRT1_2);
       return `float ring_${s} = 0.125*(sample_${o}(${r}, 0.0) + sample_${o}(${m}, 0.0) + sample_${o}(0.0, ${r}) + sample_${o}(0.0, ${m}) + sample_${o}(${d}, ${d}) + sample_${o}(${md}, ${d}) + sample_${o}(${d}, ${md}) + sample_${o}(${md}, ${md}));`;
     },
-    term: (s, o) => `D_${s}*laplacian_${s} + R_${s}*(ring_${s} - ${o})`,
+    term: (s, o, _l, k) => `D_${s}*laplacian_${s} + R_${s}*${by(k.r(s, o))}(ring_${s} - ${o})`,
   },
   // chemotaxis: drifting up (or down) the other species' gradient, -chi div(s grad o)
   chemo: {
     w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`chi_${s}`]: [-0.5, 0.5] }),
-    term: (s, o) => `D_${s}*laplacian_${s} - chi_${s}*(${s}*laplacian_${o} + ${grad(s, 'x')}*${grad(o, 'x')} + ${grad(s, 'y')}*${grad(o, 'y')})`,
+    term: (s, o, _l, k) => `D_${s}*laplacian_${s} - chi_${s}*${by(k.inv(o))}(${s}*laplacian_${o} + ${grad(s, 'x')}*${grad(o, 'x')} + ${grad(s, 'y')}*${grad(o, 'y')})`,
   },
   // carried along the other species' gradient turned by an angle: round its contours at 90°, up or down them at 0, 180
   swirl: {
     w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`sw_${s}`]: [-3, 3] }), lit: () => ({ th: Math.random() * 2 * Math.PI }),
-    pre: (s, o, l) => `float gx_${s} = ${grad(o, 'x')};\nfloat gy_${s} = ${grad(o, 'y')};\nfloat vx_${s} = sw_${s}*(${f(Math.cos(l.th))}*gx_${s} - ${f(Math.sin(l.th))}*gy_${s});\nfloat vy_${s} = sw_${s}*(${f(Math.sin(l.th))}*gx_${s} + ${f(Math.cos(l.th))}*gy_${s});`,
+    pre: (s, o, l, k) => `float gx_${s} = ${grad(o, 'x')};\nfloat gy_${s} = ${grad(o, 'y')};\nfloat vx_${s} = sw_${s}*${by(k.inv(o))}(${f(Math.cos(l.th))}*gx_${s} - ${f(Math.sin(l.th))}*gy_${s});\nfloat vy_${s} = sw_${s}*${by(k.inv(o))}(${f(Math.sin(l.th))}*gx_${s} + ${f(Math.cos(l.th))}*gy_${s});`,
     term: (s) => `D_${s}*laplacian_${s} + (advect_${s}(vx_${s}, vy_${s}) - ${s})/timestep`,
   },
   // a steady drift, at angle th
@@ -280,7 +320,7 @@ export const TRANSPORT: Record<string, Transport> = {
   // spreading faster (or slower) where there's more of it: the Laplacian of s + nl s²/2
   nonlin: {
     w: 2, p: (s, D) => ({ [`D_${s}`]: [D[0], D[1] / 2], [`nl_${s}`]: [-0.9, 3] }),
-    term: (s) => `D_${s}*(max(1.0 + nl_${s}*${s}, 0.05)*laplacian_${s} + nl_${s}*gradient_mag_squared_${s})`,
+    term: (s, _o, _l, k) => `D_${s}*(max(1.0 + nl_${s}*${by(k.inv(s))}${s}, 0.05)*laplacian_${s} + nl_${s}*${by(k.inv(s))}gradient_mag_squared_${s})`,
   },
   // (s, o) as a vector field, s its x or y part (ax): grad-div (squeezing: spreads along the field) and minus
 // curl-curl (shearing: spreads across it), an elastic medium's two halves; equal, they'd make an ordinary Laplacian
@@ -296,20 +336,20 @@ export const TRANSPORT: Record<string, Transport> = {
   curv: {
     w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`cv_${s}`]: [-0.3, 0.3] }), lit: () => ({ fr: Math.random() < 0.5 ? 0 : 1 }),
     pre: (s, o) => `float ox_${s} = ${grad(o, 'x')};\nfloat oy_${s} = ${grad(o, 'y')};\nfloat og_${s} = ox_${s}*ox_${s} + oy_${s}*oy_${s} + 1e-6;\nfloat ka_${s} = clamp((${dd(o, 'x')}*oy_${s}*oy_${s} - 2.0*ox_${s}*oy_${s}*${dxy(o)} + ${dd(o, 'y')}*ox_${s}*ox_${s})/(og_${s}*sqrt(og_${s})), -2.0, 2.0);`,
-    term: (s, _o, l) => `D_${s}*laplacian_${s} + cv_${s}*ka_${s}${l.fr ? `*sqrt(gradient_mag_squared_${s})*4.0` : ''}`,
+    term: (s, _o, l, k) => `D_${s}*laplacian_${s} + cv_${s}*${l.fr ? `ka_${s}*sqrt(gradient_mag_squared_${s})*4.0` : `${by(k.sp(s))}ka_${s}`}`,
   },
   // sharpening: a shock filter (Kramer-Bruckner's), s pushed toward its neighbours' most where it's a bump (curving
   // down) and their least where it's a dip, so edges steepen; never past the neighbours, so it can't blow up
   shock: {
     w: 2, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`sk_${s}`]: [0.02, 0.3] }),
     pre: (s) => extremes(s),
-    term: (s) => `D_${s}*laplacian_${s} + sk_${s}*mix(mx_${s} - ${s}, mn_${s} - ${s}, 0.5 + 0.5*tanh(20.0*laplacian_${s}))`,
+    term: (s, _o, _l, k) => `D_${s}*laplacian_${s} + sk_${s}*mix(mx_${s} - ${s}, mn_${s} - ${s}, 0.5 + 0.5*tanh(20.0*${by(k.inv(s))}laplacian_${s}))`,
   },
   // sharpening too: Perona-Malik, diffusing across small steps but hardly across big ones (bigger than pk), where it
   // runs backward and steepens them
   pm: {
     w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`pk_${s}`]: [0.02, 0.5] }),
-    term: (s) => `D_${s}*(${['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => { const d = `(sample_${s}(${o}) - ${s})`; return `${d}/(1.0 + ${d}*${d}/(pk_${s}*pk_${s}))`; }).join(' + ')})`,
+    term: (s, _o, _l, k) => `D_${s}*(${['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => { const d = `(sample_${s}(${o}) - ${s})`; return `${d}/(1.0 + ${d}*${d}/(${by(k.sq(s))}pk_${s}*pk_${s}))`; }).join(' + ')})`,
   },
   // grassfire: s spreading out as the most of its neighbours (dilation), or eaten in as the least (erosion)
   dilate: {
@@ -320,15 +360,18 @@ export const TRANSPORT: Record<string, Transport> = {
   // Cahn-Hilliard: conserved, s unmixing into two phases (either side of c) that coarsen, their walls ch thick
   ch: {
     w: 2, p: (s) => ({ [`ch_${s}`]: [0.01, 0.06], [`cm_${s}`]: [0, 1], [`ca_${s}`]: [0.05, 0.5], [`E_${s}`]: [0.001, 0.02] }),
-    term: (s) => {
-      const c = (x: string) => `(${x} - cm_${s})*(${x} - cm_${s})*(${x} - cm_${s})`, n = ['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => c(`sample_${s}(${o})`));
-      return `ch_${s}*(${n.join(' + ')} - 4.0*${c(s)} - ca_${s}*laplacian_${s}) - E_${s}*bilaplacian_${s}`;
+    term: (s, _o, _l, k) => {
+      // (c over s's range, and the cube back to s's size)
+      const cm = k.v2 ? `(${k.lo(s)} + cm_${s}*${k.sp(s)})` : `cm_${s}`;
+      const c = (x: string) => `(${x} - ${cm})*(${x} - ${cm})*(${x} - ${cm})`, n = ['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => c(`sample_${s}(${o})`));
+      const cubes = `${n.join(' + ')} - 4.0*${c(s)}`;
+      return `ch_${s}*(${k.v2 ? `${by(k.isq(s))}(${cubes})` : cubes} - ca_${s}*laplacian_${s}) - E_${s}*bilaplacian_${s}`;
     },
   },
   // KPZ: growth where s is steep ((kp/2)|grad s|^2), the fronts going cusped and faceted
   kpz: {
     w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`kp_${s}`]: [-0.5, 0.5] }),
-    term: (s) => `D_${s}*laplacian_${s} + kp_${s}*gradient_mag_squared_${s}`,
+    term: (s, _o, _l, k) => `D_${s}*laplacian_${s} + kp_${s}*${by(k.inv(s))}gradient_mag_squared_${s}`,
   },
   // eikonal: s's fronts moving at a steady speed ek along their normal (out, or in), like a burning edge
   eik: {
@@ -340,7 +383,7 @@ export const TRANSPORT: Record<string, Transport> = {
   mexhat: {
     w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`mh_${s}`]: [0.02, 0.15], [`mf_${s}`]: [0.3, 1.2] }), lit: () => { const r1 = 1.5 + Math.random() * 3; return { r1, r2: r1 * (1.8 + Math.random() * 1.5) }; },
     pre: (s, o, l) => `float mhn_${s} = ${circle(o, l.r1)};\nfloat mhf_${s} = ${circle(o, l.r2)};`,
-    term: (s, o) => `D_${s}*laplacian_${s} + mh_${s}*(mhn_${s} - ${o} - mf_${s}*(mhf_${s} - ${o}))`,
+    term: (s, o, _l, k) => `D_${s}*laplacian_${s} + mh_${s}*${by(k.r(s, o))}(mhn_${s} - ${o} - mf_${s}*(mhf_${s} - ${o}))`,
   },
   // fractional (heavy-tailed) spreading: pulled toward its means on circles 1, 2, 4, 8 and 16 out, the far ones weighted
   // 2^-(fa k): fa small spreads in long jumps (Levy flights), fa big is nearly ordinary diffusion
@@ -353,7 +396,7 @@ export const TRANSPORT: Record<string, Transport> = {
   // over 2 spreads them fast (to 4 times)
   plap: {
     w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`pp_${s}`]: [1.2, 3] }),
-    term: (s) => `D_${s}*(${['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => { const d = `(sample_${s}(${o}) - ${s})`; return `${d}*min(pow(1.0 + 100.0*${d}*${d}, 0.5*pp_${s} - 1.0), 4.0)`; }).join(' + ')})`,
+    term: (s, _o, _l, k) => `D_${s}*(${['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => { const d = `(sample_${s}(${o}) - ${s})`; return `${d}*min(pow(1.0 + 100.0*${by(k.isq(s))}${d}*${d}, 0.5*pp_${s} - 1.0), 4.0)`; }).join(' + ')})`,
   },
   // pulled toward itself ro cells away, the offset turning round in time: a nonlocal coupling that orbits
   // (Dan, 2026-12-01: not keen on neighbourhoods that keep rotating; kept for old genomes, never picked)
@@ -369,12 +412,16 @@ export const TRANSPORT: Record<string, Transport> = {
   // phase coupling with the neighbours (as Kuramoto oscillators): sin of the differences
   phase: {
     w: 1, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`K_${s}`]: [-0.3, 0.3] }),
-    term: (s) => `D_${s}*laplacian_${s} + K_${s}*(sin(sample_${s}(1.0, 0.0) - ${s}) + sin(sample_${s}(-1.0, 0.0) - ${s}) + sin(sample_${s}(0.0, 1.0) - ${s}) + sin(sample_${s}(0.0, -1.0) - ${s}))`,
+    // (v2: s's span read as a half turn, the sum scaled back to s's size)
+    term: (s, _o, _l, k) => {
+      const [a, b] = k.v2 ? [f(Math.PI / +k.sp(s)), f(+k.sp(s) / Math.PI)] : ['1.0', '1.0'];
+      return `D_${s}*laplacian_${s} + K_${s}*${by(b)}(${['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => (k.v2 ? `sin(${by(a)}(sample_${s}(${o}) - ${s}))` : `sin(sample_${s}(${o}) - ${s})`)).join(' + ')})`;
+    },
   },
   // diffusing faster or slower where the other species is
   gated: {
     w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`dg_${s}`]: [-0.95, 0.95] }),
-    term: (s, o) => `D_${s}*(1.0 + dg_${s}*tanh(${o}))*laplacian_${s}`,
+    term: (s, o, _l, k) => `D_${s}*(1.0 + dg_${s}*tanh(${k.v2 ? `(2.0*${k.n(o)} - 1.0)*2.0` : o}))*laplacian_${s}`,
   },
 };
 
@@ -455,7 +502,7 @@ export function randomGenome(force?: string): Genome {
   // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova)
   const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.58 ? 'gsedge' : r < 0.7 ? 'lifelike' : r < 0.8 ? pick(['julia', 'nova']) : pick(Object.keys(KINETICS).filter((k) => k !== 'lenia')));
   if (kin === 'lifelike') return lifelike();
-  const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
+  const g: Genome = { v: 2, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };
@@ -487,7 +534,7 @@ export function randomGenome(force?: string): Genome {
 
 /** A child: params jittered, and now and then an operator swapped or a modifier added or dropped. */
 export function mutate(parent: Genome, strength = 1): Genome {
-  const g: Genome = unretire(structuredClone(parent)), K = kinOf(g);
+  const g: Genome = unretire({ ...structuredClone(parent), v: 2 }), K = kinOf(g);
   const r = Math.random();
   if (g.kin === 'tree' && Math.random() < 0.25 * strength) {
     // a new expression in place of one of a species'
@@ -526,9 +573,10 @@ function lifelike(): Genome {
   if (Math.random() < 0.25) { const op = pickW(MODS); g.mods.push({ op, s: pick(['u', 'v']), o: MODS[op].o ? pick(['u', 'v']) : undefined, n: g.mods.length + 1, pn: other() }); }
   for (const k of Object.keys(g.p)) if (!ranges(g)[k]) delete g.p[k];
   for (const [k, r] of Object.entries(ranges(g))) if (g.p[k] === undefined) g.p[k] = inRange(r, isLog(g, k));
-  // often near Dan's own numbers (F 0.054, k 0.063, D 0.164 and half that, the trail taking F down by 2/3), from spots
+  // often near Dan's own numbers (F 0.054, k 0.063, D 0.164 and half that, the trail taking F down by 2/3; its feed
+  // 0.005 b is 0.0025 of v read over 0-0.5), from spots
   // (from noise his goes uniform)
-  if (g.kin === 'gs' && Math.random() < 0.7) Object.assign(g.p, { F: 0.054 + 0.008 * gauss(), k: 0.063 + 0.002 * gauss(), ct1: -0.3 - 0.5 * Math.random(), et1: 0.005 * Math.exp(gauss()), dt1: 0.0005 * Math.exp(gauss()) }, g.tr.u.op === 'lap' && g.tr.v.op === 'lap' ? { D_u: 0.164, D_v: 0.082 } : {});
+  if (g.kin === 'gs' && Math.random() < 0.7) Object.assign(g.p, { F: 0.054 + 0.008 * gauss(), k: 0.063 + 0.002 * gauss(), ct1: -0.3 - 0.5 * Math.random(), et1: 0.0025 * Math.exp(gauss()), dt1: 0.0005 * Math.exp(gauss()) }, g.tr.u.op === 'lap' && g.tr.v.op === 'lap' ? { D_u: 0.164, D_v: 0.082 } : {});
   g.init = 'spots';
   return g;
 }
@@ -550,7 +598,7 @@ function unretire(g: Genome) {
 /** A child of two: one's kinetics, each species' transport from either (where the species match), modifiers pooled. */
 export function cross(a: Genome, b: Genome): Genome {
   const [x, y] = Math.random() < 0.5 ? [a, b] : [b, a];
-  const g: Genome = unretire(structuredClone(x)), K = kinOf(g);
+  const g: Genome = unretire({ ...structuredClone(x), v: 2 }), K = kinOf(g);
   // two trees over the same species: swap some expressions too
   if (g.kin === 'tree' && y.kin === 'tree' && Object.keys(y.x!.trees!).length === K.species.length) for (const s of K.species) if (y.x!.trees![s] && Math.random() < 0.5) g.x!.trees![s] = [...y.x!.trees![s]];
   for (const s of K.species) if (y.tr[s] && Math.random() < 0.5 && !g.kin.startsWith('poly')) {
@@ -583,6 +631,14 @@ export function summary(g: Genome) {
 /** The genome as an rdui rule (its rest a guess, which the lab relaxes and the worker writes back). */
 export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   const K = kinOf(g);
+  // each species' span, for the operators that couple them (v2 genomes; v1 ones as they were made)
+  const v2 = g.v === 2, kr = K.range?.(g.p) ?? {}, one = (x: number) => (v2 ? f(x) : '1.0');
+  const lo = (x: string) => (kr[x] ?? [0, 1])[0], span = (x: string) => { const r = kr[x] ?? [0, 1]; return Math.max(r[1] - r[0], 0.05); };
+  const k: Scale = {
+    v2, sp: (x) => one(span(x)), lo: (x) => (v2 ? f(lo(x)) : '0.0'), inv: (x) => one(1 / span(x)), sq: (x) => one(span(x) ** 2), isq: (x) => one(span(x) ** -2),
+    r: (a, b) => (a === b ? '1.0' : one(span(a) / span(b))),
+    n: (x) => (v2 ? `${by(f(1 / span(x)))}${less(x, lo(x))}` : x),
+  };
   const species = [...K.species];
   const pre: string[] = [];
   if (K.pre) pre.push(K.pre);
@@ -601,32 +657,32 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   // params varied over space or in time, first (so they reach every reaction)
   for (const m of g.mods) {
     if (!['hetero', 'switch', 'trail', 'wake'].includes(m.op) || !m.pn || !K.p[m.pn]) continue;
-    const n = m.n, by = {
+    const n = m.n, mul = {
       hetero: `(1.0 + hv${n}*(hz${n} - 0.5))`, switch: `(1.0 + sv${n}*tanh(8.0*sin(sf${n}*time)))`,
       trail: `(1.0 + ct${n}*tr${n})`, wake: `(1.0 + kw${n}*tanh(wk${n}))`,
     }[m.op];
-    for (const s of K.species) R[s] = rename(R[s], { [m.pn]: `(${m.pn}*${by})` });
-    if (pre.length) pre[0] = rename(pre[0], { [m.pn]: `(${m.pn}*${by})` });
+    for (const s of K.species) R[s] = rename(R[s], { [m.pn]: `(${m.pn}*${mul})` });
+    if (pre.length) pre[0] = rename(pre[0], { [m.pn]: `(${m.pn}*${mul})` });
     if (m.op === 'hetero') { species.push(`hz${n}`); extra[`hz${n}`] = `delta_hz${n} = 0.0;`; }
-    if (m.op === 'trail') { species.push(`tr${n}`); extra[`tr${n}`] = `delta_tr${n} = et${n}*max(${m.s}, 0.0)*(1.0 - tr${n}) - dt${n}*tr${n} + Dt${n}*laplacian_tr${n};`; }
+    if (m.op === 'trail') { species.push(`tr${n}`); extra[`tr${n}`] = `delta_tr${n} = et${n}*${v2 ? `clamp(${k.n(m.s)}, 0.0, 1.0)` : `max(${m.s}, 0.0)`}*(1.0 - tr${n}) - dt${n}*tr${n} + Dt${n}*laplacian_tr${n};`; }
     if (m.op === 'wake') {
       species.push(`wk${n}`, `wv${n}`);
       // (stepped symplectically, the height by the new velocity: plain Euler grows any undamped wave)
-      extra[`wk${n}`] = `float aw${n} = cw${n}*laplacian_wk${n} - gw${n}*wv${n} - ow${n}*wk${n} + bw${n}*laplacian_${m.s};\ndelta_wv${n} = aw${n};\ndelta_wk${n} = wv${n} + timestep*aw${n};`;
+      extra[`wk${n}`] = `float aw${n} = cw${n}*laplacian_wk${n} - gw${n}*wv${n} - ow${n}*wk${n} + bw${n}*${by(k.inv(m.s))}laplacian_${m.s};\ndelta_wv${n} = aw${n};\ndelta_wk${n} = wv${n} + timestep*aw${n};`;
     }
   }
   for (const m of g.mods) {
     const n = m.n;
-    if (m.op === 'gate') R[m.s] = `(${R[m.s]})*(1.0 - ga${n} + ga${n}*smoothstep(gt${n}, gt${n} + 0.2, ${m.o}))`;
-    if (m.op === 'saturate') R[m.s] = `tanh(sat${n}*(${R[m.s]}))/sat${n}`;
-    else if (m.op === 'forcing') (extraTerms[m.s] ??= []).push(`fa${n}*sin(fw${n}*time)`);
-    else if (m.op === 'twist' && m.o && m.o !== m.s) { (extraTerms[m.s] ??= []).push(`om${n}*laplacian_${m.o}`); (extraTerms[m.o] ??= []).push(`-om${n}*laplacian_${m.s}`); }
-    else if (m.op === 'threshold') (extraTerms[m.s] ??= []).push(`tc${n}*smoothstep(t0${n}, t0${n} + tw${n}, ${m.o})`);
+    if (m.op === 'gate') R[m.s] = `(${R[m.s]})*(1.0 - ga${n} + ga${n}*smoothstep(gt${n}, gt${n} + 0.2, ${k.n(m.o!)}))`;
+    if (m.op === 'saturate') R[m.s] = `tanh(sat${n}*${by(k.inv(m.s))}(${R[m.s]}))${v2 ? `*${k.sp(m.s)}` : ''}/sat${n}`;
+    else if (m.op === 'forcing') (extraTerms[m.s] ??= []).push(`fa${n}*${by(k.sp(m.s))}sin(fw${n}*time)`);
+    else if (m.op === 'twist' && m.o && m.o !== m.s) { (extraTerms[m.s] ??= []).push(`om${n}*${by(k.r(m.s, m.o))}laplacian_${m.o}`); (extraTerms[m.o] ??= []).push(`-om${n}*${by(k.r(m.o, m.s))}laplacian_${m.s}`); }
+    else if (m.op === 'threshold') (extraTerms[m.s] ??= []).push(`tc${n}*${by(k.sp(m.s))}smoothstep(t0${n}, t0${n} + tw${n}, ${k.n(m.o!)})`);
     else if (m.op === 'memory') {
       const ms = `m${n}`;
       species.push(ms);
       extra[ms] = `delta_${ms} = Dm${n}*laplacian_${ms} + em${n}*(${m.s} - ${ms});`;
-      (extraTerms[m.o ?? m.s] ??= []).push(`cm${n}*${ms}`);
+      (extraTerms[m.o ?? m.s] ??= []).push(`cm${n}*${by(k.r(m.o ?? m.s, m.s))}${ms}`);
     } else if ((m.op === 'inertia' || m.op === 'wave') && !inertia.has(m.s)) {
       const q = m.op === 'wave' ? `qw${n}` : `q${n}`;
       species.push(q);
@@ -644,8 +700,8 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   const T: Record<string, string> = {};
   for (const s of K.species) {
     const t = g.tr[s], op = TRANSPORT[K.spectral && t.op === 'bilap' ? 'lap' : t.op], lit = t.lit ?? {};
-    if (op.pre) pre.push(op.pre(s, t.o ?? s, lit));
-    T[s] = op.term(s, t.o ?? s, lit);
+    if (op.pre) pre.push(op.pre(s, t.o ?? s, lit, k));
+    T[s] = op.term(s, t.o ?? s, lit, k);
   }
   const lines: string[] = [...pre];
   for (const s of K.species) {

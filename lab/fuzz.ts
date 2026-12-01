@@ -203,6 +203,8 @@ export default async function (cfg: { batch: string }) {
         out.push({ ...res, status: 'rejected', reason: 'uniform' }); log(`${it.id} uniform`); continue;
       }
       const live = s2.map((x, r) => ({ x, r })).filter(({ x, r }) => !flat(x) && !it.rule.reagents[r].startsWith('hz'));
+      // (each reagent's 2-98% range, by name: to check the genes' Scales against)
+      res.ranges = Object.fromEntries(it.rule.reagents.map((n, r) => [n, [+s2[r].lo.toPrecision(3), +s2[r].hi.toPrecision(3)]]));
       if (!live.length) { out.push({ ...res, status: 'rejected', reason: 'flat' }); log(`${it.id} flat`); continue; }
       const rough = Math.min(...live.map(({ x }) => x.rough));
       if (rough > 0.9) { out.push({ ...res, status: 'rejected', reason: `white noise (${rough.toFixed(2)})` }); log(`${it.id} noise`); continue; }
