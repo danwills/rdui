@@ -1,7 +1,8 @@
 // The fuzzer's genes: rules built from a reaction (one of a dozen kinetics families), a transport operator for each
 // species (diffusion and a slosh of others: bilaplacian, cross-diffusion, anisotropic, ring-shaped nonlocal, chemotaxis,
 // swirl, density-dependent, contour curvature, sharpening shock and Perona-Malik, dilation, Cahn-Hilliard, KPZ,
-// eikonal) and a few modifiers (memory, inertia (waves), twist (odd diffusion),
+// eikonal, Mexican hat, fractional, p-Laplacian) and a few modifiers (memory, inertia and wave, twist (odd
+// diffusion), conserved reactions, telegraph (lagged transport),
 // saturation, forcing, thresholds, trails, wakes). A genome is
 // plain JSON: it compiles to an ordinary RuleDef, and mutates and crosses with others. Used by lab/fuzz-worker.ts (which
 // makes and breeds them) and lab/fuzz.ts (which runs them).
@@ -227,6 +228,8 @@ const f = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(+x.toPreci
 const grad = (r: string, axis: 'x' | 'y') => (axis === 'x' ? `0.5*(sample_${r}(1.0, 0.0) - sample_${r}(-1.0, 0.0))` : `0.5*(sample_${r}(0.0, 1.0) - sample_${r}(0.0, -1.0))`);
 const dd = (r: string, axis: 'x' | 'y') => (axis === 'x' ? `(sample_${r}(1.0, 0.0) + sample_${r}(-1.0, 0.0) - 2.0*${r})` : `(sample_${r}(0.0, 1.0) + sample_${r}(0.0, -1.0) - 2.0*${r})`);
 const dxy = (r: string) => `0.25*(sample_${r}(1.0, 1.0) - sample_${r}(1.0, -1.0) - sample_${r}(-1.0, 1.0) + sample_${r}(-1.0, -1.0))`;
+// the mean of o on a circle r out, from 12 points (rounder than 8)
+const circle = (o: string, r: number) => `(${Array.from({ length: 12 }, (_, k) => `sample_${o}(${f(r * Math.cos((k * Math.PI) / 6))}, ${f(r * Math.sin((k * Math.PI) / 6))})`).join(' + ')})/12.0`;
 // the most and least of s's 8 neighbours (the diagonals 1 out, not 1.4: rounder)
 const extremes = (s: string) => {
   const n = ['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0', '0.7071, 0.7071', '-0.7071, 0.7071', '0.7071, -0.7071', '-0.7071, -0.7071'].map((o) => `sample_${s}(${o})`);
@@ -332,6 +335,26 @@ export const TRANSPORT: Record<string, Transport> = {
     w: 2, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`ek_${s}`]: [-0.2, 0.2] }),
     term: (s) => `D_${s}*laplacian_${s} + ek_${s}*sqrt(gradient_mag_squared_${s})`,
   },
+  // a Mexican hat: pulled toward o's mean on a near circle and pushed from its mean on a far one (excite near,
+  // inhibit far), the classic recipe for spots and stripes at a set size, here in one species' transport
+  mexhat: {
+    w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`mh_${s}`]: [0.02, 0.15], [`mf_${s}`]: [0.3, 1.2] }), lit: () => { const r1 = 1.5 + Math.random() * 3; return { r1, r2: r1 * (1.8 + Math.random() * 1.5) }; },
+    pre: (s, o, l) => `float mhn_${s} = ${circle(o, l.r1)};\nfloat mhf_${s} = ${circle(o, l.r2)};`,
+    term: (s, o) => `D_${s}*laplacian_${s} + mh_${s}*(mhn_${s} - ${o} - mf_${s}*(mhf_${s} - ${o}))`,
+  },
+  // fractional (heavy-tailed) spreading: pulled toward its means on circles 1, 2, 4, 8 and 16 out, the far ones weighted
+  // 2^-(fa k): fa small spreads in long jumps (Levy flights), fa big is nearly ordinary diffusion
+  frac: {
+    w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`fa_${s}`]: [0.3, 2] }),
+    term: (s) => `D_${s}*(${[1, 2, 4, 8, 16].map((r, k) => `pow(2.0, -fa_${s}*${f(k)})*(${circle(s, r)} - ${s})`).join(' + ')})`,
+  },
+  // the p-Laplacian, div(|grad s|^(p-2) grad s), by neighbour differences, normalised to plain diffusion for steps
+  // under 0.1 (so it's stable): p under 2 hardly spreads big steps, so edges stay steep and tops flatten (terraces),
+  // over 2 spreads them fast (to 4 times)
+  plap: {
+    w: 2, p: (s, D) => ({ [`D_${s}`]: D, [`pp_${s}`]: [1.2, 3] }),
+    term: (s) => `D_${s}*(${['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => { const d = `(sample_${s}(${o}) - ${s})`; return `${d}*min(pow(1.0 + 100.0*${d}*${d}, 0.5*pp_${s} - 1.0), 4.0)`; }).join(' + ')})`,
+  },
   // pulled toward itself ro cells away, the offset turning round in time: a nonlocal coupling that orbits
   // (Dan, 2026-12-01: not keen on neighbourhoods that keep rotating; kept for old genomes, never picked)
   orbit: {
@@ -372,7 +395,7 @@ export const MODS: Record<string, Mod> = {
   // a slow memory of s (diffusing a little), fed back into o
   memory: { w: 3, o: true, p: (n) => ({ [`em${n}`]: [0.001, 0.05], [`cm${n}`]: [-0.1, 0.1], [`Dm${n}`]: [0, 0.1] }), adds: (n) => `m${n}` },
   // s with momentum: a wave-like medium (its velocity q, damped)
-  inertia: { w: 2, p: (n) => ({ [`gi${n}`]: [0.02, 0.5] }), adds: (n) => `q${n}` },
+  inertia: { w: 1, p: (n) => ({ [`gi${n}`]: [0.02, 0.5] }), adds: (n) => `q${n}` },
   // s's reaction squashed by tanh: no runaway
   saturate: { w: 2, p: (n) => ({ [`sat${n}`]: [1, 20] }) },
   // a beat: s nudged up and down in time
@@ -384,6 +407,14 @@ export const MODS: Record<string, Mod> = {
   // a twist: odd (chiral) diffusion between s and o, each pushed by the other's Laplacian with opposite signs,
   // as in the complex Ginzburg-Landau's imaginary diffusion or Schrodinger's waves; it turns patterns one way
   twist: { w: 2, o: true, p: (n) => ({ [`om${n}`]: [-0.1, 0.1] }) },
+  // conserved: s's reaction moved around rather than made or destroyed (Cahn-Hilliard style: s changes by minus the
+  // Laplacian of its reaction, which cr carries a step behind), cf of the plain reaction left in
+  conserve: { w: 2, p: (n) => ({ [`cv${n}`]: [0.05, 0.6], [`cf${n}`]: [0, 0.6] }), adds: (n) => `cr${n}` },
+  // telegraph (Cattaneo): s's transport, whatever it is, given a lag (tg, relaxing to it over tau steps): spreading
+  // with a top speed, its fronts going out as waves
+  telegraph: { w: 2, p: (n) => ({ [`tau${n}`]: [1, 20] }), adds: (n) => `tg${n}` },
+  // waves: inertia stepped symplectically (the momentum first): its high notes don't grow by themselves
+  wave: { w: 2, p: (n) => ({ [`gv${n}`]: [0.1, 1] }), adds: (n) => `qw${n}` },
   // a patchy medium: one of the kinetics' params varies over space (a frozen smooth-noise field)
   hetero: { w: 2, p: (n) => ({ [`hv${n}`]: [0.1, 1.2] }), adds: (n) => `hz${n}` },
   // one of the kinetics' params switches back and forth in time
@@ -596,11 +627,18 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
       species.push(ms);
       extra[ms] = `delta_${ms} = Dm${n}*laplacian_${ms} + em${n}*(${m.s} - ${ms});`;
       (extraTerms[m.o ?? m.s] ??= []).push(`cm${n}*${ms}`);
-    } else if (m.op === 'inertia' && !inertia.has(m.s)) {
-      const q = `q${n}`;
+    } else if ((m.op === 'inertia' || m.op === 'wave') && !inertia.has(m.s)) {
+      const q = m.op === 'wave' ? `qw${n}` : `q${n}`;
       species.push(q);
       inertia.set(m.s, q);
-    }
+    } else if (m.op === 'telegraph' && !species.includes(`tg${n}`)) species.push(`tg${n}`);
+  }
+  // conserved: the reaction so far, a step behind in cr, and s moved by minus its Laplacian
+  for (const m of g.mods) if (m.op === 'conserve' && !species.includes(`cr${m.n}`)) {
+    const c = `cr${m.n}`;
+    species.push(c);
+    extra[c] = `delta_${c} = ((${R[m.s]}) - ${c})/timestep;`;
+    R[m.s] = `cf${m.n}*(${R[m.s]}) - cv${m.n}*laplacian_${c}`;
   }
   // transports
   const T: Record<string, string> = {};
@@ -611,10 +649,19 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   }
   const lines: string[] = [...pre];
   for (const s of K.species) {
+    // (telegraph: the transport lagged, stepped symplectically)
+    const tm = g.mods.find((m) => m.op === 'telegraph' && m.s === s);
+    if (tm && T[s] && T[s] !== '0.0') {
+      const t = `tg${tm.n}`;
+      lines.push(`float a${t} = (${T[s]} - ${t})/tau${tm.n};`);
+      extra[t] = `delta_${t} = a${t};`;
+      T[s] = `(${t} + timestep*a${t})`;
+    } else if (tm) extra[`tg${tm.n}`] = `delta_tg${tm.n} = 0.0;`;
     const rhs = [T[s], R[s], ...(extraTerms[s] ?? [])].filter((x) => x && x !== '0.0').join(' + ') || '0.0';
-    const q = inertia.get(s);
-    if (q) {
-      const gi = `gi${g.mods.find((m) => m.op === 'inertia' && m.s === s)!.n}`;
+    const q = inertia.get(s), im = g.mods.find((m) => (m.op === 'inertia' || m.op === 'wave') && m.s === s);
+    if (q && im!.op === 'wave') lines.push(`float a${q} = ${rhs} - gv${im!.n}*${q};`, `delta_${q} = a${q};`, `delta_${s} = ${q} + timestep*a${q};`);
+    else if (q) {
+      const gi = `gi${im!.n}`;
       lines.push(`delta_${s} = ${q};`, `delta_${q} = ${rhs} - ${gi}*${q};`);
     } else lines.push(`delta_${s} = ${rhs};`);
   }
