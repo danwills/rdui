@@ -53,8 +53,9 @@ export const KINETICS: Record<string, Kinetics> = {
   // narrow one), as a bump round mu, kept in 0-1: gliders, cells and other creatures. (Point samples on rings gave
   // salt and pepper: each cell saw its own few points.)
   lenia: {
-    species: ['u'], p: { mu: [0.05, 0.35], sg: [0.01, 0.07], kernel_sigma: [2, 8], kernel_sigma2: [0.5, 2.5], kernel_b: [0.3, 0.9], gam: [0.03, 0.25] }, log: ['gam'],
-    pre: 'float K = kernel_u;', spectral: true,
+    species: ['u'], p: { mu: [0.1, 0.4], sg: [0.008, 0.06], kernel_sigma: [3, 10], kernel_sigma2: [0.5, 2.5], kernel_b: [0.3, 0.85], gam: [0.05, 0.3] }, log: ['gam', 'sg'],
+    // (the kernel's mass is 1 - b: K is 1 on a full field)
+    pre: 'float K = kernel_u/(1.0 - kernel_b);', spectral: true,
     f: { u: 'gam*(2.0*exp(-(K - mu)*(K - mu)/(2.0*sg*sg)) - 1.0) + (clamp(u, 0.0, 1.0) - u)/timestep' },
     rest: () => [0], D: { u: [0, 0.03] }, dt: 1, spot: ['u', 0.8],
   },

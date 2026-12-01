@@ -52,10 +52,11 @@ async function perturb(l: Lab, it: Item, seed: number) {
   if (it.init === 'spots') {
     const [r, val] = it.spot;
     for (let k = 0; k < 16; k++) {
-      const cx = rnd() * N, cy = rnd() * N, rad = 3 + rnd() * 5;
+      const cx = rnd() * N, cy = rnd() * N, rad = 3 + rnd() * 9;
       for (let y = Math.floor(cy - rad); y <= cy + rad; y++) for (let x = Math.floor(cx - rad); x <= cx + rad; x++) {
         if ((x - cx) ** 2 + (y - cy) ** 2 > rad * rad) continue;
-        state[(((y % N) + N) % N * N + ((x % N) + N) % N) * S4 + r] = val;
+        // soupy: random density inside (Lenia's creatures come out of soups)
+        state[(((y % N) + N) % N * N + ((x % N) + N) % N) * S4 + r] = val * (0.3 + 0.7 * rnd());
       }
     }
   }
