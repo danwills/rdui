@@ -176,6 +176,8 @@ export default async function (cfg: { batch: string }) {
         s = stats(st, S4, R);
         s.forEach((x, r) => means[r].push(x.mean));
         if (s.some((x) => !x.finite || x.big)) { bad = `blew up by ${n + 500}`; break; }
+        // died out (or filled up): everything flat, early
+        if (s.every((x, r) => flat(x) || it.rule.reagents[r].startsWith('hz'))) { bad = `died by ${n + 500}`; break; }
       }
       if (bad) { out.push({ ...res, status: 'rejected', reason: bad }); log(`${it.id} ${bad}`); continue; }
       const a = st;
@@ -193,6 +195,7 @@ export default async function (cfg: { batch: string }) {
       if (rough > 0.9) { out.push({ ...res, status: 'rejected', reason: `white noise (${rough.toFixed(2)})` }); log(`${it.id} noise`); continue; }
       const ch = change(a, b, S4, R, s2);
       // (Dan, 2026-12-01: dynamic patterns only, for now: steady states are dropped)
+      res.change = ch;
       if (ch < 0.02) { out.push({ ...res, status: 'rejected', reason: `steady (${ch.toFixed(4)})` }); log(`${it.id} steady`); continue; }
       // steps a frame: about 4% of a reagent's spread changing each frame (static ones, slowly coarsening, at 100)
       const spf = Math.max(1, Math.min(100, Math.round((PROBE * 0.04) / Math.max(ch, 1e-6))));

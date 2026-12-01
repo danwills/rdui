@@ -38,6 +38,13 @@ function nextBatch() {
   }
   const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id)).map(([id, r]) => ({ id, w: r.score * r.score }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
+  // the Lenia hunt: two slots a batch climbing toward Lenia that lives and moves, from the fittest tried so far (even
+  // the rejected: how far each got), now and then a fresh one
+  const lenias = Object.values(db.entries).filter((e) => e.genome.kin === 'lenia' && e.status).map((e) => ({ e, f: leniaFit(e) })).sort((a, b) => b.f - a.f).slice(0, 12);
+  for (let i = 0; i < 2 && out.length < BATCH; i++) {
+    if (lenias.length < 4 || Math.random() < 0.25) add(randomGenome('lenia'), 'hunt');
+    else { const p = pick(lenias.slice(0, Math.random() < 0.6 ? 4 : 12)).e; add(mutate(p.genome, lenias[0].f > 1 ? 0.6 : 1), 'hunt', [p.id]); }
+  }
   // the most interesting keepers (by the lab's look at them), bred from a little whether rated or not
   const top = Object.values(db.entries).filter((e) => e.status === 'kept' && e.interest && !/ orbit/.test(e.summary) && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => b.interest - a.interest).slice(0, 20);
   while (out.length < BATCH) {
@@ -50,6 +57,15 @@ function nextBatch() {
   return out;
 }
 
+// how near a Lenia came: kept (moving) best, then settled, then the later it died the better
+const leniaFit = (e) => {
+  if (e.status === 'kept') return 1 + (e.interest ?? 0);
+  const r = e.reason ?? '', n = Number(r.match(/by (\d+)/)?.[1] ?? 0);
+  if (/^(steady|settled)/.test(r)) return 0.6 + Math.min(0.3, (e.change ?? 0) * 10);
+  if (/^died/.test(r)) return 0.4 * Math.min(1, n / 2500);
+  if (/^uniform/.test(r)) return 0.35;
+  return 0;
+};
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 // sharp, varied structure: heterogeneity, times sharpness (to a point)
 const interest = (r) => (r.het ?? 0) * Math.min((r.sharp ?? 0) / 0.2, 1.5);

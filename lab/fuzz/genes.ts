@@ -53,7 +53,7 @@ export const KINETICS: Record<string, Kinetics> = {
   // narrow one), as a bump round mu, kept in 0-1: gliders, cells and other creatures. (Point samples on rings gave
   // salt and pepper: each cell saw its own few points.)
   lenia: {
-    species: ['u'], p: { mu: [0.1, 0.45], sg: [0.02, 0.18], kernel_sigma: [3, 10], kernel_sigma2: [0.5, 2.5], kernel_b: [0.3, 0.85], gam: [0.05, 0.3] }, log: ['gam', 'sg'],
+    species: ['u'], p: { mu: [0.08, 0.45], sg: [0.008, 0.18], kernel_sigma: [3, 10], kernel_sigma2: [0.5, 2.5], kernel_b: [0.3, 0.85], gam: [0.05, 0.3] }, log: ['gam', 'sg'],
     // (the kernel's mass is 1 - b: K is 1 on a full field)
     pre: 'float K = kernel_u/(1.0 - kernel_b);', spectral: true,
     f: { u: 'gam*(2.0*exp(-(K - mu)*(K - mu)/(2.0*sg*sg)) - 1.0) + (clamp(u, 0.0, 1.0) - u)/timestep' },
@@ -314,11 +314,11 @@ export function ranges(g: Genome): Record<string, Range> {
 const isLog = (g: Genome, k: string) => (kinOf(g).log ?? []).includes(k) || /^(em|gi|fw)\d/.test(k);
 
 /** A new random genome. */
-export function randomGenome(): Genome {
+export function randomGenome(force?: string): Genome {
   // wild half the time: a tree rule, or two classics coupled
   // and the life-like ones (Lenia, Gray-Scott's edge) more often than the other classics
-  // (Lenia rarely: its survivors so far all settled, and this trial wants dynamics)
-  const r = Math.random(), kin = r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.5 ? 'lenia' : r < 0.65 ? 'gsedge' : pick(Object.keys(KINETICS));
+  // (Lenia rarely here: the worker's hunt slots climb it instead)
+  const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.5 ? 'lenia' : r < 0.65 ? 'gsedge' : pick(Object.keys(KINETICS)));
   const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
