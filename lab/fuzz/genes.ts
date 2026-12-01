@@ -13,7 +13,7 @@ export interface Genome {
   tr: Record<string, { op: string; o?: string; lit?: Record<string, number> }>;
   mods: { op: string; s: string; o?: string; n: number; pn?: string }[];
   dt: number;
-  init: 'noise' | 'smooth' | 'spots';
+  init: 'noise' | 'smooth' | 'spots' | 'soup';
   /** for the wild kinetics: a tree rule's expressions per species; a hybrid's two systems and their couplings */
   x?: { trees?: Record<string, string[]>; a?: string; b?: string; couple?: string[] };
 }
@@ -53,7 +53,7 @@ export const KINETICS: Record<string, Kinetics> = {
   // narrow one), as a bump round mu, kept in 0-1: gliders, cells and other creatures. (Point samples on rings gave
   // salt and pepper: each cell saw its own few points.)
   lenia: {
-    species: ['u'], p: { mu: [0.1, 0.4], sg: [0.008, 0.06], kernel_sigma: [3, 10], kernel_sigma2: [0.5, 2.5], kernel_b: [0.3, 0.85], gam: [0.05, 0.3] }, log: ['gam', 'sg'],
+    species: ['u'], p: { mu: [0.1, 0.4], sg: [0.012, 0.08], kernel_sigma: [3, 10], kernel_sigma2: [0.5, 2.5], kernel_b: [0.3, 0.85], gam: [0.05, 0.3] }, log: ['gam', 'sg'],
     // (the kernel's mass is 1 - b: K is 1 on a full field)
     pre: 'float K = kernel_u/(1.0 - kernel_b);', spectral: true,
     f: { u: 'gam*(2.0*exp(-(K - mu)*(K - mu)/(2.0*sg*sg)) - 1.0) + (clamp(u, 0.0, 1.0) - u)/timestep' },
@@ -318,7 +318,7 @@ export function randomGenome(): Genome {
   // wild half the time: a tree rule, or two classics coupled
   // and the life-like ones (Lenia, Gray-Scott's edge) more often than the other classics
   const r = Math.random(), kin = r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.57 ? 'lenia' : r < 0.7 ? 'gsedge' : pick(Object.keys(KINETICS));
-  const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? 'spots' : pick(['noise', 'smooth', 'spots'] as const) };
+  const g: Genome = { kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };
@@ -498,7 +498,7 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   const initial: Overlay[] = species.map((s, i) => ({ chem: s, op: 'overwrite', fill: { type: 'constant', value: r0[i] ?? 0 }, shape: { type: 'everywhere' } }));
   const amp = (i: number) => 0.05 * Math.max(0.2, Math.abs(r0[i] ?? 0));
   for (const s of species) if (s.startsWith('hz')) initial.push({ chem: s, op: 'overwrite', fill: { type: 'smooth_noise', low: 0, high: 1, size: 64, octaves: 3, roughness: 0.5 }, shape: { type: 'everywhere' } });
-  if (g.init === 'spots') initial.push({ chem: K.spot[0], op: 'overwrite', fill: { type: 'constant', value: K.spot[1] }, shape: { type: 'spots', count: 16, minSize: 3, maxSize: 8, seed: 1 } });
+  if (g.init === 'spots' || g.init === 'soup') initial.push({ chem: K.spot[0], op: 'overwrite', fill: { type: 'constant', value: K.spot[1] }, shape: { type: 'spots', count: 16, minSize: 3, maxSize: 8, seed: 1 } });
   for (const [i, s] of K.species.entries()) {
     initial.push(g.init === 'smooth'
       ? { chem: s, op: 'add', fill: { type: 'smooth_noise', low: -4 * amp(i), high: 4 * amp(i), size: 24, octaves: 3, roughness: 0.5 }, shape: { type: 'everywhere' } }

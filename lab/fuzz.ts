@@ -6,7 +6,7 @@
 import type { RuleDef } from '../src/rule';
 import { makeLab, gpu, log, type Lab } from './lab';
 
-interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots'; spot: [number, number] }
+interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number] }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120;
 
 type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
@@ -58,6 +58,14 @@ async function perturb(l: Lab, it: Item, seed: number) {
         // soupy: random density inside (Lenia's creatures come out of soups)
         state[(((y % N) + N) % N * N + ((x % N) + N) % N) * S4 + r] = val * (0.3 + 0.7 * rnd());
       }
+    }
+  }
+  if (it.init === 'soup') {
+    // a soup: about 40% of 16-cell blocks filled with random density (Lenia-style)
+    const [r, val] = it.spot;
+    for (let by = 0; by < N; by += 16) for (let bx = 0; bx < N; bx += 16) {
+      if (rnd() > 0.4) continue;
+      for (let y = by; y < by + 16; y++) for (let x = bx; x < bx + 16; x++) state[(y * N + x) * S4 + r] = val * rnd() * 1.25;
     }
   }
   // smooth: a few wrapping waves of random direction; noise (and on spots too): white
