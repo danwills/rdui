@@ -586,9 +586,9 @@ export function randomGenome(force?: string): Genome {
   // and the life-like ones (Gray-Scott's edge) more often than the other classics
   // (no Lenia, since 2026-12-01: Dan doesn't like its sharp features)
   // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova; nova 2 now for nova)
-  // (2026-12-02, Dan: further from Gray-Scott, fewer spinning spirals: SmoothLife's neighbourhoods; and his Smoke and
-  // orbits in the mix)
-  const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.6 ? 'smoothlife' : r < 0.7 ? 'smoke' : r < 0.78 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife'].includes(k))));
+  // (2026-12-02, Dan: further from Gray-Scott, fewer spinning spirals; his Smoke and orbits in the mix; SmoothLife
+  // only a little, as he hasn't liked it much)
+  const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.49 ? 'smoothlife' : r < 0.6 ? pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife'].includes(k))) : r < 0.7 ? 'smoke' : r < 0.78 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife'].includes(k))));
   if (kin === 'lifelike') return lifelike();
   const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' ? 'soup' : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
