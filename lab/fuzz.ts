@@ -12,7 +12,7 @@ import { ALIAS, FLICKER } from './fuzz/interest';
 import { small, flicker } from './fuzz/flicker';
 import { endMove, recur } from './fuzz/motion';
 
-interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number] }
+interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number]; spot2?: [number, number] }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120, INTRO = 240;
 
 type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
@@ -91,11 +91,37 @@ async function perturb(l: Lab, it: Item, seed: number) {
       for (let y = by; y < by + 16; y++) for (let x = bx; x < bx + 16; x++) state[(y * N + x) * S4 + r] = val * rnd() * 1.25;
     }
   }
+  if (it.spot2) {
+    // and a second species' spots on it (solitons in Smoke)
+    const [r, val] = it.spot2;
+    for (let k = 0; k < 24; k++) {
+      const cx = rnd() * N, cy = rnd() * N, rad = 3 + rnd() * 3;
+      for (let y = Math.floor(cy - rad); y <= cy + rad; y++) for (let x = Math.floor(cx - rad); x <= cx + rad; x++)
+        if ((x - cx) ** 2 + (y - cy) ** 2 <= rad * rad) state[(((y % N) + N) % N * N + ((x % N) + N) % N) * S4 + r] = val;
+    }
+  }
+  // walls (a still w): a few soft-edged discs and bars
+  const iw = it.rule.reagents.indexOf('w');
+  if (iw >= 0) {
+    const sh = Array.from({ length: 7 }, (_, k) => ({ bar: k >= 4, cx: rnd() * N, cy: rnd() * N, r: 6 + rnd() * 8, ang: rnd() * Math.PI, len: 30 + rnd() * 60 }));
+    for (let i = 0; i < N * N; i++) {
+      const x = i % N, y = (i - x) / N;
+      let d = Infinity;
+      for (const s of sh) {
+        let dx = x - s.cx, dy = y - s.cy;
+        dx -= N * Math.round(dx / N); dy -= N * Math.round(dy / N);
+        if (!s.bar) d = Math.min(d, Math.hypot(dx, dy) - s.r);
+        else { const c = Math.cos(s.ang), sn = Math.sin(s.ang), t = Math.max(-s.len / 2, Math.min(s.len / 2, dx * c + dy * sn)); d = Math.min(d, Math.hypot(dx - t * c, dy - t * sn) - 2.5); }
+      }
+      state[i * S4 + iw] = 0.5 - 0.5 * Math.tanh(d / 1.5);
+    }
+  }
   // smooth: a few wrapping waves of random direction; noise (and on spots too): white
   const waves = Array.from({ length: 6 }, () => ({ kx: Math.floor(rnd() * 9) - 4, ky: Math.floor(rnd() * 9) - 4, ph: rnd() * 6.283 }));
   for (let i = 0; i < N * N; i++) {
     const x = i % N, y = (i - x) / N;
     for (let r = 0; r < Math.min(R, rest.length); r++) {
+      if (r === iw) continue;
       if (it.rule.reagents[r].startsWith('hz')) {
         // a patchy medium: smooth waves, 0-1
         let h = 0;

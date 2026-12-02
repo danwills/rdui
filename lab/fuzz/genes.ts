@@ -43,6 +43,10 @@ interface Kinetics {
   /** the exact Schrödinger step (wave_cos_, wave_sin_): it takes both FFT channels, so every other laplacian_ is the
    *  9-point stencil, written out */
   wave?: boolean;
+  /** species no transport or modifier touches (walls, the Schrödinger step's ψ) */
+  still?: string[];
+  /** a second species seeded with spots on a soup (solitons in Smoke) */
+  spot2?: [string, number];
   /** the species to seed spots of, and with what */
   spot: [string, number];
   /** each species' typical range (for the Scale: rough, from the rest state and what these systems do), and the
@@ -175,6 +179,32 @@ export const KINETICS: Record<string, Kinetics> = {
     f: { a: '(a2 - a)/timestep', b: '(b2 - b)/timestep', c: '(c2 - c)/timestep' },
     rest: () => [0, 0, 0], D: { a: [0, 0.05], b: [0, 0.05], c: [0, 0.05] }, dt: 1, spot: ['a', 1], range: () => ({ a: [-1, 1], b: [-1, 1], c: [-3, 3] }), rate: '1.0',
   },
+  // Smoke with solitons (2026-12-02, Dan: Smoke properly meeting dots, worms and walls): Smoke as above, and Gray-Scott
+  // in its soliton regime (u, v: dots and worms), and still walls w (drawn at the start, lab/fuzz.ts). The dots stir
+  // the smoke (sv: a turn where v is) and soak it up (wv), so it flows round them; the smoke carries the dots along
+  // its flow (adv: (a, b) as a velocity) and its strength moves their kill rate (km); in the walls the smoke dies
+  // and no dot lives. (F, k where dots and worms stay apart: lower k's labyrinths filled the field, drowning the smoke)
+  smokesol: {
+    species: ['a', 'b', 'c', 'u', 'v', 'w'],
+    p: { cs: [0.1, 0.5], ws: [0.08, 0.2], amp: [1.0, 1.01], sp: [0.1, 1], lps: [0, 0.08], lps2: [-0.12, 0.05], F: [0.03, 0.04], k: [0.0615, 0.065], sv: [-0.6, 0.6], wv: [0, 0.4], adv: [-1, 1], km: [-0.012, 0.012] },
+    still: ['w'], spot2: ['v', 0.5],
+    pre: [
+      'float s2 = 0.70710678;',
+      'float curl = south_a - north_a - east_b + west_b + s2*(south_west_a + south_west_b) + s2*(south_east_a - south_east_b) + s2*(north_west_b - north_west_a) - s2*(north_east_b + north_east_a);',
+      'float turn = cs*sign(curl)*pow(abs(curl), sp) + sv*v;', 'float wds = 2.0 + 4.0*s2;',
+      'float wa = west_a + east_a + s2*(north_west_a + north_east_a + south_east_a + south_west_a) - wds*a;',
+      'float wb = north_b + south_b + s2*(north_west_b + north_east_b + south_east_b + south_west_b) - wds*b;',
+      'float lap_c = (4.0*(north_c + south_c + east_c + west_c) + north_east_c + north_west_c + south_east_c + south_west_c - 20.0*c)/6.0;',
+      'float c2 = north_b - south_b - east_a + west_a + s2*(south_west_a - south_west_b) - s2*(south_east_a + south_east_b) + s2*(north_west_a + north_west_b) + s2*(north_east_b - north_east_a);',
+      'float mag = sqrt(a*a + b*b);', 'float th = atan2(b, a + 1e-7);', 'float keep = (1.0 - wv*v)*(1.0 - w);',
+      'float ta = amp*a + ws*wa - lps*cos(th)*lap_c + lps2*mag*cos(th)*c2;', 'float tb = amp*b + ws*wb - lps*sin(th)*lap_c + lps2*mag*sin(th)*c2;',
+      'float a2 = clamp(keep*(ta*cos(turn) - tb*sin(turn)), -1.0, 1.0);', 'float b2 = clamp(keep*(ta*sin(turn) + tb*cos(turn)), -1.0, 1.0);',
+      'float fl_u = a*0.5*(east_u - west_u) + b*0.5*(north_u - south_u);', 'float fl_v = a*0.5*(east_v - west_v) + b*0.5*(north_v - south_v);',
+    ].join('\n'),
+    f: { a: '(a2 - a)/timestep', b: '(b2 - b)/timestep', c: '(c2 - c)/timestep', u: '-u*v*v + F*(1.0 - u) - adv*fl_u + 0.5*w*(1.0 - u)', v: 'u*v*v - (F + k + km*mag)*v - adv*fl_v - 0.5*w*v', w: '0.0' },
+    rest: () => [0, 0, 0, 1, 0, 0], D: { a: [0, 0.05], b: [0, 0.05], c: [0, 0.05], u: [0.15, 0.22], v: [0.06, 0.11], w: [0, 0] }, dt: 1, spot: ['a', 1],
+    range: () => ({ a: [-1, 1], b: [-1, 1], c: [-3, 3], u: [0, 1], v: [0, 0.6], w: [0, 1] }), rate: '1.0',
+  },
   // Schrödinger (2026-12-02, Dan: further afield): ψ = p + iq takes the exact free step (FFT), then a phase from a
   // saturable self-focusing gf·I/(1 + sat·I) and from a medium m (cm·m: the medium as a refractive index), and a gain
   // gr·(1 - I/i0) less the medium's absorption gl·m, so it's active (a laser's field, not light passing through);
@@ -184,7 +214,7 @@ export const KINETICS: Record<string, Kinetics> = {
   // ripples turn under a radian a step). From its uniform state, which focusing breaks up
   schrod: {
     species: ['p', 'q', 'm'], p: { gf: [-0.2, 0.6], sat: [0, 2], cm: [-0.5, 0.5], gr: [0.01, 0.3], i0: [0.3, 1], gl: [0, 0.3], em: [0.01, 0.3], nu: [0.02, 0.1] }, log: ['gr', 'em', 'nu'],
-    spectral: true, wave: true,
+    spectral: true, wave: true, still: ['p', 'q'],
     pre: [
       'float P0 = wave_cos_p + wave_sin_q;', 'float Q0 = wave_cos_q - wave_sin_p;', 'float I = P0*P0 + Q0*Q0;',
       'float ph = (gf*I/(1.0 + sat*I) + cm*m)*timestep;', 'float gn = exp((gr*(1.0 - I/i0) - gl*m)*timestep);',
@@ -612,9 +642,9 @@ export function randomGenome(force?: string): Genome {
   // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova; nova 2 now for nova)
   // (2026-12-02, Dan: further from Gray-Scott, fewer spinning spirals; his Smoke and orbits in the mix; SmoothLife
   // only a little, as he hasn't liked it much)
-  const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.49 ? 'smoothlife' : r < 0.53 ? 'schrod' : r < 0.6 ? pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod'].includes(k))) : r < 0.7 ? 'smoke' : r < 0.78 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod'].includes(k))));
+  const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.49 ? 'smoothlife' : r < 0.53 ? 'schrod' : r < 0.6 ? pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol'].includes(k))) : r < 0.65 ? 'smoke' : r < 0.7 ? 'smokesol' : r < 0.78 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol'].includes(k))));
   if (kin === 'lifelike') return lifelike();
-  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' ? 'soup' : kin === 'schrod' ? 'soup' : pick(['noise', 'smooth', 'spots'] as const) };
+  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' || kin === 'smokesol' ? 'soup' : kin === 'schrod' ? 'soup' : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };
@@ -633,7 +663,8 @@ export function randomGenome(force?: string): Genome {
   for (const s of K.species) {
     // (julia and nova: mostly plain diffusion, as they live so rarely)
     // (and Smoke mostly its own spreading, SmoothLife plain diffusion, as they were made; ψ only its Schrödinger step)
-    const op = kin === 'schrod' && s !== 'm' ? 'none' : (kin === 'julia' || kin.startsWith('nova') || kin === 'smoothlife') && Math.random() < 0.6 ? 'lap' : kin === 'smoke' && Math.random() < 0.7 ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
+    // (Smoke with solitons: its dots plain diffusion; nothing on still species)
+    const op = K.still?.includes(s) ? 'none' : kin === 'smokesol' && (s === 'u' || s === 'v') ? 'lap' : kin === 'smokesol' && Math.random() < 0.7 ? 'none' : (kin === 'julia' || kin.startsWith('nova') || kin === 'smoothlife') && Math.random() < 0.6 ? 'lap' : kin === 'smoke' && Math.random() < 0.7 ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
     g.tr[s] = { op, o, lit: { ...(g.tr[s]?.lit ?? {}), ...(TRANSPORT[op].lit?.() ?? {}) } };
   }
   const nm = Math.random() < 0.4 ? 0 : Math.random() < 0.7 ? 1 : 2;
@@ -699,8 +730,8 @@ const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * M
 // (in an FFT kinetics' rules, the bilaplacian's transports: it can't share the FFT with kernel_, and bilap swapped
 // for lap kept its negative diffusion, which blew up)
 const FFT_CLASH = new Set(['bilap', 'ch']);
-// (what a transport or modifier may act on: with the Schrödinger step, only the medium, as ψ's step is whole)
-const actOn = (K: Kinetics) => (K.wave ? K.species[K.species.length - 1] : pick(K.species));
+// (what a transport or modifier may act on: not a kinetics' still species, e.g. walls, or ψ, whose step is whole)
+const actOn = (K: Kinetics) => pick(K.species.filter((s) => !K.still?.includes(s)));
 const pickOp = (K: Kinetics) => { for (;;) { const op = pickW(TRANSPORT); if (!(K.spectral && FFT_CLASH.has(op))) return op; } };
 /** Operators since retired (weight 0) swapped for live ones, so children don't carry them on. */
 function unretire(g: Genome) {
@@ -732,7 +763,7 @@ export function cross(a: Genome, b: Genome): Genome {
     for (const [k, v] of Object.entries(y.p)) if (k.endsWith(`_${s}`)) g.p[k] = v;
   }
   const pool = [...x.mods, ...y.mods].filter(() => Math.random() < 0.5).slice(0, 3);
-  g.mods = pool.map((m, i) => ({ ...m, n: i + 1, s: K.wave ? actOn(K) : K.species.includes(m.s) ? m.s : pick(K.species), o: m.o && !K.species.includes(m.o) ? pick(K.species) : m.o, pn: m.pn && K.p[m.pn] ? m.pn : pickParam(K) }));
+  g.mods = pool.map((m, i) => ({ ...m, n: i + 1, s: K.species.includes(m.s) && !K.still?.includes(m.s) ? m.s : actOn(K), o: m.o && !K.species.includes(m.o) ? pick(K.species) : m.o, pn: m.pn && K.p[m.pn] ? m.pn : pickParam(K) }));
   const R = ranges(g);
   const old = [...x.mods, ...y.mods];
   for (const m of g.mods) {
@@ -755,6 +786,9 @@ export function summary(g: Genome) {
 /** The genome as an rdui rule (its rest a guess, which the lab relaxes and the worker writes back). */
 export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   const K = kinOf(g);
+  // (a kinetics' still species, walls or ψ, untouched however breeding has dealt the operators)
+  const still = K.still;
+  if (still) g = { ...g, tr: Object.fromEntries(Object.entries(g.tr).map(([s, t]) => [s, still.includes(s) ? { op: 'none' } : t])), mods: g.mods.filter((m) => !still.includes(m.s) && !(m.o && still.includes(m.o))) };
   // each species' span, for the operators that couple them (v2 genomes; v1 ones as they were made)
   const v2 = (g.v ?? 1) >= 2, kr = K.range?.(g.p) ?? {}, one = (x: number) => (v2 ? f(x) : '1.0');
   const lo = (x: string) => (kr[x] ?? [0, 1])[0], span = (x: string) => { const r = kr[x] ?? [0, 1]; return Math.max(r[1] - r[0], 0.05); };

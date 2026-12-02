@@ -51,11 +51,12 @@ function nextBatch() {
   const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score * spread(db.entries[id]) }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
   // the hunts: slots a batch climbing toward rules of a family that live and move, from the fittest tried so far
-  // (even the rejected: how far each got), now and then a fresh one. One each for Dan's Smoke, Schrödinger and his
+  // (even the rejected: how far each got), now and then a fresh one. One each for Smoke with solitons (Dan's Smoke meeting dots, worms
+  // and walls; plain Smoke lives well enough by itself), Schrödinger and his
   // complex orbits, julia and nova 2 (2026-12-02: without a slot the orbits hardly lived, 6 kept of 54; interest
   // now marks down the spinning spirals they'd made before, as only oscillating). SmoothLife's ended the same day
   // (Dan not taken with it), Lenia's 2026-12-01 (Dan's no)
-  for (const [kins, slots] of [[['smoke'], 1], [['schrod'], 1], [['julia', 'nova2'], 1]]) {
+  for (const [kins, slots] of [[['smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1]]) {
     const fam = Object.values(db.entries).filter((e) => kins.includes(e.genome.kin) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
       if (fam.length < 4 || Math.random() < 0.25) add(randomGenome(pick(kins)), 'hunt');
@@ -97,7 +98,7 @@ for (let done = 0; done < MAX; done++) {
     const rule = compile(e.genome, e.id);
     try { R.compileRule(rule); } catch (err) { e.status = 'error'; e.reason = 'compile: ' + err.message.slice(0, 200); count('error'); continue; }
     const K = kinOf(e.genome);
-    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]] });
+    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]] });
   }
   write(path.join(DB, 'batch.json'), { items });
   status({ state: 'running', batch: batch.map((e) => e.id), origins: batch.map((e) => e.origin), batches: db.batches });
