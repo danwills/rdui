@@ -29,14 +29,16 @@ const db = read(path.join(DB, 'db.json'), { next: 1, entries: {}, reqDone: 0, ba
 function nextBatch() {
   const rt = read(path.join(DB, 'ratings.json'), { ratings: {}, requests: [] });
   const out = [];
-  const add = (genome, origin, parents = []) => {
+  const add = (genome, origin, parents = [], extra = {}) => {
     const id = `f${db.next++}`;
-    out.push({ id, genome, origin, parents, at: Date.now(), summary: summary(genome) });
+    out.push({ id, genome, origin, parents, at: Date.now(), summary: summary(genome), ...extra });
   };
   const has = (id) => !!id && !!db.entries[id];
   for (; db.reqDone < rt.requests.length && out.length < BATCH; db.reqDone++) {
     const q = rt.requests[db.reqDone];
     if (q.type === 'more' && has(q.id)) for (let i = 0; i < 3; i++) add(mutate(db.entries[q.id].genome, i === 0 ? 0.5 : 1), 'more', [q.id]);
+    // (⏩ longer: the same rule from the same start, in its colours, 4× as long)
+    if (q.type === 'longer' && has(q.id)) { const p = db.entries[q.id]; add(p.genome, 'longer', [q.id], { frames: 480, seed: p.seed ?? Number(q.id.slice(1)), hue: p.hue }); }
     if (q.type === 'breed' && has(q.a) && has(q.b)) for (let i = 0; i < 2; i++) add(cross(db.entries[q.a].genome, db.entries[q.b].genome), 'breed', [q.a, q.b]);
   }
   // (older ones' measures worked out since: their morph, the interest that gives, alias)
@@ -98,7 +100,7 @@ for (let done = 0; done < MAX; done++) {
     const rule = compile(e.genome, e.id);
     try { R.compileRule(rule); } catch (err) { e.status = 'error'; e.reason = 'compile: ' + err.message.slice(0, 200); count('error'); continue; }
     const K = kinOf(e.genome);
-    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]] });
+    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, hue: e.hue });
   }
   write(path.join(DB, 'batch.json'), { items });
   status({ state: 'running', batch: batch.map((e) => e.id), origins: batch.map((e) => e.origin), batches: db.batches });
@@ -112,7 +114,7 @@ for (let done = 0; done < MAX; done++) {
   for (const r of res) {
     const e = db.entries[r.id];
     if (!e) continue;
-    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp, morph: r.morph, ranges: r.ranges, intro: r.intro, alias: r.alias, flicker: r.flicker, endMove: r.endMove, recur: r.recur });
+    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp, morph: r.morph, ranges: r.ranges, intro: r.intro, alias: r.alias, flicker: r.flicker, endMove: r.endMove, recur: r.recur, hue: r.hue });
     if (r.status === 'kept') e.interest = interest(r);
     count(e.status === 'kept' ? `kept ${e.kind}` : e.status === 'rejected' ? String(e.reason).replace(/ by \d+| \(.*\)/g, '') : 'error');
     if (e.status !== 'kept') continue;

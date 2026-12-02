@@ -55,7 +55,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 <div id="paused"><span id="pausedby">⏸ the worker is paused: no new clips</span><button id="unpause">▶ resume</button></div>
 <div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><pre id="pfx"></pre>
 <div id="pbar"><button class="big" id="pprev" title="previous (←)">⏮</button><button class="big" id="pnext" title="next (→)">⏭</button>
-<span id="prate"></span><button id="pmore" title="three mutants of this, next batch (m)">🧬 more</button><button id="pbreed" title="pick this, then another to breed them (b)">⚭ breed</button>
+<span id="prate"></span><button id="pmore" title="three mutants of this, next batch (m)">🧬 more</button><button id="pbreed" title="pick this, then another to breed them (b)">⚭ breed</button><button id="plonger" title="this again from the same start, 4× as long, next batch (l)">⏩ longer</button>
 <a id="prule"><button title="this as an rdui rule: My rules → import">⤓ rule</button></a><button id="pfxb" title="the formula (f)">{ }</button>
 <input class="note" id="pnote" placeholder="note…"><label title="move on by itself after 3 loops"><input type="checkbox" id="pauto"> auto-next</label>
 <span id="pinfo"><span class="id" id="pid"></span> <span class="kind" id="pkind"></span><div class="sum" id="psum"></div></span>
@@ -85,12 +85,13 @@ function card(e) {
     row.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', +x.dataset.s === ns)); c.classList.toggle('done', !fits(e)); }; return b; };
   row.append(rate(2, '❤️', 'love: bred from most'), rate(1, '👍', 'like: bred from'), rate(-1, '👎', 'no'), rate(-2, '🙈', 'hide'));
   const more = document.createElement('button'); more.textContent = '🧬 more'; more.title = 'three mutants of this, next batch'; more.onclick = async () => { await api('more', { id: e.id }); data.waiting.push(e.id); c.classList.add('done'); more.textContent = '🧬 asked'; more.disabled = true; };
+  const longer = document.createElement('button'); longer.textContent = '⏩ longer'; longer.title = 'this again from the same start, 4× as long, next batch'; longer.onclick = async () => { await api('longer', { id: e.id }); longer.textContent = '⏩ asked'; longer.disabled = true; };
   const breed = document.createElement('button'); breed.className = 'brd'; breed.textContent = breedFrom === e.id ? '⚭ with…' : '⚭ breed'; breed.title = 'pick this, then another to breed them (two children, next batch)';
   breed.onclick = async () => { if (!breedFrom) breedFrom = e.id; else if (breedFrom === e.id) breedFrom = null; else { await api('breed', { a: breedFrom, b: e.id }); breedFrom = null; } marks(); };
   const rule = document.createElement('a'); rule.href = '/api/rule/' + e.id; rule.download = 'fuzz-' + e.id + '.json'; rule.innerHTML = '<button title="this as an rdui rule: My rules → import">⤓ rule</button>';
   const fx = document.createElement('button'); fx.textContent = '{ }'; fx.title = 'the formula';
   fx.onclick = async () => { const p = c.querySelector('pre'); if (p) { p.remove(); return; } const r = await (await fetch('/api/rule/' + e.id)).json(); const pre = document.createElement('pre'); pre.textContent = r.formula + '\\n\\n' + r.params.map((q) => q.name + ' = ' + (+q.value.toPrecision(4))).join('  '); c.append(pre); };
-  row.append(more, breed, rule, fx);
+  row.append(more, longer, breed, rule, fx);
   const note = document.createElement('input'); note.className = 'note'; note.placeholder = 'note…'; note.value = data.ratings[e.id]?.note ?? '';
   note.onchange = () => api('rate', { id: e.id, score: score(e.id) ?? 0, note: note.value });
   m.append(row, note); c.append(m);
@@ -144,7 +145,7 @@ function show() {
   $('#psum').textContent = e.summary;
   $('#prule').href = '/api/rule/' + e.id; $('#prule').download = 'fuzz-' + e.id + '.json';
   $('#pnote').value = data.ratings[e.id]?.note ?? '';
-  $('#pmore').textContent = '🧬 more';
+  $('#pmore').textContent = '🧬 more'; $('#plonger').textContent = '⏩ longer';
   $('#pbreed').textContent = breedFrom === e.id ? '⚭ with…' : breedFrom ? '⚭ with ' + breedFrom : '⚭ breed';
   $('#pfx').classList.remove('show');
   const sc = score(e.id);
@@ -167,6 +168,7 @@ for (const ev of ['keydown', 'mousemove', 'mousedown', 'wheel', 'touchstart']) d
 pv.addEventListener('timeupdate', () => { if (pv.currentTime < 0.2 && pv.dataset.t > pv.duration - 0.5) { loops++; if ($('#pauto').checked && loops >= 3) step(1); } pv.dataset.t = pv.currentTime; });
 $('#pprev').onclick = () => step(-1); $('#pnext').onclick = () => step(1); $('#pclose').onclick = closePlayer;
 $('#pmore').onclick = async () => { await api('more', { id: plist[pi].id }); data.waiting.push(plist[pi].id); stale = true; $('#pmore').textContent = '🧬 asked'; };
+$('#plonger').onclick = async () => { await api('longer', { id: plist[pi].id }); $('#plonger').textContent = '⏩ asked'; };
 $('#pbreed').onclick = async () => { const id = plist[pi].id; if (!breedFrom) breedFrom = id; else if (breedFrom === id) breedFrom = null; else { await api('breed', { a: breedFrom, b: id }); breedFrom = null; $('#pbreed').textContent = '⚭ asked'; return; } show(); };
 $('#pfxb').onclick = async () => { const p = $('#pfx'); if (p.classList.toggle('show')) { const r = await (await fetch('/api/rule/' + plist[pi].id)).json(); p.textContent = r.formula + '\\n\\n' + r.params.map((q) => q.name + ' = ' + (+q.value.toPrecision(4))).join('  '); } };
 $('#pnote').onchange = () => { const e = plist[pi]; data.ratings[e.id] = { ...data.ratings[e.id], score: score(e.id) ?? 0, note: $('#pnote').value }; api('rate', { id: e.id, score: score(e.id) ?? 0, note: $('#pnote').value }); stale = true; };
@@ -174,7 +176,7 @@ $('#playall').onclick = () => openPlayer();
 document.addEventListener('keydown', (k) => {
   if (!playerOpen() || k.target.tagName === 'INPUT') return;
   const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: closePlayer, '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2),
-    m: () => $('#pmore').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), ' ': () => (pv.paused ? pv.play() : pv.pause()) }[k.key];
+    m: () => $('#pmore').click(), l: () => $('#plonger').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), ' ': () => (pv.paused ? pv.play() : pv.pause()) }[k.key];
   if (a) { k.preventDefault(); a(); }
 });
 // leaving fullscreen (esc in the browser) closes the player too
@@ -279,6 +281,7 @@ http.createServer(async (req, res) => {
         rt.ratings[b.id] = { ...rt.ratings[b.id], score: b.score ?? 0, at: Date.now(), ...(b.note !== undefined ? { note: b.note } : {}) };
         write('ratings.json', rt);
       } else if (url.pathname === '/api/more' && b.id) { rt.requests.push({ type: 'more', id: b.id, at: Date.now() }); write('ratings.json', rt); }
+      else if (url.pathname === '/api/longer' && b.id) { rt.requests.push({ type: 'longer', id: b.id, at: Date.now() }); write('ratings.json', rt); }
       else if (url.pathname === '/api/breed' && b.a && b.b) { rt.requests.push({ type: 'breed', a: b.a, b: b.b, at: Date.now() }); write('ratings.json', rt); }
       else if (url.pathname === '/api/pause') fs.writeFileSync(path.join(DB, 'pause'), '');
       else if (url.pathname === '/api/resume') fs.rmSync(path.join(DB, 'pause'), { force: true });

@@ -4,7 +4,7 @@
 // the keepers a short clip's frames saved (every reagent in a colour of its own, at a steps/frame that shows it moving)
 // to lab/out/fuzz/<id>/f0000.jpg…, after an intro of its start (Dan, 2026-12-02: keep the frames from the start that
 // were thrown away, and not sped up): the warm-up and probe again from the same seed, at the clip's steps/frame, all of
-// them if they fit in INTRO frames (spf 10 and up), else its first INTRO frames and then a cut to the clip
+// them (Dan, the same day: no jump from the start to well on; slow ones get a long intro, 2400 frames at 1 step/frame)
 import type { RuleDef } from '../src/rule';
 import { makeLab, gpu, log, type Lab } from './lab';
 import { grey, morph } from './fuzz/morph';
@@ -12,8 +12,9 @@ import { ALIAS, FLICKER } from './fuzz/interest';
 import { small, flicker } from './fuzz/flicker';
 import { endMove, recur } from './fuzz/motion';
 
-interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number]; spot2?: [number, number] }
-const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120, INTRO = 240;
+// (frames, seed, hue: a longer run of a kept clip, Dan's ⏩ longer: from its seed, in its colours)
+interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; hue?: number }
+const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120;
 
 type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
 function stats(st: Float32Array, S4: number, R: number): Stats {
@@ -228,7 +229,8 @@ export default async function (cfg: { batch: string }) {
       const err = await d.popErrorScope();
       if (err) { out.push({ ...res, status: 'error', reason: 'shader: ' + err.message.slice(0, 200) }); log(`${it.id} shader error`); continue; }
       res.rest = l.rule.rest;
-      await perturb(l, it, Number(it.id.replace(/\D/g, '')) || 1);
+      const seed = it.seed ?? (Number(it.id.replace(/\D/g, '')) || 1);
+      await perturb(l, it, seed);
       const S4 = l.layout.S * 4;
       // warm up, watching for a blow-up
       let s: Stats = [], st: Float32Array<ArrayBufferLike> = new Float32Array(0), bad = '';
@@ -265,15 +267,17 @@ export default async function (cfg: { batch: string }) {
       if (ch < 0.02) { out.push({ ...res, status: 'rejected', reason: `steady (${ch.toFixed(4)})` }); log(`${it.id} steady`); continue; }
       // steps a frame: about 4% of a reagent's spread changing each frame (static ones, slowly coarsening, at 100)
       const spf = Math.max(1, Math.min(100, Math.round((PROBE * 0.04) / Math.max(ch, 1e-6))));
-      const hue0 = Math.random();
+      const hue0 = it.hue ?? Math.random();
+      res.hue = +hue0.toFixed(4);
       const chans = live.map(({ x, r }, k) => ({ r, lo: x.lo, hi: x.hi > x.lo ? x.hi : x.lo + 1e-6, c: hueRgb((hue0 + k / live.length) % 1) }));
       let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0, hv: 0, hp: 0 }, mid: Float32Array<ArrayBufferLike> = new Float32Array(0), midS: Stats = [];
       const greys: Float32Array[] = [], smalls: Float32Array[] = [], fname = (i: number) => `${it.id}/f${String(i).padStart(4, '0')}.jpg`;
       // (the intro's frames, made last for keepers only, come first)
-      const intro = Math.min(INTRO, Math.ceil((WARM + PROBE) / spf));
-      for (let fi = 0; fi < FRAMES; fi++) {
+      const intro = Math.ceil((WARM + PROBE) / spf);
+      const NF = it.frames ?? FRAMES;
+      for (let fi = 0; fi < NF; fi++) {
         const img = await frame(l, S4, chans, fname(intro + fi));
-        if (fi % 30 === 29 || fi === FRAMES - 1) greys.push(grey(img.data, N));
+        if (fi % 30 === 29 || fi === NF - 1) greys.push(grey(img.data, N));
         smalls.push(small(img.data, N));
         if (fi === 60) {
           // the still: dull ones are dropped here
@@ -301,12 +305,14 @@ export default async function (cfg: { batch: string }) {
       if (!lateBad) { res.flicker = +flicker(smalls).toFixed(4); if ((res.flicker as number) > FLICKER) lateBad = `flickery (${res.flicker})`; }
       // (and how still its end is, and whether it only oscillates: for interest, lab/fuzz/motion.ts)
       if (!lateBad) { res.endMove = +endMove(smalls).toFixed(4); res.recur = +recur(smalls).toFixed(4); }
+      // (a longer run is kept however it ends, short of blowing up: how it ends is what was asked for)
+      if (it.frames && lateBad && !/^blew up/.test(lateBad)) { log(`${it.id} (longer) ${lateBad}: kept`); lateBad = ''; }
       if (lateBad) { out.push({ ...res, status: 'rejected', reason: lateBad }); log(`${it.id} ${lateBad}`); continue; }
       // the intro: from the same seed again, at the clip's speed
       {
         const l2 = await makeLab(it.rule, N, {}, 'rest');
         try {
-          await perturb(l2, it, Number(it.id.replace(/\D/g, '')) || 1);
+          await perturb(l2, it, seed);
           for (let fi = 0; fi < intro; fi++) { await frame(l2, S4, chans, fname(fi)); await l2.run(spf); }
         } finally { l2.sim.destroy(); }
       }
