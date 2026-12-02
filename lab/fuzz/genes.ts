@@ -222,8 +222,8 @@ export function kinOf(g: Genome): Kinetics {
     const rateA = A.rate ?? 'gam', rateB = rename(B.rate ?? 'gam', m);
     (g.x!.couple ?? []).forEach((c, i) => {
       const [t, e] = c.split('|');
-      p[`h${i}`] = g.v === 2 ? [-1, 1] : [-0.3, 0.3];
-      if (g.v !== 2) { fs[t] = `${fs[t]} + h${i}*(${e})`; return; }
+      p[`h${i}`] = (g.v ?? 1) >= 2 ? [-1, 1] : [-0.3, 0.3];
+      if ((g.v ?? 1) < 2) { fs[t] = `${fs[t]} + h${i}*(${e})`; return; }
       // (from the genome's params where it has them yet, else their ranges' middles)
       const rg = range({ ...Object.fromEntries(Object.keys(p).map((k) => [k, (p[k][0] + p[k][1]) / 2])), ...g.p });
       const cen = (x: string) => { const [lo, hi] = rg[x] ?? [0, 1]; return `(${by(f(2 / Math.max(hi - lo, 0.05)))}${less(x, (lo + hi) / 2)})`; };
@@ -515,7 +515,7 @@ export function randomGenome(force?: string): Genome {
   // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova; nova 2 now for nova)
   const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.58 ? 'gsedge' : r < 0.7 ? 'lifelike' : r < 0.8 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => k !== 'lenia' && k !== 'nova')));
   if (kin === 'lifelike') return lifelike();
-  const g: Genome = { v: 2, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
+  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };
@@ -547,7 +547,7 @@ export function randomGenome(force?: string): Genome {
 
 /** A child: params jittered, and now and then an operator swapped or a modifier added or dropped. */
 export function mutate(parent: Genome, strength = 1): Genome {
-  const g: Genome = unretire({ ...structuredClone(parent), v: 2 }), K = kinOf(g);
+  const g: Genome = unretire({ ...structuredClone(parent), v: 3 }), K = kinOf(g);
   const r = Math.random();
   if (g.kin === 'tree' && Math.random() < 0.25 * strength) {
     // a new expression in place of one of a species'
@@ -616,7 +616,7 @@ function unretire(g: Genome) {
 /** A child of two: one's kinetics, each species' transport from either (where the species match), modifiers pooled. */
 export function cross(a: Genome, b: Genome): Genome {
   const [x, y] = Math.random() < 0.5 ? [a, b] : [b, a];
-  const g: Genome = unretire({ ...structuredClone(x), v: 2 }), K = kinOf(g);
+  const g: Genome = unretire({ ...structuredClone(x), v: 3 }), K = kinOf(g);
   // two trees over the same species: swap some expressions too
   if (g.kin === 'tree' && y.kin === 'tree' && Object.keys(y.x!.trees!).length === K.species.length) for (const s of K.species) if (y.x!.trees![s] && Math.random() < 0.5) g.x!.trees![s] = [...y.x!.trees![s]];
   for (const s of K.species) if (y.tr[s] && Math.random() < 0.5 && !g.kin.startsWith('poly')) {
@@ -650,7 +650,7 @@ export function summary(g: Genome) {
 export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   const K = kinOf(g);
   // each species' span, for the operators that couple them (v2 genomes; v1 ones as they were made)
-  const v2 = g.v === 2, kr = K.range?.(g.p) ?? {}, one = (x: number) => (v2 ? f(x) : '1.0');
+  const v2 = (g.v ?? 1) >= 2, kr = K.range?.(g.p) ?? {}, one = (x: number) => (v2 ? f(x) : '1.0');
   const lo = (x: string) => (kr[x] ?? [0, 1])[0], span = (x: string) => { const r = kr[x] ?? [0, 1]; return Math.max(r[1] - r[0], 0.05); };
   const k: Scale = {
     v2, sp: (x) => one(span(x)), lo: (x) => (v2 ? f(lo(x)) : '0.0'), inv: (x) => one(1 / span(x)), sq: (x) => one(span(x) ** 2), isq: (x) => one(span(x) ** -2),
@@ -668,6 +668,14 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
       const terms = Object.entries(lit).filter(([k]) => /^m\d/.test(k)).map(([k, v]) => `c${k.slice(1)}_${s}*${mono[v]}`);
       R[s] = `gam*(${terms.join(' + ') || '0.0'} - c${s}*${s}*${s}*${s})`;
     } else R[s] = K.f[s];
+  }
+  // v3 (2026-12-02): the orbits' safety clamp, (clamp(s, lo, hi) - s)/timestep, held out of the reaction the modifiers
+  // see and added to the step as it is: saturated or conserved (moved around by a Laplacian) as if chemistry, its slope
+  // of 1 made a grid-scale instability (f8632's aliased fronts)
+  const hold: Record<string, string> = {};
+  if ((g.v ?? 1) >= 3) for (const s of K.species) {
+    const clamp = /\s*\+\s*\(clamp\((\w+), (-?[\d.]+), (-?[\d.]+)\) - \1\)\/timestep/g;
+    R[s] = R[s].replace(clamp, (m) => { hold[s] = (hold[s] ? hold[s] + ' + ' : '') + m.replace(/^\s*\+\s*/, ''); return ''; });
   }
   // modifiers on the reactions and their extra species
   const extra: Record<string, string> = {}, extraTerms: Record<string, string[]> = {};
@@ -733,11 +741,12 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
     } else if (tm) extra[`tg${tm.n}`] = `delta_tg${tm.n} = 0.0;`;
     const rhs = [T[s], R[s], ...(extraTerms[s] ?? [])].filter((x) => x && x !== '0.0').join(' + ') || '0.0';
     const q = inertia.get(s), im = g.mods.find((m) => (m.op === 'inertia' || m.op === 'wave') && m.s === s);
-    if (q && im!.op === 'wave') lines.push(`float a${q} = ${rhs} - gv${im!.n}*${q};`, `delta_${q} = a${q};`, `delta_${s} = ${q} + timestep*a${q};`);
+    const h = hold[s] ? ` + ${hold[s]}` : '';
+    if (q && im!.op === 'wave') lines.push(`float a${q} = ${rhs} - gv${im!.n}*${q};`, `delta_${q} = a${q};`, `delta_${s} = ${q} + timestep*a${q}${h};`);
     else if (q) {
       const gi = `gi${im!.n}`;
-      lines.push(`delta_${s} = ${q};`, `delta_${q} = ${rhs} - ${gi}*${q};`);
-    } else lines.push(`delta_${s} = ${rhs};`);
+      lines.push(`delta_${s} = ${q}${h};`, `delta_${q} = ${rhs} - ${gi}*${q};`);
+    } else lines.push(`delta_${s} = ${rhs}${h};`);
   }
   lines.push(...Object.values(extra));
   // params: timestep, then every gene's (its range for the sliders, widened a little)

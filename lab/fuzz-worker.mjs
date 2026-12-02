@@ -8,7 +8,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import * as R from '../src/rule.ts';
 import { randomGenome, mutate, cross, compile, summary, kinOf, RETIRED, RETIRED_KIN } from './fuzz/genes.ts';
-import { interest } from './fuzz/interest.ts';
+import { interest, aliased } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const DB = path.join(here, 'out', 'fuzz-db'), CLIPS = path.join(DB, 'clips'), FRAMES = path.join(here, 'out', 'fuzz');
@@ -37,14 +37,17 @@ function nextBatch() {
     if (q.type === 'more' && has(q.id)) for (let i = 0; i < 3; i++) add(mutate(db.entries[q.id].genome, i === 0 ? 0.5 : 1), 'more', [q.id]);
     if (q.type === 'breed' && has(q.a) && has(q.b)) for (let i = 0; i < 2; i++) add(cross(db.entries[q.a].genome, db.entries[q.b].genome), 'breed', [q.a, q.b]);
   }
-  // (not a retired kinetics: no operator to swap out there)
+  // (older ones' measures worked out since: their morph, the interest that gives, alias)
+  const ex = read(path.join(DB, 'extra.json'), {}), al = (e) => aliased(e, ex[e.id]?.alias);
+  // (not a retired kinetics: no operator to swap out there. Aliased ones Dan liked still count: his say over the
+  // measure's; the automatic picks below leave them out)
   const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
   // the hunts: slots a batch climbing toward rules of a family that live and move, from the fittest tried so far
   // (even the rejected: how far each got), now and then a fresh one. Two for Dan's complex orbits (julia, nova 2:
   // mostly they settle into one even oscillation, which reads as flat). (Lenia's hunt ended 2026-12-01: Dan's no)
   for (const [kins, slots] of [[['julia', 'nova2'], 2]]) {
-    const fam = Object.values(db.entries).filter((e) => kins.includes(e.genome.kin) && e.status).map((e) => ({ e, f: huntFit(e) })).sort((a, b) => b.f - a.f).slice(0, 12);
+    const fam = Object.values(db.entries).filter((e) => kins.includes(e.genome.kin) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
       if (fam.length < 4 || Math.random() < 0.25) add(randomGenome(pick(kins)), 'hunt');
       else { const p = pick(fam.slice(0, Math.random() < 0.6 ? 4 : 12)).e; add(mutate(p.genome, fam[0].f > 1 ? 0.6 : 1), 'hunt', [p.id]); }
@@ -52,8 +55,8 @@ function nextBatch() {
   }
   // the most interesting keepers (by the lab's look at them), bred from a little whether rated or not
   // (older ones' interest with their morph, from extra.json)
-  const ex = read(path.join(DB, 'extra.json'), {}), iof = (e) => (ex[e.id]?.morph !== undefined ? ex[e.id].interest : e.interest);
-  const top = Object.values(db.entries).filter((e) => e.status === 'kept' && iof(e) && !RETIRED.test(e.summary) && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => iof(b) - iof(a)).slice(0, 20);
+  const iof = (e) => (ex[e.id]?.morph !== undefined ? ex[e.id].interest : e.interest);
+  const top = Object.values(db.entries).filter((e) => e.status === 'kept' && iof(e) && !RETIRED.test(e.summary) && !al(e) && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => iof(b) - iof(a)).slice(0, 20);
   while (out.length < BATCH) {
     const r = Math.random();
     if (top.length >= 5 && Math.random() < 0.2) { const p = pick(top).id; add(mutate(db.entries[p].genome), 'auto', [p]); }
@@ -97,7 +100,7 @@ for (let done = 0; done < MAX; done++) {
   for (const r of res) {
     const e = db.entries[r.id];
     if (!e) continue;
-    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp, morph: r.morph, ranges: r.ranges });
+    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp, morph: r.morph, ranges: r.ranges, intro: r.intro, alias: r.alias });
     if (r.status === 'kept') e.interest = interest(r);
     count(e.status === 'kept' ? `kept ${e.kind}` : e.status === 'rejected' ? String(e.reason).replace(/ by \d+| \(.*\)/g, '') : 'error');
     if (e.status !== 'kept') continue;
@@ -105,7 +108,8 @@ for (let done = 0; done < MAX; done++) {
     const src = path.join(FRAMES, e.id);
     const enc = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '24', '-i', path.join(src, 'f%04d.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '24', '-movflags', '+faststart', path.join(CLIPS, `${e.id}.mp4`)], { encoding: 'utf8' });
     if (enc.status !== 0) { e.status = 'error'; e.reason = 'ffmpeg: ' + enc.stderr.slice(0, 200); continue; }
-    fs.copyFileSync(path.join(src, 'f0060.jpg'), path.join(CLIPS, `${e.id}.jpg`));
+    // (past the intro of its start, if it has one)
+    fs.copyFileSync(path.join(src, `f${String((r.intro ?? 0) + 60).padStart(4, '0')}.jpg`), path.join(CLIPS, `${e.id}.jpg`));
   }
   db.batches++;
   write(path.join(DB, 'db.json'), db);

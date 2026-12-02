@@ -6,3 +6,11 @@ export function interest(r: { het?: number; sharp?: number; morph?: number }) {
   const base = (r.het ?? 0) * Math.min((r.sharp ?? 0) / 0.2, 1.5);
   return r.morph === undefined ? base : base * Math.max(0.15, Math.min(1, r.morph / MORPH_FULL));
 }
+
+// Aliased (Dan, 2026-12-02: aliasy fronts): its detail mostly at the grid's own scale, a numerical instability held
+// in by a clamp or a tanh (f8632's family: conserve on nova 2's clamp). lab/fuzz.ts measures alias on the state
+// (rejecting over ALIAS); older clips have it from their mp4s (lab/fuzz-alias.mjs, in extra.json), which read lower.
+export const ALIAS = 0.15, ALIAS_CLIP = 0.2;
+export function aliased(e: { alias?: number }, clip?: number) {
+  return e.alias !== undefined ? e.alias > ALIAS : clip !== undefined && clip > ALIAS_CLIP;
+}

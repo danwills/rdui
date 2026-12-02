@@ -6,6 +6,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { compile, RETIRED } from './fuzz/genes.ts';
+import { aliased } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const DB = path.join(here, 'out', 'fuzz-db'), CLIPS = path.join(DB, 'clips');
@@ -38,6 +39,8 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 #pbar .big { font-size: 18px; padding: 4px 12px; } #pinfo { flex: 1 1 300px; min-width: 0; } #pinfo .sum { font-size: 12px; } #pbar .note { width: 220px; }
 #pfx { position: absolute; left: 12px; top: 12px; max-width: min(640px, 90vw); max-height: 70vh; opacity: 0.92; display: none; } #pfx.show { display: block; }
 #pkeys { color: var(--dim); font-size: 11px; }
+#paused { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: none; align-items: center; justify-content: center; gap: 16px; padding: 14px; background: #ffcc66; color: #1a1300; font-size: 18px; font-weight: bold; box-shadow: 0 -4px 24px #000a; }
+#paused.on { display: flex; } #paused button { font-size: 16px; padding: 6px 16px; background: #1a1300; color: #ffcc66; border-color: #1a1300; }
 </style>
 <header><b>rdui fuzz</b><span id="stat">…</span>
 <label>show <select id="filter"><option value="new">unrated</option><option value="liked">liked</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
@@ -46,6 +49,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 <label title="only the clip under the mouse plays (lighter on the GPU)"><input type="checkbox" id="hoverplay"> play on hover</label>
 <button id="fresh" style="visibility: hidden" title="add the new clips (the grid only changes when asked, so nothing moves under the mouse)">⟳ new</button><button id="pause">pause</button><span class="reasons" id="reasons"></span></header>
 <div id="grid"></div>
+<div id="paused"><span id="pausedby">⏸ the worker is paused: no new clips</span><button id="unpause">▶ resume</button></div>
 <div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><pre id="pfx"></pre>
 <div id="pbar"><button class="big" id="pprev" title="previous (←)">⏮</button><button class="big" id="pnext" title="next (→)">⏭</button>
 <span id="prate"></span><button id="pmore" title="three mutants of this, next batch (m)">🧬 more</button><button id="pbreed" title="pick this, then another to breed them (b)">⚭ breed</button>
@@ -177,7 +181,10 @@ async function load(redraw = true) {
   const st = data.status, kept = data.entries.filter((e) => e.status === 'kept').length;
   $('#stat').textContent = (st.state ?? 'no worker') + ' · ' + data.entries.length + ' tried, ' + kept + ' kept · batch ' + (st.batches ?? 0) + (st.at ? ' · ' + Math.round((Date.now() - st.at) / 1000) + ' s ago' : '');
   $('#reasons').textContent = Object.entries(data.counts ?? {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join(' · ');
-  $('#pause').textContent = st.state === 'paused' ? 'resume' : 'pause';
+  $('#pause').textContent = data.paused ? '▶ resume' : '⏸ pause';
+  // (a banner at the bottom while paused, over the grid rather than moving it)
+  $('#paused').classList.toggle('on', !!data.paused);
+  $('#pausedby').textContent = '⏸ the worker is paused (' + (data.paused === 'you' ? 'by you' : data.paused) + '): no new clips';
   if (redraw) return render();
   // (otherwise only a count of what's new, for ⟳)
   const n = shown().filter((e) => !known.has(e.id)).length;
@@ -185,7 +192,8 @@ async function load(redraw = true) {
 }
 $('#fresh').onclick = () => { render(); window.scrollTo(0, 0); };
 $('#filter').onchange = render; $('#sort').onchange = render;
-$('#pause').onclick = async () => { await api(data.status.state === 'paused' ? 'resume' : 'pause', {}); setTimeout(() => load(false), 300); };
+$('#pause').onclick = async () => { if (!data.paused && !confirm('Pause the worker? (no new clips till it is resumed)')) return; await api(data.paused ? 'resume' : 'pause', {}); setTimeout(() => load(false), 300); };
+$('#unpause').onclick = async () => { await api('resume', {}); setTimeout(() => load(false), 300); };
 load();
 // new clips: counted on ⟳, the grid left as it is till that's pressed (Dan: it moving as they came in was asking
 // for a click on the wrong clip)
@@ -211,6 +219,8 @@ http.createServer(async (req, res) => {
       const retired = read('retired.json', {});
       // (orbit, and the anisotropic ones: Dan's an instant no)
       for (const e of entries) if (RETIRED.test(e.summary)) retired[e.id] = 'operator';
+      // (aliased: its detail at the grid's scale, from the lab or, for older ones, extra.json)
+      for (const e of entries) if (e.status === 'kept' && aliased(db.entries[e.id], extra[e.id]?.alias)) retired[e.id] = 'aliased';
       // (Dan: dynamic patterns only, for this trial)
       for (const e of entries) if (e.kind === 'static' || (e.status === 'kept' && e.change < 0.02)) retired[e.id] = 'steady';
       // waiting on more: asked for (🧬), and its three mutants not all run yet (Dan: out of the list till then)
@@ -219,7 +229,9 @@ http.createServer(async (req, res) => {
         const done = entries.filter((e) => e.origin === 'more' && e.parents[0] === q.id && e.at >= q.at && e.status).length;
         if (done < 3) waiting.push(q.id);
       }
-      return json(res, { entries, counts: db.counts, ratings: rt.ratings, status: read('status.json', {}), retired, waiting });
+      // (paused: the pause file, which says who by: empty for this page's button)
+      const pf = path.join(DB, 'pause'), paused = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8').trim() || 'you' : null;
+      return json(res, { entries, counts: db.counts, ratings: rt.ratings, status: read('status.json', {}), retired, waiting, paused });
     }
     const m = url.pathname.match(/^\/api\/rule\/(f\d+)$/);
     if (m) {
