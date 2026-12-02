@@ -3,16 +3,15 @@
 // perturbed (noise, smooth noise or spots), screened (blown up, flat, white noise: dropped), its speed measured, and for
 // the keepers a short clip's frames saved (every reagent in a colour of its own, at a steps/frame that shows it moving)
 // to lab/out/fuzz/<id>/f0000.jpg…, after an intro of its start (Dan, 2026-12-02: keep the frames from the start that
-// were thrown away): the warm-up and probe as a time-lapse from the seed, its frames closest together at first
+// were thrown away, and not sped up): the warm-up and probe again from the same seed, at the clip's steps/frame, all of
+// them if they fit in INTRO frames (spf 10 and up), else its first INTRO frames and then a cut to the clip
 import type { RuleDef } from '../src/rule';
 import { makeLab, gpu, log, type Lab } from './lab';
 import { grey, morph } from './fuzz/morph';
 import { ALIAS } from './fuzz/interest';
 
 interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number] }
-const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120, INTRO = 48;
-// (the intro's snapshots, in steps: 0, 1, 4, 9 ... toward WARM + PROBE)
-const INTRO_AT = Array.from({ length: INTRO }, (_, i) => Math.round((WARM + PROBE) * (i / INTRO) ** 2));
+const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120, INTRO = 240;
 
 type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
 function stats(st: Float32Array, S4: number, R: number): Stats {
@@ -205,19 +204,10 @@ export default async function (cfg: { batch: string }) {
       const S4 = l.layout.S * 4;
       // warm up, watching for a blow-up
       let s: Stats = [], st: Float32Array<ArrayBufferLike> = new Float32Array(0), bad = '';
-      // (stepping n on, with the intro's snapshots taken on the way)
-      const snaps: Float32Array[] = [], lab = l;
-      let at = 0;
-      const snap = async () => { while (snaps.length < INTRO && INTRO_AT[snaps.length] <= at) snaps.push((await lab.sim.readRegion(0, 0, N, N)).state.slice()); };
-      const go = async (n: number) => {
-        const end = at + n;
-        await snap();
-        while (at < end) { const next = snaps.length < INTRO ? Math.min(end, INTRO_AT[snaps.length]) : end; await lab.run(next - at); at = next; await snap(); }
-      };
       // each reagent's mean as it goes (the whole field swinging in step isn't a pattern)
       const means: number[][] = Array.from({ length: R }, () => []);
       for (let n = 0; n < WARM; n += 500) {
-        await go(500);
+        await l.run(500);
         st = (await l.read()).state;
         s = stats(st, S4, R);
         s.forEach((x, r) => means[r].push(x.mean));
@@ -227,7 +217,7 @@ export default async function (cfg: { batch: string }) {
       }
       if (bad) { out.push({ ...res, status: 'rejected', reason: bad }); log(`${it.id} ${bad}`); continue; }
       const a = st;
-      await go(PROBE);
+      await l.run(PROBE);
       const b = (await l.read()).state, s2 = stats(b, S4, R);
       if (s2.some((x) => !x.finite || x.big)) { out.push({ ...res, status: 'rejected', reason: `blew up by ${WARM + PROBE}` }); continue; }
       s2.forEach((x, r) => means[r].push(x.mean));
@@ -251,10 +241,10 @@ export default async function (cfg: { batch: string }) {
       const chans = live.map(({ x, r }, k) => ({ r, lo: x.lo, hi: x.hi > x.lo ? x.hi : x.lo + 1e-6, c: hueRgb((hue0 + k / live.length) % 1) }));
       let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0, hv: 0, hp: 0 }, mid: Float32Array<ArrayBufferLike> = new Float32Array(0), midS: Stats = [];
       const greys: Float32Array[] = [], fname = (i: number) => `${it.id}/f${String(i).padStart(4, '0')}.jpg`;
-      for (let i = 0; i < snaps.length; i++) await paint(snaps[i], S4, chans, fname(i));
-      snaps.length = 0;
+      // (the intro's frames, made last for keepers only, come first)
+      const intro = Math.min(INTRO, Math.ceil((WARM + PROBE) / spf));
       for (let fi = 0; fi < FRAMES; fi++) {
-        const img = await frame(l, S4, chans, fname(INTRO + fi));
+        const img = await frame(l, S4, chans, fname(intro + fi));
         if (fi % 30 === 29 || fi === FRAMES - 1) greys.push(grey(img.data, N));
         if (fi === 60) {
           // the still: dull ones are dropped here
@@ -279,10 +269,18 @@ export default async function (cfg: { batch: string }) {
         if (late < 0.05) lateBad = `settled in the clip (${late.toFixed(4)})`;
       }
       if (lateBad) { out.push({ ...res, status: 'rejected', reason: lateBad }); log(`${it.id} ${lateBad}`); continue; }
+      // the intro: from the same seed again, at the clip's speed
+      {
+        const l2 = await makeLab(it.rule, N, {}, 'rest');
+        try {
+          await perturb(l2, it, Number(it.id.replace(/\D/g, '')) || 1);
+          for (let fi = 0; fi < intro; fi++) { await frame(l2, S4, chans, fname(fi)); await l2.run(spf); }
+        } finally { l2.sim.destroy(); }
+      }
       // how much its shapes change, past sliding and pulsing: frames 30 apart, at their best shift
       const ms = greys.slice(1).map((g, i) => morph(greys[i], g)), mo = ms.reduce((a, b) => a + b, 0) / Math.max(1, ms.length);
       const kind = ch < 0.005 ? 'static' : ch > 0.5 ? 'turbulent' : 'moving';
-      out.push({ ...res, status: 'kept', intro: INTRO, kind, spf, change: ch, rough, live: live.length, ...seen, morph: mo, ms: Math.round(performance.now() - t0) });
+      out.push({ ...res, status: 'kept', intro, kind, spf, change: ch, rough, live: live.length, ...seen, morph: mo, ms: Math.round(performance.now() - t0) });
       log(`${it.id} kept: ${kind}, change ${ch.toFixed(4)}, rough ${rough.toFixed(2)}, ${spf} steps/frame, morph ${mo.toFixed(2)}, ${Math.round(performance.now() - t0)} ms`);
     } catch (e) {
       out.push({ ...res, status: 'error', reason: (e as Error).message.slice(0, 200) });

@@ -40,7 +40,9 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 #pfx { position: absolute; left: 12px; top: 12px; max-width: min(640px, 90vw); max-height: 70vh; opacity: 0.92; display: none; } #pfx.show { display: block; }
 #pkeys { color: var(--dim); font-size: 11px; }
 #paused { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: none; align-items: center; justify-content: center; gap: 16px; padding: 14px; background: #ffcc66; color: #1a1300; font-size: 18px; font-weight: bold; box-shadow: 0 -4px 24px #000a; }
-#paused.on { display: flex; } #paused button { font-size: 16px; padding: 6px 16px; background: #1a1300; color: #ffcc66; border-color: #1a1300; }
+#paused.on { display: flex; }
+#doing { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; padding: 6px 12px; background: #0d0f14f2; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#doing b { color: var(--fg); font-weight: normal; } #doing .warn { color: var(--hot); } #grid { padding-bottom: 44px; } #paused button { font-size: 16px; padding: 6px 16px; background: #1a1300; color: #ffcc66; border-color: #1a1300; }
 </style>
 <header><b>rdui fuzz</b><span id="stat">…</span>
 <label>show <select id="filter"><option value="new">unrated</option><option value="liked">liked</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
@@ -49,6 +51,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 <label title="only the clip under the mouse plays (lighter on the GPU)"><input type="checkbox" id="hoverplay"> play on hover</label>
 <button id="fresh" style="visibility: hidden" title="add the new clips (the grid only changes when asked, so nothing moves under the mouse)">⟳ new</button><button id="pause">pause</button><span class="reasons" id="reasons"></span></header>
 <div id="grid"></div>
+<div id="doing">…</div>
 <div id="paused"><span id="pausedby">⏸ the worker is paused: no new clips</span><button id="unpause">▶ resume</button></div>
 <div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><pre id="pfx"></pre>
 <div id="pbar"><button class="big" id="pprev" title="previous (←)">⏮</button><button class="big" id="pnext" title="next (→)">⏭</button>
@@ -195,6 +198,22 @@ $('#filter').onchange = render; $('#sort').onchange = render;
 $('#pause').onclick = async () => { if (!data.paused && !confirm('Pause the worker? (no new clips till it is resumed)')) return; await api(data.paused ? 'resume' : 'pause', {}); setTimeout(() => load(false), 300); };
 $('#unpause').onclick = async () => { await api('resume', {}); setTimeout(() => load(false), 300); };
 load();
+// the status line: what the worker's doing, and how its last batch went
+const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 90 ? s + ' s' : Math.round(s / 60) + ' min'; };
+async function doing() {
+  let d;
+  try { d = await (await fetch('/api/status')).json(); } catch { $('#doing').innerHTML = '<span class="warn">⚠ no answer from the review server</span>'; return; }
+  const st = d.status, l = st.last, el = $('#doing');
+  $('#paused').classList.toggle('on', !!d.paused);
+  if (d.paused) $('#pausedby').textContent = '⏸ the worker is paused (' + (d.paused === 'you' ? 'by you' : d.paused) + '): no new clips';
+  const tally = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => v + ' ' + k).join(' · ');
+  const n = (st.batches ?? 0) + 1, quiet = st.at && Date.now() - st.at > 15 * 60e3;
+  let now = d.paused ? '⏸ paused' : st.state === 'running' ? '⚙ <b>batch ' + n + ' running</b> for ' + ago(st.at) + ': ' + (st.batch?.length ?? '?') + ' rules' + (st.origins ? ' (' + tally(st.origins.reduce((o, k) => ((o[k] = (o[k] ?? 0) + 1), o), {})) + ')' : '')
+    : st.state === 'saving' ? '⚙ <b>batch ' + n + '</b>: saving its keepers’ clips' : st.state === 'stopped' ? '<span class="warn">⏹ the worker is stopped</span>' : '<span class="warn">⏹ no worker</span>';
+  if (quiet && st.state === 'running') now += ' <span class="warn">(⚠ nothing heard for ' + ago(st.at) + ')</span>';
+  el.innerHTML = now + (l ? ' · last, batch ' + l.batch + ', ' + ago(l.at) + ' ago: <b>' + l.kept + ' of ' + l.n + ' kept</b>' + (l.kept < l.n ? ' (' + tally(l.why) + ')' : '') : '');
+}
+doing(); setInterval(doing, 5000);
 // new clips: counted on ⟳, the grid left as it is till that's pressed (Dan: it moving as they came in was asking
 // for a click on the wrong clip)
 setInterval(() => load(false), 20000);
@@ -206,6 +225,11 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html' }); res.end(page); return; }
+    // (the status line's, every few seconds)
+    if (url.pathname === '/api/status') {
+      const pf = path.join(DB, 'pause');
+      return json(res, { status: read('status.json', {}), paused: fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8').trim() || 'you' : null });
+    }
     if (url.pathname === '/api/db') {
       const db = read('db.json', { entries: {}, counts: {} });
       // (extra.json: measures worked out afterwards for older clips, from their stills)

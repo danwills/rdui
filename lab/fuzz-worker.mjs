@@ -19,7 +19,9 @@ const BATCH = Number(process.argv[2] ?? 8), MAX = Number(process.argv[3] ?? Infi
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const write = (f, x) => { fs.writeFileSync(f + '.tmp', JSON.stringify(x)); fs.renameSync(f + '.tmp', f); };
 const logf = (s) => { const line = `${new Date().toISOString().slice(11, 19)} ${s}`; console.log(line); fs.appendFileSync(path.join(DB, 'worker.log'), line + '\n'); };
-const status = (x) => write(path.join(DB, 'status.json'), { ...x, at: Date.now(), pid: process.pid });
+// (with how the last batch went, for the review page's status line)
+let last = null;
+const status = (x) => write(path.join(DB, 'status.json'), { ...x, last, at: Date.now(), pid: process.pid });
 
 const db = read(path.join(DB, 'db.json'), { next: 1, entries: {}, reqDone: 0, batches: 0, counts: {} });
 
@@ -90,12 +92,13 @@ for (let done = 0; done < MAX; done++) {
     items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]] });
   }
   write(path.join(DB, 'batch.json'), { items });
-  status({ state: 'running', batch: batch.map((e) => e.id), batches: db.batches });
+  status({ state: 'running', batch: batch.map((e) => e.id), origins: batch.map((e) => e.origin), batches: db.batches });
   logf(`batch ${db.batches + 1}: ${batch.map((e) => `${e.id} (${e.origin}) ${e.summary}`).join(' | ')}`);
   fs.rmSync(FRAMES, { recursive: true, force: true });
   const run = spawnSync('node', [path.join(here, 'run.mjs'), 'fuzz', JSON.stringify({ batch: '/lab/out/fuzz-db/batch.json' })],
     { cwd: path.join(here, '..'), encoding: 'utf8', timeout: 40 * 60 * 1000, env: { ...process.env, LAB_LIVE: '0' } });
   const res = read(path.join(FRAMES, 'result.json'), []);
+  status({ state: 'saving', batch: batch.map((e) => e.id), batches: db.batches });
   if (!res.length) logf(`batch failed: ${(run.stderr || run.stdout || '').slice(-400)}`);
   for (const r of res) {
     const e = db.entries[r.id];
@@ -113,6 +116,8 @@ for (let done = 0; done < MAX; done++) {
   }
   db.batches++;
   write(path.join(DB, 'db.json'), db);
-  const kept = res.filter((r) => r.status === 'kept').length;
+  const kept = batch.filter((e) => e.status === 'kept').length, why = {};
+  for (const e of batch) if (e.status !== 'kept') { const k = String(e.reason ?? e.status ?? 'no result').replace(/ by \d+| \(.*\)|:.*/g, ''); why[k] = (why[k] ?? 0) + 1; }
+  last = { batch: db.batches, n: batch.length, kept, why, at: Date.now() };
   logf(`batch ${db.batches} done: ${kept}/${batch.length} kept`);
 }
