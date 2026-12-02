@@ -48,6 +48,22 @@ interface Kinetics {
   rate?: string;
 }
 
+// Neighbourhoods (Dan, 2026-12-02: other isotropic shapes than the Laplacian's): a circle's mean from a point every
+// ~2 cells of its edge (the fields are smooth at that scale; every sample costs), a band's (an annulus: the cell's own
+// area left out) from up to 5 circles, weighted by their size
+const num = (x: number) => { const y = +x.toPrecision(6); return Number.isInteger(y) ? y.toFixed(1) : String(y); };
+const ringMean = (o: string, r: number, ph = 0) => {
+  const n = Math.max(8, Math.ceil((2 * Math.PI * r) / 2));
+  return `(${Array.from({ length: n }, (_, k) => { const a = ph + (2 * Math.PI * k) / n; return `sample_${o}(${num(r * Math.cos(a))}, ${num(r * Math.sin(a))})`; }).join(' + ')})/${num(n)}`;
+};
+const bandMean = (o: string, r1: number, r2: number) => {
+  const rs: number[] = [];
+  const step = Math.max(1, (r2 - r1) / 4);
+  for (let r = r1; r <= r2 + 1e-6; r += step) rs.push(r);
+  const w = rs.reduce((a, r) => a + r, 0);
+  return `(${rs.map((r) => `${num(r / w)}*${ringMean(o, r)}`).join(' + ')})`;
+};
+
 export const KINETICS: Record<string, Kinetics> = {
   // Gray-Scott on its edge: k just past the saddle-node line F = 4(F + k)², where solitons, mitosis, worms and
   // u-skates live
@@ -118,6 +134,43 @@ export const KINETICS: Record<string, Kinetics> = {
     pre: 'float r2 = u*u + v*v;',
     f: { u: 'gam*((1.0 - r2)*u - (w0 + q*r2)*v)', v: 'gam*((1.0 - r2)*v + (w0 + q*r2)*u)' },
     rest: () => [0, 0], D: { u: [0.02, 0.25], v: [0.02, 0.25] }, dt: 1, spot: ['u', 1], range: () => ({ u: [-1, 1], v: [-1, 1] }),
+  },
+  // SmoothLife (Rafler, 2011), softened (Dan doesn't like sharp features): u drawn toward a transition that's on for
+  // an annulus's mean n in a band from b1-b2 (alone, m low) to d1-d2 (alive, m high), m the cell's own soft disc's
+  // mean; an and am how soft the band's edges and the alive-or-not are. The annulus by FFT, a difference of Gaussians
+  // (its mass 1 - b put back; b near 1 a thin ring, lower a hump with a dent), the disc u blurred a little. From spots
+  smoothlife: {
+    // (ranges from a CPU survey from soups: a third kept moving; low b1, high d2 and smaller kernels more)
+    species: ['u'], p: { b1: [0.2, 0.28], b2: [0.3, 0.42], d1: [0.2, 0.32], d2: [0.38, 0.55], an: [0.03, 0.1], am: [0.1, 0.3], gam: [0.05, 0.5], kernel_sigma: [3.5, 7], kernel_sigma2: [1.2, 3], kernel_b: [0.5, 0.9] }, log: ['gam'],
+    spectral: true,
+    pre: [
+      'float sl_m = u + 1.125*laplacian_u;', 'float sl_n = kernel_u/(1.0 - kernel_b);',
+      'float sl_t = 1.0/(1.0 + exp(-(sl_m - 0.5)*4.0/am));', 'float sl_lo = mix(b1, d1, sl_t);', 'float sl_hi = mix(b2, d2, sl_t);',
+      'float sl_s = (1.0/(1.0 + exp(-(sl_n - sl_lo)*4.0/an)))*(1.0 - 1.0/(1.0 + exp(-(sl_n - sl_hi)*4.0/an)));',
+    ].join('\n'),
+    f: { u: 'gam*(sl_s - u)' },
+    rest: () => [0], D: { u: [0, 0.05] }, dt: 1, spot: ['u', 1], range: () => ({ u: [0, 1] }),
+  },
+  // Dan's Smoke (Ready, smoke-smooth_monoid; rdui's SMOKE_SMOOTH): a vector field (a, b) that grows a little (amp),
+  // spreads (a along x, b along y: with the curl and divergence, vector operators, so no favoured axes), is pushed
+  // along itself by the Laplacian of c (minus its divergence) and turned by an angle from its own curl, clamped to ±1.
+  // A whole map each step, written as deltas. From a soup (from faint noise it takes long to grow)
+  smoke: {
+    species: ['a', 'b', 'c'], p: { cs: [0.1, 0.5], ws: [0.08, 0.2], amp: [0.998, 1.01], sp: [0.1, 1], lps: [0, 0.08], lps2: [-0.12, 0.05] },
+    pre: [
+      'float s2 = 0.70710678;',
+      'float curl = south_a - north_a - east_b + west_b + s2*(south_west_a + south_west_b) + s2*(south_east_a - south_east_b) + s2*(north_west_b - north_west_a) - s2*(north_east_b + north_east_a);',
+      'float turn = cs*sign(curl)*pow(abs(curl), sp);', 'float wds = 2.0 + 4.0*s2;',
+      'float wa = west_a + east_a + s2*(north_west_a + north_east_a + south_east_a + south_west_a) - wds*a;',
+      'float wb = north_b + south_b + s2*(north_west_b + north_east_b + south_east_b + south_west_b) - wds*b;',
+      'float lap_c = (4.0*(north_c + south_c + east_c + west_c) + north_east_c + north_west_c + south_east_c + south_west_c - 20.0*c)/6.0;',
+      'float c2 = north_b - south_b - east_a + west_a + s2*(south_west_a - south_west_b) - s2*(south_east_a + south_east_b) + s2*(north_west_a + north_west_b) + s2*(north_east_b - north_east_a);',
+      'float mag = sqrt(a*a + b*b);', 'float th = atan2(b, a + 1e-7);',
+      'float ta = amp*a + ws*wa - lps*cos(th)*lap_c + lps2*mag*cos(th)*c2;', 'float tb = amp*b + ws*wb - lps*sin(th)*lap_c + lps2*mag*sin(th)*c2;',
+      'float a2 = clamp(ta*cos(turn) - tb*sin(turn), -1.0, 1.0);', 'float b2 = clamp(ta*sin(turn) + tb*cos(turn), -1.0, 1.0);',
+    ].join('\n'),
+    f: { a: '(a2 - a)/timestep', b: '(b2 - b)/timestep', c: '(c2 - c)/timestep' },
+    rest: () => [0, 0, 0], D: { a: [0, 0.05], b: [0, 0.05], c: [0, 0.05] }, dt: 1, spot: ['a', 1], range: () => ({ a: [-1, 1], b: [-1, 1], c: [-3, 3] }), rate: '1.0',
   },
   // Dan's orbits (Ready, 2013), loosely: u + iv as a complex z, relaxing toward a fractal map's step,
   // julia's z^P + C with a complex power P = pr + i pq (the phase offset ph0 skewing it), held inside |z| < 2
@@ -431,6 +484,26 @@ export const TRANSPORT: Record<string, Transport> = {
       return `D_${s}*laplacian_${s} + K_${s}*${by(b)}(${['1.0, 0.0', '-1.0, 0.0', '0.0, 1.0', '0.0, -1.0'].map((o) => (k.v2 ? `sin(${by(a)}(sample_${s}(${o}) - ${s}))` : `sin(sample_${s}(${o}) - ${s})`)).join(' + ')})`;
     },
   },
+  // an annulus: pulled toward (or pushed from) o's mean over a band r1-r2 out, the cell's own area left out
+  annulus: {
+    // (pushed from it, s runs away faster than most reactions pull it back: less that way)
+    w: 3, o: true, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`ab_${s}`]: [-0.1, 0.3] }),
+    lit: () => { const r1 = 1.5 + Math.random() * 3.5; return { r1, r2: Math.min(12, r1 * (1.5 + Math.random() * 1.5)) }; },
+    pre: (s, o, l) => `float ann_${s} = ${bandMean(o, l.r1, l.r2)};`,
+    term: (s, o, _l, k) => `D_${s}*laplacian_${s} + ab_${s}*${by(k.r(s, o))}(ann_${s} - ${o})`,
+  },
+  // a windmill: o's mean along m arms curving out to R (tw radians a cell: a twisted windmill), the same at every
+  // m-th turn, and handed (so it can turn things)
+  windmill: {
+    w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: [0, D[1] / 2], [`wm_${s}`]: [-0.3, 0.3] }),
+    lit: () => ({ m: 3 + Math.floor(Math.random() * 5), tw: (0.15 + Math.random() * 0.45) * (Math.random() < 0.5 ? -1 : 1), R: 4 + Math.random() * 7, ph: Math.random() * 2 * Math.PI }),
+    pre: (s, o, l) => {
+      const pts: string[] = [];
+      for (let a = 0; a < l.m; a++) for (let r = 1.5; r <= l.R + 1e-6; r += 1.5) { const t = l.ph + (2 * Math.PI * a) / l.m + l.tw * r; pts.push(`sample_${o}(${f(r * Math.cos(t))}, ${f(r * Math.sin(t))})`); }
+      return `float wml_${s} = (${pts.join(' + ')})/${f(pts.length)};`;
+    },
+    term: (s, o, _l, k) => `D_${s}*laplacian_${s} + wm_${s}*${by(k.r(s, o))}(wml_${s} - ${o})`,
+  },
   // diffusing faster or slower where the other species is
   gated: {
     w: 2, o: true, p: (s, D) => ({ [`D_${s}`]: D, [`dg_${s}`]: [-0.95, 0.95] }),
@@ -513,9 +586,11 @@ export function randomGenome(force?: string): Genome {
   // and the life-like ones (Gray-Scott's edge) more often than the other classics
   // (no Lenia, since 2026-12-01: Dan doesn't like its sharp features)
   // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova; nova 2 now for nova)
-  const r = Math.random(), kin = force ?? (r < 0.3 ? 'tree' : r < 0.45 ? 'hybrid' : r < 0.58 ? 'gsedge' : r < 0.7 ? 'lifelike' : r < 0.8 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => k !== 'lenia' && k !== 'nova')));
+  // (2026-12-02, Dan: further from Gray-Scott, fewer spinning spirals: SmoothLife's neighbourhoods; and his Smoke and
+  // orbits in the mix)
+  const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.6 ? 'smoothlife' : r < 0.7 ? 'smoke' : r < 0.78 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife'].includes(k))));
   if (kin === 'lifelike') return lifelike();
-  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : pick(['noise', 'smooth', 'spots'] as const) };
+  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' ? 'soup' : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };
@@ -533,7 +608,8 @@ export function randomGenome(force?: string): Genome {
   }
   for (const s of K.species) {
     // (julia and nova: mostly plain diffusion, as they live so rarely)
-    const op = (kin === 'julia' || kin.startsWith('nova')) && Math.random() < 0.6 ? 'lap' : pickW(TRANSPORT), o = TRANSPORT[op].o ? pick(K.species) : undefined;
+    // (and Smoke mostly its own spreading, SmoothLife plain diffusion, as they were made)
+    const op = (kin === 'julia' || kin.startsWith('nova') || kin === 'smoothlife') && Math.random() < 0.6 ? 'lap' : kin === 'smoke' && Math.random() < 0.7 ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
     g.tr[s] = { op, o, lit: { ...(g.tr[s]?.lit ?? {}), ...(TRANSPORT[op].lit?.() ?? {}) } };
   }
   const nm = Math.random() < 0.4 ? 0 : Math.random() < 0.7 ? 1 : 2;
@@ -556,7 +632,7 @@ export function mutate(parent: Genome, strength = 1): Genome {
   } else if (g.kin === 'hybrid' && Math.random() < 0.2 * strength) g.x!.couple![Math.floor(Math.random() * g.x!.couple!.length)] = coupling();
   if (r < 0.15 * strength) {
     // swap one species' transport
-    const s = pick(K.species), op = pickW(TRANSPORT);
+    const s = pick(K.species), op = pickOp(K);
     g.tr[s] = { op, o: TRANSPORT[op].o ? pick(K.species) : undefined, lit: { ...Object.fromEntries(Object.entries(g.tr[s].lit ?? {}).filter(([k]) => /^m\d/.test(k))), ...(TRANSPORT[op].lit?.() ?? {}) } };
   } else if (r < 0.25 * strength && g.mods.length < 3) {
     const op = pickW(MODS), n = Math.max(0, ...g.mods.map((m) => m.n)) + 1;
@@ -596,6 +672,10 @@ function lifelike(): Genome {
 const pickParam = (K: Kinetics) => pick(Object.keys(K.p).filter((k) => k !== 'gam').concat(Object.keys(K.p).length === 1 ? ['gam'] : []));
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
+// (in an FFT kinetics' rules, the bilaplacian's transports: it can't share the FFT with kernel_, and bilap swapped
+// for lap kept its negative diffusion, which blew up)
+const FFT_CLASH = new Set(['bilap', 'ch']);
+const pickOp = (K: Kinetics) => { for (;;) { const op = pickW(TRANSPORT); if (!(K.spectral && FFT_CLASH.has(op))) return op; } };
 /** Operators since retired (weight 0) swapped for live ones, so children don't carry them on. */
 function unretire(g: Genome) {
   // (and nova to nova 2, its C brought into nova 2's range)
@@ -604,8 +684,8 @@ function unretire(g: Genome) {
   if (g.x?.a === 'nova') { g.x.a = 'nova2'; half('cr'); half('ci'); }
   if (g.x?.b === 'nova') { g.x.b = 'nova2'; half('cr2'); half('ci2'); }
   const K = kinOf(g);
-  for (const [s, t] of Object.entries(g.tr)) if (TRANSPORT[t.op].w === 0) {
-    const op = pickW(TRANSPORT);
+  for (const [s, t] of Object.entries(g.tr)) if (TRANSPORT[t.op].w === 0 || (K.spectral && FFT_CLASH.has(t.op))) {
+    const op = pickOp(K);
     for (const k of Object.keys(g.p)) if (k.endsWith(`_${s}`) && !/^c\d+_/.test(k) && !/^k\d+_/.test(k) && !/^dm_/.test(k)) delete g.p[k];
     g.tr[s] = { op, o: TRANSPORT[op].o ? pick(K.species) : undefined, lit: { ...Object.fromEntries(Object.entries(t.lit ?? {}).filter(([k]) => /^m\d/.test(k))), ...(TRANSPORT[op].lit?.() ?? {}) } };
     for (const [k, r] of Object.entries(TRANSPORT[op].p(s, K.D[s] ?? [0.01, 0.25]))) g.p[k] = inRange(r);

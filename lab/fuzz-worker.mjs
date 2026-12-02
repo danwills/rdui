@@ -43,12 +43,18 @@ function nextBatch() {
   const ex = read(path.join(DB, 'extra.json'), {}), al = (e) => aliased(e, ex[e.id]?.alias);
   // (not a retired kinetics: no operator to swap out there. Aliased ones Dan liked still count: his say over the
   // measure's; the automatic picks below leave them out)
-  const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score }));
+  // (each weighted down by how many keepers its family has had lately: Dan, 2026-12-02, it was half Gray-Scott, and
+  // lambda-omega's and the orbits' spinning spirals over and over)
+  const famOf = (e) => (e.genome.kin === 'hybrid' ? 'hybrid' : e.genome.kin), lately = {};
+  for (const e of Object.values(db.entries).slice(-800)) if (e.status === 'kept') lately[famOf(e)] = (lately[famOf(e)] ?? 0) + 1;
+  const spread = (e) => 1 / (1 + (lately[famOf(e)] ?? 0) / 15);
+  const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score * spread(db.entries[id]) }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
   // the hunts: slots a batch climbing toward rules of a family that live and move, from the fittest tried so far
-  // (even the rejected: how far each got), now and then a fresh one. Two for Dan's complex orbits (julia, nova 2:
-  // mostly they settle into one even oscillation, which reads as flat). (Lenia's hunt ended 2026-12-01: Dan's no)
-  for (const [kins, slots] of [[['julia', 'nova2'], 2]]) {
+  // (even the rejected: how far each got), now and then a fresh one. One each for SmoothLife and Dan's Smoke
+  // (2026-12-02; before, two for his complex orbits, julia and nova 2, till their spinning spirals palled; Lenia's
+  // ended 2026-12-01: Dan's no)
+  for (const [kins, slots] of [[['smoothlife'], 1], [['smoke'], 1]]) {
     const fam = Object.values(db.entries).filter((e) => kins.includes(e.genome.kin) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
       if (fam.length < 4 || Math.random() < 0.25) add(randomGenome(pick(kins)), 'hunt');
@@ -61,7 +67,7 @@ function nextBatch() {
   const top = Object.values(db.entries).filter((e) => e.status === 'kept' && iof(e) && !RETIRED.test(e.summary) && !al(e) && !(rt.ratings[e.id]?.score < 0)).sort((a, b) => iof(b) - iof(a)).slice(0, 20);
   while (out.length < BATCH) {
     const r = Math.random();
-    if (top.length >= 5 && Math.random() < 0.2) { const p = pick(top).id; add(mutate(db.entries[p].genome), 'auto', [p]); }
+    if (top.length >= 5 && Math.random() < 0.2) { const p = pickBy(top, spread).id; add(mutate(db.entries[p].genome), 'auto', [p]); }
     else if (liked.length && r < 0.45) { const p = pickLiked(); add(mutate(db.entries[p].genome), 'mutant', [p]); }
     else if (liked.length >= 2 && r < 0.6) { const a = pickLiked(), b = pickLiked(); if (a !== b) add(cross(db.entries[a].genome, db.entries[b].genome), 'cross', [a, b]); }
     else add(randomGenome(), 'random');
@@ -79,6 +85,7 @@ const huntFit = (e, x) => {
   return 0;
 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pickBy = (a, w) => { let x = Math.random() * a.reduce((s, e) => s + w(e), 0); for (const e of a) if ((x -= w(e)) < 0) return e; return a[0]; };
 const count = (k) => (db.counts[k] = (db.counts[k] ?? 0) + 1);
 for (let done = 0; done < MAX; done++) {
   if (fs.existsSync(path.join(DB, 'stop'))) { status({ state: 'stopped' }); logf('stopped'); break; }
