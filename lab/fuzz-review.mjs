@@ -148,7 +148,7 @@ function show() {
   $('#pbreed').textContent = breedFrom === e.id ? '⚭ with…' : breedFrom ? '⚭ with ' + breedFrom : '⚭ breed';
   $('#pfx').classList.remove('show');
   const sc = score(e.id);
-  $('#prate').replaceChildren(...[[2, '❤️', 'love (1)'], [1, '👍', 'like (2)'], [-1, '👎', 'no (3): moves on'], [-2, '🙈', 'hide (4): moves on']].map(([s, l, t]) => {
+  $('#prate').replaceChildren(...[[2, '❤️', 'love (1): moves on'], [1, '👍', 'like (2): moves on'], [-1, '👎', 'no (3): moves on'], [-2, '🙈', 'hide (4): moves on']].map(([s, l, t]) => {
     const b = document.createElement('button'); b.className = 'big' + (sc === s ? ' on' : ''); b.textContent = l; b.title = t; b.onclick = () => prate(s); return b;
   }));
 }
@@ -156,7 +156,8 @@ async function prate(s) {
   const e = plist[pi], sc = score(e.id), v = sc === s ? 0 : s;
   data.ratings[e.id] = { ...data.ratings[e.id], score: v };
   await api('rate', { id: e.id, score: v }); stale = true;
-  if (v < 0) step(1); else show();
+  // (any rating moves on, Dan 2026-12-02: likes too; taking one back stays)
+  if (v !== 0 && pi + 1 < plist.length) step(1); else show();
 }
 function step(d) { const n = pi + d; if (n < 0 || n >= plist.length) return; pi = n; show(); }
 // a minute with no input (keys, mouse, touch) moves on, unless paused
