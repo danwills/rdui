@@ -21,11 +21,11 @@ const page = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 13px ui-monospace, monospace; }
 header { position: sticky; top: 0; z-index: 5; background: #0d0f14ee; border-bottom: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
-header b { color: var(--hot); } #stat { color: var(--dim); } select, button, input { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; }
+header b { color: var(--hot); } #stat { color: var(--dim); min-width: 46ch; } #fresh { min-width: 11ch; } select, button, input { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; }
 button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { border-color: var(--hot); color: var(--hot); }
 #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; padding: 12px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; display: flex; flex-direction: column; }
-.card.sel { border-color: var(--hot); } .card video { width: 100%; aspect-ratio: 1; display: block; background: #000; }
+.card.sel { border-color: var(--hot); } .card.done { opacity: 0.4; } .card .gone { color: var(--dim); } .card video { width: 100%; aspect-ratio: 1; display: block; background: #000; }
 .meta { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
 .top { display: flex; justify-content: space-between; gap: 6px; } .id { color: var(--hot); } .kind { color: var(--dim); }
 .sum { color: #b9c0cf; word-break: break-word; } .row { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -44,7 +44,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 <label>sort <select id="sort"><option value="new">newest</option><option value="old">oldest</option><option value="score">best</option><option value="interest">most interesting</option><option value="hp">pattern entropy ↓</option><option value="hpm" title="nearest 3 bits first: rich spiral and labyrinth fields (under 1.5: a few big shapes; over 4: fine grain; ~7: noise)">pattern entropy, ~3 first</option><option value="hv">value entropy ↓</option><option value="morph" title="how much the shapes change, past sliding and pulsing (~0: still, scrolling or pulsing)">morph ↓</option></select></label>
 <button id="playall" title="each clip in turn, full screen, looping: ← → to move, keys to rate">▶ play all fullscreen</button>
 <label title="only the clip under the mouse plays (lighter on the GPU)"><input type="checkbox" id="hoverplay"> play on hover</label>
-<button id="pause">pause</button><span class="reasons" id="reasons"></span></header>
+<button id="fresh" style="visibility: hidden" title="add the new clips (the grid only changes when asked, so nothing moves under the mouse)">⟳ new</button><button id="pause">pause</button><span class="reasons" id="reasons"></span></header>
 <div id="grid"></div>
 <div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><pre id="pfx"></pre>
 <div id="pbar"><button class="big" id="pprev" title="previous (←)">⏮</button><button class="big" id="pnext" title="next (→)">⏭</button>
@@ -69,15 +69,17 @@ function card(e) {
   v.onmouseleave = () => { if (hover()) v.pause(); };
   v.ondblclick = () => openPlayer(e.id);
   const m = document.createElement('div'); m.className = 'meta';
-  const sc = score(e.id);
   m.innerHTML = '<div class="top"><span class="id">' + e.id + '</span><span class="kind">' + (e.kind ?? '') + (e.interest ? ' · interest ' + e.interest.toFixed(2) : '') + (e.hp !== undefined ? ' · H ' + e.hp.toFixed(1) + '/' + e.hv.toFixed(1) : '') + (e.morph !== undefined ? ' · morph ' + e.morph.toFixed(2) : '') + ' · ' + (e.spf ?? '?') + ' steps/frame · ' + e.origin + (e.parents.length ? ' of ' + e.parents.join(' × ') : '') + '</span></div><div class="sum"></div>';
   m.querySelector('.sum').textContent = e.summary;
   const row = document.createElement('div'); row.className = 'row';
-  const rate = (s, label, tip) => { const b = document.createElement('button'); b.textContent = label; b.title = tip; if (sc === s) b.className = 'on'; b.onclick = async () => { await api('rate', { id: e.id, score: sc === s ? 0 : s }); load(); }; return b; };
+  // (rated, asked about, bred: the card changes where it is, dimmed if it no longer belongs, and the grid stays still)
+  const rate = (s, label, tip) => { const b = document.createElement('button'); b.textContent = label; b.title = tip; b.dataset.s = s; if (score(e.id) === s) b.className = 'on'; b.onclick = async () => {
+    const ns = score(e.id) === s ? 0 : s; await api('rate', { id: e.id, score: ns }); data.ratings[e.id] = { ...data.ratings[e.id], score: ns };
+    row.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', +x.dataset.s === ns)); c.classList.toggle('done', !fits(e)); }; return b; };
   row.append(rate(2, '❤️', 'love: bred from most'), rate(1, '👍', 'like: bred from'), rate(-1, '👎', 'no'), rate(-2, '🙈', 'hide'));
-  const more = document.createElement('button'); more.textContent = '🧬 more'; more.title = 'three mutants of this, next batch'; more.onclick = async () => { await api('more', { id: e.id }); data.waiting.push(e.id); c.remove(); };
-  const breed = document.createElement('button'); breed.textContent = breedFrom === e.id ? '⚭ with…' : '⚭ breed'; breed.title = 'pick this, then another to breed them (two children, next batch)';
-  breed.onclick = async () => { if (!breedFrom) { breedFrom = e.id; render(); } else if (breedFrom === e.id) { breedFrom = null; render(); } else { await api('breed', { a: breedFrom, b: e.id }); breedFrom = null; render(); } };
+  const more = document.createElement('button'); more.textContent = '🧬 more'; more.title = 'three mutants of this, next batch'; more.onclick = async () => { await api('more', { id: e.id }); data.waiting.push(e.id); c.classList.add('done'); more.textContent = '🧬 asked'; more.disabled = true; };
+  const breed = document.createElement('button'); breed.className = 'brd'; breed.textContent = breedFrom === e.id ? '⚭ with…' : '⚭ breed'; breed.title = 'pick this, then another to breed them (two children, next batch)';
+  breed.onclick = async () => { if (!breedFrom) breedFrom = e.id; else if (breedFrom === e.id) breedFrom = null; else { await api('breed', { a: breedFrom, b: e.id }); breedFrom = null; } marks(); };
   const rule = document.createElement('a'); rule.href = '/api/rule/' + e.id; rule.download = 'fuzz-' + e.id + '.json'; rule.innerHTML = '<button title="this as an rdui rule: My rules → import">⤓ rule</button>';
   const fx = document.createElement('button'); fx.textContent = '{ }'; fx.title = 'the formula';
   fx.onclick = async () => { const p = c.querySelector('pre'); if (p) { p.remove(); return; } const r = await (await fetch('/api/rule/' + e.id)).json(); const pre = document.createElement('pre'); pre.textContent = r.formula + '\\n\\n' + r.params.map((q) => q.name + ' = ' + (+q.value.toPrecision(4))).join('  '); c.append(pre); };
@@ -88,19 +90,26 @@ function card(e) {
   if (breedFrom === e.id) c.classList.add('sel');
   return c;
 }
+// the breeding pick's outline and buttons, in place
+function marks() { document.querySelectorAll('#grid .card').forEach((c) => { c.classList.toggle('sel', c.dataset.id === breedFrom); c.querySelector('.brd').textContent = c.dataset.id === breedFrom ? '⚭ with…' : '⚭ breed'; }); }
+// retired: unrated ones from before a screen or an operator was dropped
+// (and ones waiting on their 🧬 more, till the mutants are in)
+function fits(e) {
+  const f = $('#filter').value, s = score(e.id);
+  return e.status === 'kept' && !(data.retired[e.id] && !s) && !data.waiting.includes(e.id) && (f === 'new' ? !s : f === 'liked' ? s > 0 : f === 'hidden' ? s < 0 : !(s < -1));
+}
 function shown() {
-  const f = $('#filter').value, so = $('#sort').value;
-  // retired: unrated ones from before a screen or an operator was dropped
-  // (and ones waiting on their 🧬 more, till the mutants are in)
-  const es = data.entries.filter((e) => e.status === 'kept' && !(data.retired[e.id] && !score(e.id)) && !data.waiting.includes(e.id)).filter((e) => { const s = score(e.id); return f === 'new' ? !s : f === 'liked' ? s > 0 : f === 'hidden' ? s < 0 : !(s < -1); });
+  const so = $('#sort').value;
+  const es = data.entries.filter(fits);
   return es.sort((a, b) => so === 'old' ? a.at - b.at : so === 'score' ? (score(b.id) ?? 0) - (score(a.id) ?? 0) || b.at - a.at : so === 'interest' ? (b.interest ?? -1) - (a.interest ?? -1) : so === 'hp' || so === 'hv' || so === 'morph' ? (b[so] ?? -1) - (a[so] ?? -1)
     : so === 'hpm' ? Math.abs((a.hp ?? 99) - 3) - Math.abs((b.hp ?? 99) - 3) : b.at - a.at);
 }
 function render() {
   if (playerOpen()) { stale = true; return; }
   $('#grid').replaceChildren(...shown().slice(0, 200).map((e) => card(e)));
+  $('#fresh').style.visibility = 'hidden'; known = new Set(data.entries.map((e) => e.id));
 }
-let stale = false;
+let stale = false, known = new Set();
 
 // --- the player: the list as it was when opened (so rating doesn't pull clips out from under it), one at a time
 let plist = [], pi = 0, loops = 0;
@@ -163,19 +172,24 @@ document.addEventListener('keydown', (k) => {
 // leaving fullscreen (esc in the browser) closes the player too
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && playerOpen()) closePlayer(); });
 $('#hoverplay').onchange = () => document.querySelectorAll('#grid video').forEach((v) => (hover() ? v.pause() : v.src && v.play().catch(() => {})));
-async function load() {
+async function load(redraw = true) {
   data = await api('db');
   const st = data.status, kept = data.entries.filter((e) => e.status === 'kept').length;
   $('#stat').textContent = (st.state ?? 'no worker') + ' · ' + data.entries.length + ' tried, ' + kept + ' kept · batch ' + (st.batches ?? 0) + (st.at ? ' · ' + Math.round((Date.now() - st.at) / 1000) + ' s ago' : '');
   $('#reasons').textContent = Object.entries(data.counts ?? {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join(' · ');
   $('#pause').textContent = st.state === 'paused' ? 'resume' : 'pause';
-  render();
+  if (redraw) return render();
+  // (otherwise only a count of what's new, for ⟳)
+  const n = shown().filter((e) => !known.has(e.id)).length;
+  $('#fresh').textContent = '⟳ ' + n + ' new'; $('#fresh').style.visibility = n ? 'visible' : 'hidden';
 }
+$('#fresh').onclick = () => { render(); window.scrollTo(0, 0); };
 $('#filter').onchange = render; $('#sort').onchange = render;
-$('#pause').onclick = async () => { await api(data.status.state === 'paused' ? 'resume' : 'pause', {}); setTimeout(load, 300); };
+$('#pause').onclick = async () => { await api(data.status.state === 'paused' ? 'resume' : 'pause', {}); setTimeout(() => load(false), 300); };
 load();
-// new clips: the grid only redraws if there are any (so a playing clip isn't interrupted for nothing)
-setInterval(async () => { const n = data.entries.length; const d = await api('db'); if (d.entries.length !== n || d.status.state !== data.status.state) { data = d; load(); } }, 20000);
+// new clips: counted on ⟳, the grid left as it is till that's pressed (Dan: it moving as they came in was asking
+// for a click on the wrong clip)
+setInterval(() => load(false), 20000);
 </script>`;
 
 const body = (req) => new Promise((ok) => { let s = ''; req.on('data', (c) => (s += c)); req.on('end', () => { try { ok(JSON.parse(s || '{}')); } catch { ok({}); } }); });
