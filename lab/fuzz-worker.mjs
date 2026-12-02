@@ -51,10 +51,11 @@ function nextBatch() {
   const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score * spread(db.entries[id]) }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
   // the hunts: slots a batch climbing toward rules of a family that live and move, from the fittest tried so far
-  // (even the rejected: how far each got), now and then a fresh one. One for Dan's Smoke (2026-12-02; SmoothLife's
-  // ended the same day, Dan not taken with it; before, two for his complex orbits, julia and nova 2, till their
-  // spinning spirals palled; Lenia's ended 2026-12-01: Dan's no)
-  for (const [kins, slots] of [[['smoke'], 1]]) {
+  // (even the rejected: how far each got), now and then a fresh one. One each for Dan's Smoke, Schrödinger and his
+  // complex orbits, julia and nova 2 (2026-12-02: without a slot the orbits hardly lived, 6 kept of 54; interest
+  // now marks down the spinning spirals they'd made before, as only oscillating). SmoothLife's ended the same day
+  // (Dan not taken with it), Lenia's 2026-12-01 (Dan's no)
+  for (const [kins, slots] of [[['smoke'], 1], [['schrod'], 1], [['julia', 'nova2'], 1]]) {
     const fam = Object.values(db.entries).filter((e) => kins.includes(e.genome.kin) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
       if (fam.length < 4 || Math.random() < 0.25) add(randomGenome(pick(kins)), 'hunt');
