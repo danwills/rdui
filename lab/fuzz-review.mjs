@@ -6,7 +6,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { compile, RETIRED } from './fuzz/genes.ts';
-import { aliased } from './fuzz/interest.ts';
+import { aliased, interestOf, FLICKER } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const DB = path.join(here, 'out', 'fuzz-db'), CLIPS = path.join(DB, 'clips');
@@ -237,7 +237,9 @@ http.createServer(async (req, res) => {
       // (and its morph, with the interest that gives, over the lab's interest without it)
       const entries = Object.values(db.entries).map(({ genome: _g, rest: _r, ...e }) => {
         const x = extra[e.id];
-        return { ...x, ...Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined)), ...(x?.morph !== undefined && e.morph === undefined ? { morph: x.morph, interest: x.interest } : {}) };
+        const o = { ...x, ...Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined)), ...(x?.morph !== undefined && e.morph === undefined ? { morph: x.morph } : {}) };
+        // (interest with its flicker too, measured since for most)
+        return e.status === 'kept' ? { ...o, interest: interestOf(e, x) } : o;
       });
       // retired: dropped by a later screen (retired.json), or using an operator since dropped
       const retired = read('retired.json', {});
@@ -245,6 +247,8 @@ http.createServer(async (req, res) => {
       for (const e of entries) if (RETIRED.test(e.summary)) retired[e.id] = 'operator';
       // (aliased: its detail at the grid's scale, from the lab or, for older ones, extra.json)
       for (const e of entries) if (e.status === 'kept' && aliased(db.entries[e.id], extra[e.id]?.alias)) retired[e.id] = 'aliased';
+      // (and flickering over most of the frame: Dan gave 63 of the 65 he'd rated a no)
+      for (const e of entries) if (e.status === 'kept' && (e.flicker ?? 0) > FLICKER) retired[e.id] = 'flickery';
       // (Dan: dynamic patterns only, for this trial)
       for (const e of entries) if (e.kind === 'static' || (e.status === 'kept' && e.change < 0.02)) retired[e.id] = 'steady';
       // waiting on more: asked for (🧬), and its three mutants not all run yet (Dan: out of the list till then)

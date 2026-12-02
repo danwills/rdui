@@ -8,7 +8,8 @@
 import type { RuleDef } from '../src/rule';
 import { makeLab, gpu, log, type Lab } from './lab';
 import { grey, morph } from './fuzz/morph';
-import { ALIAS } from './fuzz/interest';
+import { ALIAS, FLICKER } from './fuzz/interest';
+import { small, flicker } from './fuzz/flicker';
 
 interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number] }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120, INTRO = 240;
@@ -240,12 +241,13 @@ export default async function (cfg: { batch: string }) {
       const hue0 = Math.random();
       const chans = live.map(({ x, r }, k) => ({ r, lo: x.lo, hi: x.hi > x.lo ? x.hi : x.lo + 1e-6, c: hueRgb((hue0 + k / live.length) % 1) }));
       let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0, hv: 0, hp: 0 }, mid: Float32Array<ArrayBufferLike> = new Float32Array(0), midS: Stats = [];
-      const greys: Float32Array[] = [], fname = (i: number) => `${it.id}/f${String(i).padStart(4, '0')}.jpg`;
+      const greys: Float32Array[] = [], smalls: Float32Array[] = [], fname = (i: number) => `${it.id}/f${String(i).padStart(4, '0')}.jpg`;
       // (the intro's frames, made last for keepers only, come first)
       const intro = Math.min(INTRO, Math.ceil((WARM + PROBE) / spf));
       for (let fi = 0; fi < FRAMES; fi++) {
         const img = await frame(l, S4, chans, fname(intro + fi));
         if (fi % 30 === 29 || fi === FRAMES - 1) greys.push(grey(img.data, N));
+        smalls.push(small(img.data, N));
         if (fi === 60) {
           // the still: dull ones are dropped here
           seen = look(img);
@@ -268,6 +270,8 @@ export default async function (cfg: { batch: string }) {
         const late = change(mid, (await l.read()).state, S4, R, midS);
         if (late < 0.05) lateBad = `settled in the clip (${late.toFixed(4)})`;
       }
+      // flickering over most of the frame (lab/fuzz/flicker.ts)
+      if (!lateBad) { res.flicker = +flicker(smalls).toFixed(4); if ((res.flicker as number) > FLICKER) lateBad = `flickery (${res.flicker})`; }
       if (lateBad) { out.push({ ...res, status: 'rejected', reason: lateBad }); log(`${it.id} ${lateBad}`); continue; }
       // the intro: from the same seed again, at the clip's speed
       {
