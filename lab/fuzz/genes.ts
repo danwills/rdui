@@ -16,7 +16,7 @@ export interface Genome {
   tr: Record<string, { op: string; o?: string; lit?: Record<string, number> }>;
   mods: { op: string; s: string; o?: string; n: number; pn?: string }[];
   dt: number;
-  init: 'noise' | 'smooth' | 'spots' | 'soup';
+  init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise';
   /** 2: compiled with each species' Scale (operators coupling species of different sizes); none: as first made */
   v?: number;
   /** for the wild kinetics: a tree rule's expressions per species; a hybrid's two systems and their couplings */
@@ -644,7 +644,7 @@ export function randomGenome(force?: string): Genome {
   // only a little, as he hasn't liked it much)
   const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.49 ? 'smoothlife' : r < 0.53 ? 'schrod' : r < 0.6 ? pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol'].includes(k))) : r < 0.65 ? 'smoke' : r < 0.7 ? 'smokesol' : r < 0.78 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol'].includes(k))));
   if (kin === 'lifelike') return lifelike();
-  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' || kin === 'smokesol' ? 'soup' : kin === 'schrod' ? 'soup' : pick(['noise', 'smooth', 'spots'] as const) };
+  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' || kin === 'smokesol' ? 'soup' : kin === 'schrod' ? 'gnoise' : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };

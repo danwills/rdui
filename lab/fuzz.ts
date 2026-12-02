@@ -13,7 +13,8 @@ import { small, flicker } from './fuzz/flicker';
 import { endMove, recur } from './fuzz/motion';
 
 // (frames, seed, hue: a longer run of a kept clip, Dan's ⏩ longer: from its seed, in its colours)
-interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; hue?: number }
+// (psi: a complex field's two reagents, for gnoise's amplitude and phase)
+interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise'; psi?: [number, number]; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; hue?: number }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120;
 
 type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
@@ -69,6 +70,25 @@ function rng(seed: number) {
   let s = seed >>> 0 || 1;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
+// smooth gradient (Perlin) noise wrapping on the N grid: octaves of period 64, 32, 16 at halving weight, then
+// rank-remapped to an even 0-1 (its raw values bunch in the middle), so a start uses its whole range evenly
+function gnoise(rnd: () => number): Float32Array {
+  const out = new Float32Array(N * N);
+  for (const [P, w] of [[64, 1], [32, 0.5], [16, 0.25]] as const) {
+    const G = N / P, ang = Array.from({ length: G * G }, () => rnd() * 2 * Math.PI);
+    const dot = (gx: number, gy: number, dx: number, dy: number) => { const a = ang[((gy + G) % G) * G + ((gx + G) % G)]; return Math.cos(a) * dx + Math.sin(a) * dy; };
+    const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const fx = x / P, fy = y / P, gx = Math.floor(fx), gy = Math.floor(fy), dx = fx - gx, dy = fy - gy, u = fade(dx), v = fade(dy);
+      const a = dot(gx, gy, dx, dy) + u * (dot(gx + 1, gy, dx - 1, dy) - dot(gx, gy, dx, dy));
+      const b = dot(gx, gy + 1, dx, dy - 1) + u * (dot(gx + 1, gy + 1, dx - 1, dy - 1) - dot(gx, gy + 1, dx, dy - 1));
+      out[y * N + x] += w * (a + v * (b - a));
+    }
+  }
+  const idx = Array.from(out.keys()).sort((i, j) => out[i] - out[j]), eq = new Float32Array(N * N);
+  idx.forEach((i, k) => (eq[i] = (k + 0.5) / idx.length));
+  return eq;
+}
 async function perturb(l: Lab, it: Item, seed: number) {
   const { state, params } = await l.sim.readRegion(0, 0, N, N);
   const S4 = l.layout.S * 4, R = it.rule.reagents.length, rest = l.rule.rest, rnd = rng(seed);
@@ -91,6 +111,15 @@ async function perturb(l: Lab, it: Item, seed: number) {
       if (rnd() > 0.4) continue;
       for (let y = by; y < by + 16; y++) for (let x = bx; x < bx + 16; x++) state[(y * N + x) * S4 + r] = val * rnd() * 1.25;
     }
+  }
+  if (it.init === 'gnoise') {
+    // (a complex field: amplitude 0.6-1.4× its rest's, phase two turns over the noise's range; else the spot reagent
+    // over 0-1.25× its value)
+    const A = gnoise(rnd), Ph = it.psi ? gnoise(rnd) : A;
+    if (it.psi) {
+      const [ip, iq] = it.psi, r0 = Math.hypot(rest[ip], rest[iq]) || 1;
+      for (let i = 0; i < N * N; i++) { const a = r0 * (0.6 + 0.8 * A[i]), ph = 4 * Math.PI * Ph[i]; state[i * S4 + ip] = a * Math.cos(ph); state[i * S4 + iq] = a * Math.sin(ph); }
+    } else { const [r, val] = it.spot; for (let i = 0; i < N * N; i++) state[i * S4 + r] = val * 1.25 * A[i]; }
   }
   if (it.spot2) {
     // and a second species' spots on it (solitons in Smoke)
@@ -132,6 +161,7 @@ async function perturb(l: Lab, it: Item, seed: number) {
       }
       let n: number;
       if (it.init === 'smooth') { n = 0; for (const w of waves) n += Math.sin((2 * Math.PI * (w.kx * x + w.ky * y)) / N + w.ph + r); n *= amp[r] * 0.8; }
+      else if (it.init === 'gnoise') n = 0;
       else n = (rnd() * 2 - 1) * amp[r];
       state[i * S4 + r] += n;
     }

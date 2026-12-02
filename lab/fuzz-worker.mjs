@@ -100,7 +100,7 @@ for (let done = 0; done < MAX; done++) {
     const rule = compile(e.genome, e.id);
     try { R.compileRule(rule); } catch (err) { e.status = 'error'; e.reason = 'compile: ' + err.message.slice(0, 200); count('error'); continue; }
     const K = kinOf(e.genome);
-    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, hue: e.hue });
+    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, hue: e.hue, psi: K.wave ? [0, 1] : undefined });
   }
   write(path.join(DB, 'batch.json'), { items });
   status({ state: 'running', batch: batch.map((e) => e.id), origins: batch.map((e) => e.origin), batches: db.batches });
