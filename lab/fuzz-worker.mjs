@@ -110,7 +110,7 @@ for (let done = 0; done < MAX; done++) {
   for (const r of res) {
     const e = db.entries[r.id];
     if (!e) continue;
-    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp, morph: r.morph, ranges: r.ranges, intro: r.intro, alias: r.alias, flicker: r.flicker });
+    Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp, morph: r.morph, ranges: r.ranges, intro: r.intro, alias: r.alias, flicker: r.flicker, endMove: r.endMove, recur: r.recur });
     if (r.status === 'kept') e.interest = interest(r);
     count(e.status === 'kept' ? `kept ${e.kind}` : e.status === 'rejected' ? String(e.reason).replace(/ by \d+| \(.*\)/g, '') : 'error');
     if (e.status !== 'kept') continue;

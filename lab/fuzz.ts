@@ -10,6 +10,7 @@ import { makeLab, gpu, log, type Lab } from './lab';
 import { grey, morph } from './fuzz/morph';
 import { ALIAS, FLICKER } from './fuzz/interest';
 import { small, flicker } from './fuzz/flicker';
+import { endMove, recur } from './fuzz/motion';
 
 interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup'; spot: [number, number] }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120, INTRO = 240;
@@ -272,6 +273,8 @@ export default async function (cfg: { batch: string }) {
       }
       // flickering over most of the frame (lab/fuzz/flicker.ts)
       if (!lateBad) { res.flicker = +flicker(smalls).toFixed(4); if ((res.flicker as number) > FLICKER) lateBad = `flickery (${res.flicker})`; }
+      // (and how still its end is, and whether it only oscillates: for interest, lab/fuzz/motion.ts)
+      if (!lateBad) { res.endMove = +endMove(smalls).toFixed(4); res.recur = +recur(smalls).toFixed(4); }
       if (lateBad) { out.push({ ...res, status: 'rejected', reason: lateBad }); log(`${it.id} ${lateBad}`); continue; }
       // the intro: from the same seed again, at the clip's speed
       {
