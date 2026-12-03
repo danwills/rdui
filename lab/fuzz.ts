@@ -14,7 +14,7 @@ import { endMove, recur } from './fuzz/motion';
 
 // (frames, seed, hue: a longer run of a kept clip, Dan's ⏩ longer: from its seed, in its colours)
 // (psi: a complex field's two reagents, for gnoise's amplitude and phase)
-interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise'; psi?: [number, number]; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; hue?: number }
+interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise' | 'gsoup'; psi?: [number, number]; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; walls?: boolean; hue?: number }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120;
 
 type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
@@ -112,6 +112,12 @@ async function perturb(l: Lab, it: Item, seed: number) {
       for (let y = by; y < by + 16; y++) for (let x = bx; x < bx + 16; x++) state[(y * N + x) * S4 + r] = val * rnd() * 1.25;
     }
   }
+  if (it.init === 'gsoup') {
+    // the soup from gradient noise (Dan, 2026-12-03: the blocks looked low-fi): soft-edged patches over ~40% of the
+    // field (where one noise is in its top 40%), filled with another to 0-1.25× the spot value
+    const [r, val] = it.spot, A = gnoise(rnd), B = gnoise(rnd);
+    for (let i = 0; i < N * N; i++) { const t = Math.min(1, Math.max(0, (A[i] - 0.58) / 0.1)); state[i * S4 + r] = val * 1.25 * B[i] * t * t * (3 - 2 * t); }
+  }
   if (it.init === 'gnoise') {
     // (a complex field: amplitude 0.6-1.4× its rest's, phase two turns over the noise's range; else the spot reagent
     // over 0-1.25× its value)
@@ -130,8 +136,8 @@ async function perturb(l: Lab, it: Item, seed: number) {
         if ((x - cx) ** 2 + (y - cy) ** 2 <= rad * rad) state[(((y % N) + N) % N * N + ((x % N) + N) % N) * S4 + r] = val;
     }
   }
-  // walls (a still w): a few soft-edged discs and bars
-  const iw = it.rule.reagents.indexOf('w');
+  // walls (a still w, for the Smoke with solitons rules that had them): a few soft-edged discs and bars
+  const iw = it.walls ? it.rule.reagents.indexOf('w') : -1;
   if (iw >= 0) {
     const sh = Array.from({ length: 7 }, (_, k) => ({ bar: k >= 4, cx: rnd() * N, cy: rnd() * N, r: 6 + rnd() * 8, ang: rnd() * Math.PI, len: 30 + rnd() * 60 }));
     for (let i = 0; i < N * N; i++) {
@@ -161,7 +167,7 @@ async function perturb(l: Lab, it: Item, seed: number) {
       }
       let n: number;
       if (it.init === 'smooth') { n = 0; for (const w of waves) n += Math.sin((2 * Math.PI * (w.kx * x + w.ky * y)) / N + w.ph + r); n *= amp[r] * 0.8; }
-      else if (it.init === 'gnoise') n = 0;
+      else if (it.init === 'gnoise' || it.init === 'gsoup') n = 0;
       else n = (rnd() * 2 - 1) * amp[r];
       state[i * S4 + r] += n;
     }

@@ -7,7 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import * as R from '../src/rule.ts';
-import { randomGenome, mutate, cross, compile, summary, kinOf, RETIRED, RETIRED_KIN } from './fuzz/genes.ts';
+import { randomGenome, mutate, cross, compile, summary, kinOf, withFluid, fluidOK, RETIRED, RETIRED_KIN } from './fuzz/genes.ts';
 import { interest, interestOf, aliased } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -57,11 +57,14 @@ function nextBatch() {
   // and walls; plain Smoke lives well enough by itself), Schrödinger and his
   // complex orbits, julia and nova 2 (2026-12-02: without a slot the orbits hardly lived, 6 kept of 54; interest
   // now marks down the spinning spirals they'd made before, as only oscillating). SmoothLife's ended the same day
-  // (Dan not taken with it), Lenia's 2026-12-01 (Dan's no)
-  for (const [kins, slots] of [[['smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1]]) {
-    const fam = Object.values(db.entries).filter((e) => kins.includes(e.genome.kin) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
+  // (Dan not taken with it), Lenia's 2026-12-01 (Dan's no). And one for any rule in a fluid (2026-12-03, Dan: RDs
+  // made self-advecting)
+  const freshFluid = () => { for (;;) { const g = randomGenome(); if (g.fl) return g; if (fluidOK(g)) return withFluid(g); } };
+  for (const [kins, slots] of [[['smokedots', 'smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1], [['fluid'], 1]]) {
+    const inFam = (e) => (kins[0] === 'fluid' ? !!e.genome.fl : kins.includes(e.genome.kin));
+    const fam = Object.values(db.entries).filter((e) => inFam(e) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
-      if (fam.length < 4 || Math.random() < 0.25) add(randomGenome(pick(kins)), 'hunt');
+      if (fam.length < 4 || Math.random() < 0.25) add(kins[0] === 'fluid' ? freshFluid() : randomGenome(kins[0]), 'hunt');
       else { const p = pick(fam.slice(0, Math.random() < 0.6 ? 4 : 12)).e; add(mutate(p.genome, fam[0].f > 1 ? 0.6 : 1), 'hunt', [p.id]); }
     }
   }
@@ -100,7 +103,7 @@ for (let done = 0; done < MAX; done++) {
     const rule = compile(e.genome, e.id);
     try { R.compileRule(rule); } catch (err) { e.status = 'error'; e.reason = 'compile: ' + err.message.slice(0, 200); count('error'); continue; }
     const K = kinOf(e.genome);
-    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, hue: e.hue, psi: K.wave ? [0, 1] : undefined });
+    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, hue: e.hue, psi: K.wave ? [0, 1] : undefined, walls: e.genome.kin === 'smokesol' });
   }
   write(path.join(DB, 'batch.json'), { items });
   status({ state: 'running', batch: batch.map((e) => e.id), origins: batch.map((e) => e.origin), batches: db.batches });

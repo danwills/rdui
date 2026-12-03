@@ -16,11 +16,15 @@ export interface Genome {
   tr: Record<string, { op: string; o?: string; lit?: Record<string, number> }>;
   mods: { op: string; s: string; o?: string; n: number; pn?: string }[];
   dt: number;
-  init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise';
+  init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise' | 'gsoup';
   /** 2: compiled with each species' Scale (operators coupling species of different sizes); none: as first made */
   v?: number;
   /** for the wild kinetics: a tree rule's expressions per species; a hybrid's two systems and their couplings */
   x?: { trees?: Record<string, string[]>; a?: string; b?: string; couple?: string[] };
+  /** a fluid it lives in (2026-12-03, Dan: RDs coupled to fluids, self-advecting): a vorticity vor whose velocity
+   *  (exact, by FFT) carries every species, stirred by the chemistry: src of buoyancy (a's sideways slope), jacobian
+   *  (where a's and b's slopes cross: no preferred direction) and spin (b off its middle) */
+  fl?: { src: ('buoy' | 'jac' | 'spin')[]; a: string; b: string };
 }
 
 type Range = [number, number];
@@ -291,6 +295,29 @@ export function randomTree(sp: string[], depth = 0): string {
     return r < 0.75 ? pick(sp) : r < 0.95 ? f(+(Math.random() * 2 - 1).toFixed(2)) : `sin(${f(+(0.002 + Math.random() * 0.03).toFixed(4))}*time)`;
   }
   return Math.random() < 0.4 ? pick(UN)(randomTree(sp, depth + 1)) : pick(BI)(randomTree(sp, depth + 1), randomTree(sp, depth + 1));
+}
+// Smoke with dots (2026-12-03, Dan: no walls, they never change and he's after dynamic patterns): Smoke with solitons
+// less its walls. New rules and Smoke with solitons' children are this one
+{
+  const S = KINETICS.smokesol;
+  KINETICS.smokedots = {
+    ...S, species: S.species.filter((s) => s !== 'w'), still: undefined,
+    pre: S.pre!.replace('float keep = (1.0 - wv*v)*(1.0 - w);', 'float keep = 1.0 - wv*v;'),
+    f: { ...S.f, u: S.f.u.replace(' + 0.5*w*(1.0 - u)', ''), v: S.f.v.replace(' - 0.5*w*v', '') },
+    rest: () => [0, 0, 0, 1, 0], D: Object.fromEntries(Object.entries(S.D).filter(([s]) => s !== 'w')),
+    range: () => { const r = S.range!({}); delete r.w; return r; },
+  };
+  delete KINETICS.smokedots.f.w;
+  if (/\bw\b/.test(KINETICS.smokedots.pre! + Object.values(KINETICS.smokedots.f).join())) throw new Error('smokedots: w left');
+}
+/** Smoke with solitons' children are Smoke with dots: its walls dropped. */
+function noWalls(g: Genome) {
+  if (g.kin !== 'smokesol') return;
+  g.kin = 'smokedots';
+  delete g.tr.w;
+  for (const t of Object.values(g.tr)) if (t.o === 'w') t.o = 'v';
+  g.mods = g.mods.filter((m) => m.s !== 'w' && m.o !== 'w');
+  if (g.fl) { if (g.fl.a === 'w') g.fl.a = 'v'; if (g.fl.b === 'w') g.fl.b = 'u'; }
 }
 const SPECIES = ['u', 'v', 'w', 'z'];
 const rename = (t: string, m: Record<string, string>) => t.replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, (w) => m[w] ?? w);
@@ -625,14 +652,33 @@ const pickW = (m: Record<string, { w: number }>) => {
 const inRange = (r: Range, log = false) => (log && r[0] > 0 ? Math.exp(Math.log(r[0]) + Math.random() * (Math.log(r[1]) - Math.log(r[0]))) : r[0] + Math.random() * (r[1] - r[0]));
 
 /** Every param's range in this genome (its kinetics', transports', modifiers'). */
+// the fluid's params: vorticity viscosity and friction, and each source's strength (sized for drifts of ~0.05-0.5 cells
+// a step: chemistry's own fronts move ~0.1)
+// (floors: with both friction and viscosity low, vorticity piled up at the grid's scale and blew up)
+const FLUID_P: Record<string, Range> = { fnu: [0.05, 0.25], ffr: [0.008, 0.05] }, FLUID_SRC: Record<string, Record<string, Range>> = { buoy: { fbo: [-0.02, 0.02] }, jac: { fjc: [-0.3, 0.3] }, spin: { fsp: [-0.004, 0.004] } };
+/** Can this kinetics live in a fluid: not one of the FFT ones (the flow takes both channels). */
+export const fluidOK = (g: Genome) => !kinOf(g).spectral;
+/** The genome in a fluid, one or two sources stirring it. */
+export function withFluid(g: Genome): Genome {
+  const K = kinOf(g), sp = K.species.filter((s) => !K.still?.includes(s));
+  const src = (['buoy', 'jac', 'spin'] as const).filter(() => Math.random() < 0.5);
+  // (b other than a where there's a choice: a's slopes crossing its own are nothing)
+  const a = pick(sp), b = sp.length > 1 ? pick(sp.filter((s) => s !== a)) : a;
+  g.fl = { src: src.length ? src : [pick(['buoy', 'jac', 'spin'] as const)], a, b };
+  // (the bilaplacian can't share the FFT with the flow)
+  for (const [s, t] of Object.entries(g.tr)) if (FFT_CLASH.has(t.op)) g.tr[s] = { op: 'lap', lit: t.lit };
+  for (const [k, r] of Object.entries(ranges(g))) if (g.p[k] === undefined) g.p[k] = inRange(r, isLog(g, k));
+  return g;
+}
 export function ranges(g: Genome): Record<string, Range> {
   const K = kinOf(g), out: Record<string, Range> = { ...K.p };
+  if (g.fl) { Object.assign(out, FLUID_P); for (const s of g.fl.src) Object.assign(out, FLUID_SRC[s]); }
   for (const [s, t] of Object.entries(g.tr)) Object.assign(out, TRANSPORT[t.op].p(s, K.D[s] ?? [0.01, 0.25]));
   for (const m of g.mods) Object.assign(out, MODS[m.op].p(m.n));
   if (g.kin.startsWith('poly')) for (const k of Object.keys(g.p)) if (/^c\d+_/.test(k)) out[k] = [-1, 1];
   return out;
 }
-const isLog = (g: Genome, k: string) => (kinOf(g).log ?? []).includes(k) || /^(em|gi|fw|et|dt|gw|ow)\d/.test(k);
+const isLog = (g: Genome, k: string) => (kinOf(g).log ?? []).includes(k) || k === 'fnu' || k === 'ffr' || /^(em|gi|fw|et|dt|gw|ow)\d/.test(k);
 
 /** A new random genome. */
 export function randomGenome(force?: string): Genome {
@@ -642,9 +688,9 @@ export function randomGenome(force?: string): Genome {
   // and some of Dan's: his moreLifelike Gray-Scott (a trail and a wake), his complex orbits (julia, nova; nova 2 now for nova)
   // (2026-12-02, Dan: further from Gray-Scott, fewer spinning spirals; his Smoke and orbits in the mix; SmoothLife
   // only a little, as he hasn't liked it much)
-  const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.49 ? 'smoothlife' : r < 0.53 ? 'schrod' : r < 0.6 ? pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol'].includes(k))) : r < 0.65 ? 'smoke' : r < 0.7 ? 'smokesol' : r < 0.78 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol'].includes(k))));
+  const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.49 ? 'smoothlife' : r < 0.53 ? 'schrod' : r < 0.6 ? pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol', 'smokedots'].includes(k))) : r < 0.65 ? 'smoke' : r < 0.7 ? 'smokedots' : r < 0.78 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol', 'smokedots'].includes(k))));
   if (kin === 'lifelike') return lifelike();
-  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' || kin === 'smokesol' ? 'soup' : kin === 'schrod' ? 'gnoise' : pick(['noise', 'smooth', 'spots'] as const) };
+  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' || kin === 'smokedots' ? 'gsoup' : kin === 'schrod' ? 'gnoise' : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };
@@ -664,7 +710,7 @@ export function randomGenome(force?: string): Genome {
     // (julia and nova: mostly plain diffusion, as they live so rarely)
     // (and Smoke mostly its own spreading, SmoothLife plain diffusion, as they were made; ψ only its Schrödinger step)
     // (Smoke with solitons: its dots plain diffusion; nothing on still species)
-    const op = K.still?.includes(s) ? 'none' : kin === 'smokesol' && (s === 'u' || s === 'v') ? 'lap' : kin === 'smokesol' && Math.random() < 0.7 ? 'none' : (kin === 'julia' || kin.startsWith('nova') || kin === 'smoothlife') && Math.random() < 0.6 ? 'lap' : kin === 'smoke' && Math.random() < 0.7 ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
+    const op = K.still?.includes(s) ? 'none' : kin.startsWith('smoke') && kin !== 'smoke' && (s === 'u' || s === 'v') ? 'lap' : kin.startsWith('smoke') && kin !== 'smoke' && Math.random() < 0.7 ? 'none' : (kin === 'julia' || kin.startsWith('nova') || kin === 'smoothlife') && Math.random() < 0.6 ? 'lap' : kin === 'smoke' && Math.random() < 0.7 ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
     g.tr[s] = { op, o, lit: { ...(g.tr[s]?.lit ?? {}), ...(TRANSPORT[op].lit?.() ?? {}) } };
   }
   const nm = Math.random() < 0.4 ? 0 : Math.random() < 0.7 ? 1 : 2;
@@ -673,7 +719,8 @@ export function randomGenome(force?: string): Genome {
     g.mods.push({ op, s: actOn(K), o: MODS[op].o ? pick(K.species) : undefined, n, pn: pickParam(K) });
   }
   for (const [k, r] of Object.entries(ranges(g))) if (g.p[k] === undefined) g.p[k] = inRange(r, isLog(g, k));
-  return g;
+  // (in a fluid a quarter of the time: Dan, 2026-12-03)
+  return fluidOK(g) && Math.random() < 0.25 ? withFluid(g) : g;
 }
 
 /** A child: params jittered, and now and then an operator swapped or a modifier added or dropped. */
@@ -694,7 +741,15 @@ export function mutate(parent: Genome, strength = 1): Genome {
     g.mods.push({ op, s: actOn(K), o: MODS[op].o ? pick(K.species) : undefined, n, pn: pickParam(K) });
   } else if (r < 0.32 * strength && g.mods.length) {
     g.mods.splice(Math.floor(Math.random() * g.mods.length), 1);
+  } else if (r < 0.36 * strength && g.fl) {
+    // the fluid's sources dealt again
+    const fl = withFluid({ ...g, fl: undefined }).fl!;
+    g.fl = { ...fl, a: g.fl.a, b: g.fl.b };
   }
+  // (the block soup's children start from the gradient-noise one: Dan, 2026-12-03, the blocks looked low-fi)
+  if (g.init === 'soup') g.init = 'gsoup';
+  // (an operator swapped in that can't share the FFT with the fluid: plain diffusion instead)
+  if (g.fl) for (const [s, t] of Object.entries(g.tr)) if (FFT_CLASH.has(t.op)) g.tr[s] = { op: 'lap', lit: t.lit };
   const R = ranges(g);
   for (const k of Object.keys(g.p)) if (!R[k]) delete g.p[k];
   for (const [k, rg] of Object.entries(R)) {
@@ -738,6 +793,8 @@ function unretire(g: Genome) {
   // (and nova to nova 2, its C brought into nova 2's range)
   const half = (k: string) => { if (g.p[k] !== undefined) g.p[k] /= 2; };
   if (g.kin === 'nova') { g.kin = 'nova2'; half('cr'); half('ci'); }
+  // (and Smoke with solitons to Smoke with dots: no walls)
+  noWalls(g);
   if (g.x?.a === 'nova') { g.x.a = 'nova2'; half('cr'); half('ci'); }
   if (g.x?.b === 'nova') { g.x.b = 'nova2'; half('cr2'); half('ci2'); }
   const K = kinOf(g);
@@ -762,6 +819,14 @@ export function cross(a: Genome, b: Genome): Genome {
     if (g.tr[s].o && !K.species.includes(g.tr[s].o!)) g.tr[s].o = pick(K.species);
     for (const [k, v] of Object.entries(y.p)) if (k.endsWith(`_${s}`)) g.p[k] = v;
   }
+  // (the fluid from either parent)
+  if (!g.fl && y.fl && fluidOK(g) && Math.random() < 0.5) {
+    const sp = K.species.filter((s) => !K.still?.includes(s));
+    g.fl = { src: [...y.fl.src], a: sp.includes(y.fl.a) ? y.fl.a : pick(sp), b: sp.includes(y.fl.b) ? y.fl.b : pick(sp) };
+    for (const k of Object.keys(y.p)) if (/^f(nu|fr|bo|jc|sp)$/.test(k)) g.p[k] = y.p[k];
+  }
+  if (g.fl || K.spectral) for (const [s, t] of Object.entries(g.tr)) if (FFT_CLASH.has(t.op)) g.tr[s] = { op: 'lap', lit: t.lit };
+  if (g.init === 'soup') g.init = 'gsoup';
   const pool = [...x.mods, ...y.mods].filter(() => Math.random() < 0.5).slice(0, 3);
   g.mods = pool.map((m, i) => ({ ...m, n: i + 1, s: K.species.includes(m.s) && !K.still?.includes(m.s) ? m.s : actOn(K), o: m.o && !K.species.includes(m.o) ? pick(K.species) : m.o, pn: m.pn && K.p[m.pn] ? m.pn : pickParam(K) }));
   const R = ranges(g);
@@ -780,7 +845,7 @@ export function cross(a: Genome, b: Genome): Genome {
 /** In words: "brusselator · u ring(v) · v lap · memory(u→v)". */
 export function summary(g: Genome) {
   const kin = g.kin === 'hybrid' ? `${g.x!.a}+${g.x!.b} (${g.x!.couple!.map((c) => c.replace('|', '←')).join(', ')})` : g.kin === 'tree' ? `tree ×${Object.keys(g.tr).length}` : g.kin;
-  return [kin, ...Object.entries(g.tr).map(([s, t]) => `${s} ${t.op}${t.o ? `(${t.o})` : ''}`), ...g.mods.map((m) => `${m.op}(${m.s}${m.o ? `→${m.o}` : ''})`)].join(' · ');
+  return [kin, ...Object.entries(g.tr).map(([s, t]) => `${s} ${t.op}${t.o ? `(${t.o})` : ''}`), ...g.mods.map((m) => `${m.op}(${m.s}${m.o ? `→${m.o}` : ''})`), ...(g.fl ? [`fluid(${g.fl.src.join('+')}: ${g.fl.a}${g.fl.src.includes('jac') || g.fl.src.includes('spin') ? `, ${g.fl.b}` : ''})`] : [])].join(' · ');
 }
 
 /** The genome as an rdui rule (its rest a guess, which the lab relaxes and the worker writes back). */
@@ -865,9 +930,24 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   // transports
   const T: Record<string, string> = {};
   for (const s of K.species) {
-    const t = g.tr[s], op = TRANSPORT[K.spectral && t.op === 'bilap' ? 'lap' : t.op], lit = t.lit ?? {};
+    const t = g.tr[s], op = TRANSPORT[(K.spectral || (g.fl && fluidOK(g))) && t.op === 'bilap' ? 'lap' : g.fl && fluidOK(g) && t.op === 'ch' ? 'none' : t.op], lit = t.lit ?? {};
     if (op.pre) pre.push(op.pre(s, t.o ?? s, lit, k));
     T[s] = op.term(s, t.o ?? s, lit, k);
+  }
+  // the fluid: its velocity from the vorticity vor (exact), vor carried along itself, spread, slowed by friction and
+  // stirred by the chemistry's sources (each species by its span, so the strengths mean the same in any kinetics)
+  const flu = g.fl && fluidOK(g) ? g.fl : undefined;
+  if (flu) {
+    const ok = (x: string) => (K.species.includes(x) && !K.still?.includes(x) ? x : K.species.find((s) => !K.still?.includes(s))!);
+    const a = ok(flu.a), b = ok(flu.b);
+    pre.push('float vel_x = flow_x_vor;', 'float vel_y = flow_y_vor;');
+    const src = flu.src.map((t) => ({
+      buoy: `fbo*${by(k.inv(a))}0.5*(east_${a} - west_${a})`,
+      jac: `fjc*${by(k.inv(a))}${by(k.inv(b))}0.25*((east_${a} - west_${a})*(north_${b} - south_${b}) - (north_${a} - south_${a})*(east_${b} - west_${b}))`,
+      spin: `fsp*(${k.n(b)} - 0.5)`,
+    })[t]);
+    species.push('vor');
+    extra.vor = `delta_vor = (advect_vor(vel_x, vel_y) - vor)/timestep + fnu*laplacian_vor - ffr*vor + ${src.join(' + ')};`;
   }
   const lines: string[] = [...pre];
   for (const s of K.species) {
@@ -881,7 +961,8 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
     } else if (tm) extra[`tg${tm.n}`] = `delta_tg${tm.n} = 0.0;`;
     const rhs = [T[s], R[s], ...(extraTerms[s] ?? [])].filter((x) => x && x !== '0.0').join(' + ') || '0.0';
     const q = inertia.get(s), im = g.mods.find((m) => (m.op === 'inertia' || m.op === 'wave') && m.s === s);
-    const h = hold[s] ? ` + ${hold[s]}` : '';
+    // (in a fluid: carried along it, semi-Lagrangian)
+    const h = (hold[s] ? ` + ${hold[s]}` : '') + (flu && !K.still?.includes(s) ? ` + (advect_${s}(vel_x, vel_y) - ${s})/timestep` : '');
     if (q && im!.op === 'wave') lines.push(`float a${q} = ${rhs} - gv${im!.n}*${q};`, `delta_${q} = a${q};`, `delta_${s} = ${q} + timestep*a${q}${h};`);
     else if (q) {
       const gi = `gi${im!.n}`;
@@ -901,6 +982,7 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   const initial: Overlay[] = species.map((s, i) => ({ chem: s, op: 'overwrite', fill: { type: 'constant', value: r0[i] ?? 0 }, shape: { type: 'everywhere' } }));
   const amp = (i: number) => 0.05 * Math.max(0.2, Math.abs(r0[i] ?? 0));
   for (const s of species) if (s.startsWith('hz')) initial.push({ chem: s, op: 'overwrite', fill: { type: 'smooth_noise', low: 0, high: 1, size: 64, octaves: 3, roughness: 0.5 }, shape: { type: 'everywhere' } });
+  if (g.init === 'gsoup') initial.push({ chem: K.spot[0], op: 'overwrite', fill: { type: 'gradient_noise', low: 0, high: K.spot[1], size: 48, octaves: 3, roughness: 0.5 }, shape: { type: 'everywhere' } });
   if (g.init === 'spots' || g.init === 'soup') initial.push({ chem: K.spot[0], op: 'overwrite', fill: { type: 'constant', value: K.spot[1] }, shape: { type: 'spots', count: 16, minSize: 3, maxSize: 8, seed: 1 } });
   for (const [i, s] of K.species.entries()) {
     initial.push(g.init === 'smooth'
@@ -913,9 +995,9 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
     reagents: species,
     params,
     paintable: [],
-    // (with the Schrödinger step, the 9-point stencil for every other Laplacian)
-    formula: K.wave ? lines.join('\n').replace(/\blaplacian_(\w+)/g, (_m, r) => `((4.0*(sample_${r}(1.0, 0.0) + sample_${r}(-1.0, 0.0) + sample_${r}(0.0, 1.0) + sample_${r}(0.0, -1.0)) + sample_${r}(1.0, 1.0) + sample_${r}(-1.0, 1.0) + sample_${r}(1.0, -1.0) + sample_${r}(-1.0, -1.0) - 20.0*${r})/6.0)`) : lines.join('\n'),
-    ...(K.spectral ? { laplacian: 'spectral' as const } : {}),
+    // (with the Schrödinger step or a fluid, the 9-point stencil for every other Laplacian)
+    formula: K.wave || (g.fl && fluidOK(g)) ? lines.join('\n').replace(/\blaplacian_(\w+)/g, (_m, r) => `((4.0*(sample_${r}(1.0, 0.0) + sample_${r}(-1.0, 0.0) + sample_${r}(0.0, 1.0) + sample_${r}(0.0, -1.0)) + sample_${r}(1.0, 1.0) + sample_${r}(-1.0, 1.0) + sample_${r}(1.0, -1.0) + sample_${r}(-1.0, -1.0) - 20.0*${r})/6.0)`) : lines.join('\n'),
+    ...(K.spectral || (g.fl && fluidOK(g)) ? { laplacian: 'spectral' as const } : {}),
     rest: r0,
     seed: species.map((s) => (s === K.spot[0] ? K.spot[1] : null)),
     seedNoise: species.map(() => 0),
