@@ -24,7 +24,7 @@ export interface Genome {
   /** a fluid it lives in (2026-12-03, Dan: RDs coupled to fluids, self-advecting): a vorticity vor whose velocity
    *  (exact, by FFT) carries every species, stirred by the chemistry: src of buoyancy (a's sideways slope), jacobian
    *  (where a's and b's slopes cross: no preferred direction) and spin (b off its middle) */
-  fl?: { src: ('buoy' | 'jac' | 'spin')[]; a: string; b: string };
+  fl?: { src: ('buoy' | 'jac' | 'spin' | 'tilt' | 'pull' | 'follow')[]; a: string; b: string };
 }
 
 type Range = [number, number];
@@ -712,16 +712,24 @@ const inRange = (r: Range, log = false) => (log && r[0] > 0 ? Math.exp(Math.log(
 // the fluid's params: vorticity viscosity and friction, and each source's strength (sized for drifts of ~0.05-0.5 cells
 // a step: chemistry's own fronts move ~0.1)
 // (floors: with both friction and viscosity low, vorticity piled up at the grid's scale and blew up)
-const FLUID_P: Record<string, Range> = { fnu: [0.05, 0.25], ffr: [0.008, 0.05] }, FLUID_SRC: Record<string, Record<string, Range>> = { buoy: { fbo: [-0.02, 0.02] }, jac: { fjc: [-0.3, 0.3] }, spin: { fsp: [-0.004, 0.004] } };
+const FLUID_P: Record<string, Range> = { fnu: [0.05, 0.25], ffr: [0.008, 0.05] }, FLUID_SRC: Record<string, Record<string, Range>> = { buoy: { fbo: [-0.02, 0.02] }, jac: { fjc: [-0.3, 0.3] }, spin: { fsp: [-0.004, 0.004] },
+  // (buoyancy with its down from the sim, Dan 2026-12-03: only ever up was a bit fake; the same strength as buoy's,
+  // |down| ≤ 1: tilt, b's value turns it (ftw turns across b's span, fang at none); pull, down b's slope; follow, down
+  // along the flow, turned by fang)
+  tilt: { fbo: [-0.02, 0.02], ftw: [0.3, 2], fang: [0, 6.2832] }, pull: { fbo: [-0.02, 0.02] }, follow: { fbo: [-0.02, 0.02], fang: [0, 6.2832] } };
+// (what new rules are dealt: buoyancy only ever up isn't, the old rules keep theirs)
+const SRC_NEW = ['tilt', 'pull', 'follow', 'jac', 'spin'] as const;
 /** Can this kinetics live in a fluid: not one of the FFT ones (the flow takes both channels). */
 export const fluidOK = (g: Genome) => !kinOf(g).spectral;
 /** The genome in a fluid, one or two sources stirring it. */
 export function withFluid(g: Genome): Genome {
   const K = kinOf(g), sp = K.species.filter((s) => !K.still?.includes(s));
-  const src = (['buoy', 'jac', 'spin'] as const).filter(() => Math.random() < 0.5);
+  // (one buoyancy at most: they'd share fbo)
+  const buoy = pick(['tilt', 'pull', 'follow'] as const);
+  const src = SRC_NEW.filter((t) => (['tilt', 'pull', 'follow'].includes(t) ? t === buoy && Math.random() < 0.6 : Math.random() < 0.5));
   // (b other than a where there's a choice: a's slopes crossing its own are nothing)
   const a = pick(sp), b = sp.length > 1 ? pick(sp.filter((s) => s !== a)) : a;
-  g.fl = { src: src.length ? src : [pick(['buoy', 'jac', 'spin'] as const)], a, b };
+  g.fl = { src: src.length ? src : [pick([buoy, 'jac', 'spin'] as const)], a, b };
   // (the bilaplacian can't share the FFT with the flow)
   for (const [s, t] of Object.entries(g.tr)) if (FFT_CLASH.has(t.op)) g.tr[s] = { op: 'lap', lit: t.lit };
   for (const [k, r] of Object.entries(ranges(g))) if (g.p[k] === undefined) g.p[k] = inRange(r, isLog(g, k));
@@ -803,6 +811,10 @@ export function mutate(parent: Genome, strength = 1): Genome {
     // the fluid's sources dealt again
     const fl = withFluid({ ...g, fl: undefined }).fl!;
     g.fl = { ...fl, a: g.fl.a, b: g.fl.b };
+  } else if (r < 0.42 * strength && g.fl?.src.includes('buoy')) {
+    // (an only-up buoyancy's child: its down from the sim instead, the strength kept)
+    g.fl = { ...g.fl, src: g.fl.src.map((t) => (t === 'buoy' ? pick(['tilt', 'pull', 'follow'] as const) : t)) };
+    for (const [k, rg] of Object.entries(ranges(g))) if (g.p[k] === undefined) g.p[k] = inRange(rg, isLog(g, k));
   }
   // (the block soup's children start from the gradient-noise one: Dan, 2026-12-03, the blocks looked low-fi)
   if (g.init === 'soup') g.init = 'gsoup';
@@ -903,7 +915,7 @@ export function cross(a: Genome, b: Genome): Genome {
 /** In words: "brusselator · u ring(v) · v lap · memory(u→v)". */
 export function summary(g: Genome) {
   const kin = g.kin === 'hybrid' ? `${g.x!.a}+${g.x!.b} (${g.x!.couple!.map((c) => c.replace('|', '←')).join(', ')})` : g.kin === 'tree' ? `tree ×${Object.keys(g.tr).length}` : g.kin;
-  return [kin, ...Object.entries(g.tr).map(([s, t]) => `${s} ${t.op}${t.o ? `(${t.o})` : ''}`), ...g.mods.map((m) => `${m.op}(${m.s}${m.o ? `→${m.o}` : ''})`), ...(g.fl ? [`fluid(${g.fl.src.join('+')}: ${g.fl.a}${g.fl.src.includes('jac') || g.fl.src.includes('spin') ? `, ${g.fl.b}` : ''})`] : [])].join(' · ');
+  return [kin, ...Object.entries(g.tr).map(([s, t]) => `${s} ${t.op}${t.o ? `(${t.o})` : ''}`), ...g.mods.map((m) => `${m.op}(${m.s}${m.o ? `→${m.o}` : ''})`), ...(g.fl ? [`fluid(${g.fl.src.join('+')}: ${g.fl.a}${g.fl.src.some((t) => t !== 'buoy' && t !== 'follow') ? `, ${g.fl.b}` : ''})`] : [])].join(' · ');
 }
 
 /** The genome as an rdui rule (its rest a guess, which the lab relaxes and the worker writes back). */
@@ -1003,6 +1015,10 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
       buoy: `fbo*${by(k.inv(a))}0.5*(east_${a} - west_${a})`,
       jac: `fjc*${by(k.inv(a))}${by(k.inv(b))}0.25*((east_${a} - west_${a})*(north_${b} - south_${b}) - (north_${a} - south_${a})*(east_${b} - west_${b}))`,
       spin: `fsp*(${k.n(b)} - 0.5)`,
+      // (the buoyancy torque down × ∇a, down a unit (or shorter) vector; buoy's is down = (0, 1))
+      tilt: `fbo*${by(k.inv(a))}0.5*(cos(fang + 6.2832*ftw*${k.n(b)})*(east_${a} - west_${a}) - sin(fang + 6.2832*ftw*${k.n(b)})*(north_${a} - south_${a}))`,
+      pull: `fbo*${by(k.inv(a))}0.5*((north_${b} - south_${b})*(east_${a} - west_${a}) - (east_${b} - west_${b})*(north_${a} - south_${a}))/(sqrt((east_${b} - west_${b})*(east_${b} - west_${b}) + (north_${b} - south_${b})*(north_${b} - south_${b})) + ${by(k.sp(b))}0.02)`,
+      follow: `fbo*${by(k.inv(a))}0.5*((cos(fang)*vel_y + sin(fang)*vel_x)*(east_${a} - west_${a}) - (cos(fang)*vel_x - sin(fang)*vel_y)*(north_${a} - south_${a}))/(sqrt(vel_x*vel_x + vel_y*vel_y) + 0.02)`,
     })[t]);
     species.push('vor');
     extra.vor = `delta_vor = (advect_vor(vel_x, vel_y) - vor)/timestep + fnu*laplacian_vor - ffr*vor + ${src.join(' + ')};`;
@@ -1129,7 +1145,7 @@ export function blurb(g: Genome): string {
   if (ts.length) parts.push(ts.join('; ') + '.');
   if (g.mods.length) parts.push(g.mods.map(modWords).join('; ') + '.');
   if (g.fl && fluidOK(g)) {
-    const src = g.fl.src.map((x) => ({ buoy: `${g.fl!.a} rising or sinking (buoyancy)`, jac: `where ${g.fl!.a}’s and ${g.fl!.b}’s slopes cross`, spin: `${g.fl!.b} spinning it` })[x]);
+    const src = g.fl.src.map((x) => ({ buoy: `${g.fl!.a} rising or sinking (buoyancy)`, tilt: `${g.fl!.a} rising or sinking, which way set by ${g.fl!.b}`, pull: `${g.fl!.a} sinking toward ${g.fl!.b} (or away)`, follow: `${g.fl!.a} rising or sinking along the flow, its down turning with it`, jac: `where ${g.fl!.a}’s and ${g.fl!.b}’s slopes cross`, spin: `${g.fl!.b} spinning it` })[x]);
     parts.push(`All of it carried by a fluid that it stirs: ${src.join(', ')}.`);
   }
   return parts.join(' ');
