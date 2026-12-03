@@ -26,7 +26,9 @@ function resort() {
       if (g) { prints[e.id] = print(g).map((x) => +x.toFixed(4)); n++; }
     }
     if (n) fs.writeFileSync(path.join(DB, 'prints.json'), JSON.stringify(prints));
-    sorted = sortOut(Object.values(db.entries), extra, ratings().ratings, prints, (e) => interestOf(e, extra[e.id]) ?? 0);
+    // (with the picture model's chances, lab/fuzz-ml.py, when it's been run lately)
+    const ml = read('ml.json', null);
+    sorted = sortOut(Object.values(db.entries), extra, ratings().ratings, prints, (e) => interestOf(e, extra[e.id]) ?? 0, ml && Date.now() / 1000 - ml.at < 3 * 3600 ? ml : undefined);
   } catch (err) { console.log('sorting:', err.message); }
 }
 setTimeout(resort, 1000); setInterval(resort, 90000);
@@ -100,7 +102,7 @@ function card(e) {
   m.innerHTML = '<div class="top"><span class="id">' + e.id + '</span><span class="kind">' + (e.kind ?? '') + (e.interest ? ' · interest ' + e.interest.toFixed(2) : '') + (e.hp !== undefined ? ' · H ' + e.hp.toFixed(1) + '/' + e.hv.toFixed(1) : '') + (e.morph !== undefined ? ' · morph ' + e.morph.toFixed(2) : '') + ' · ' + (e.spf ?? '?') + ' steps/frame · ' + e.origin + (e.parents.length ? ' of ' + e.parents.join(' × ') : '') + '</span></div><div class="sum"></div>';
   m.querySelector('.sum').textContent = e.summary;
   const gr = group(e.id), as = srt().aside[e.id];
-  if (gr?.length || as) { const bd = document.createElement('div'); bd.className = 'badge'; bd.textContent = gr?.length ? '👯 +' + gr.length + ' alike: rating this rates them too' : '🤖 probably no: like ' + as.join(', '); bd.title = gr?.length ? gr.join(' ') : 'set aside: its nearest rated clips were all a no'; m.querySelector('.sum').before(bd); }
+  if (gr?.length || as) { const bd = document.createElement('div'); bd.className = 'badge'; bd.textContent = gr?.length ? '👯 +' + gr.length + ' alike: rating this rates them too' : '🤖 probably no: ' + (srt().by ? as[0] : 'like ' + as.join(', ')); bd.title = gr?.length ? gr.join(' ') : 'set aside: its nearest rated clips were all a no'; m.querySelector('.sum').before(bd); }
   if (srt().like?.[e.id] !== undefined && !score(e.id)) { const lk = document.createElement('span'); lk.className = 'badge'; lk.textContent = ' · 🤖 ' + Math.round(100 * srt().like[e.id]) + '% likely liked'; m.querySelector('.kind').append(lk); }
   if (e.blurb) { const bl = document.createElement('div'); bl.className = 'blurb'; bl.textContent = e.blurb; m.querySelector('.sum').after(bl); }
   const row = document.createElement('div'); row.className = 'row';
@@ -220,7 +222,7 @@ async function load(redraw = true) {
   data = await api('db');
   const st = data.status, kept = data.entries.filter((e) => e.status === 'kept').length;
   $('#stat').textContent = (st.state ?? 'no worker') + ' · ' + data.entries.length + ' tried, ' + kept + ' kept · batch ' + (st.batches ?? 0) + (st.at ? ' · ' + Math.round((Date.now() - st.at) / 1000) + ' s ago' : '')
-    + (data.sorted?.at ? ' · 🤖 ' + Object.keys(data.sorted.aside).filter((id) => !score(id)).length + ' set aside, 👯 ' + Object.keys(data.sorted.alike).filter((id) => !score(id)).length + ' alike under ' + Object.keys(data.sorted.groups).filter((id) => !score(id)).length + ' clips' : '');
+    + (data.sorted?.at ? ' · 🤖 ' + Object.keys(data.sorted.aside).filter((id) => !score(id)).length + ' set aside, 👯 ' + Object.keys(data.sorted.alike).filter((id) => !score(id)).length + ' alike under ' + Object.keys(data.sorted.groups).filter((id) => !score(id)).length + ' clips' + (data.sorted.by ? ', by the ' + data.sorted.by : '') : '');
   $('#reasons').textContent = Object.entries(data.counts ?? {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join(' · ');
   $('#pause').textContent = data.paused ? '▶ resume' : '⏸ pause';
   // (a banner at the bottom while paused, over the grid rather than moving it)

@@ -10,12 +10,14 @@ import { vec, geneGap } from './similar';
 
 type Entry = { id: string; status?: string; interest?: number; genome: Parameters<typeof geneGap>[0] } & Record<string, unknown>;
 type Rating = { score?: number; auto?: string };
-export interface Sorted { aside: Record<string, string[]>; groups: Record<string, string[]>; alike: Record<string, string>; like: Record<string, number>; th: { aside: number; alike: number }; at: number }
+export interface Sorted { aside: Record<string, string[]>; groups: Record<string, string[]>; alike: Record<string, string>; like: Record<string, number>; th: { aside: number; alike: number }; at: number; by?: string }
+/** lab/fuzz-ml.py's picture model: each unrated clip's chance of a like, its cut (losing 3% of likes) and its check. */
+export interface Ml { like: Record<string, number>; cut: number; auc: number; caught: number; quarters: number[]; n: number }
 
 const K = 5, WRONG = 0.03, AGREE = 0.9;
 const cls = (r?: Rating) => (!r?.score || r.auto ? null : r.score > 0 ? 'yes' : 'no');
 
-export function sortOut(entries: Entry[], extra: Record<string, Record<string, number>>, ratings: Record<string, Rating>, prints: Record<string, number[]>, interest: (e: Entry) => number): Sorted {
+export function sortOut(entries: Entry[], extra: Record<string, Record<string, number>>, ratings: Record<string, Rating>, prints: Record<string, number[]>, interest: (e: Entry) => number, ml?: Ml): Sorted {
   const items = entries.filter((e) => e.status === 'kept' && prints[e.id]).map((e) => ({ e, v: vec(e as never, extra[e.id], prints[e.id]).slice(0, prints[e.id].length), z: [] as number[] }));
   const out: Sorted = { aside: {}, groups: {}, alike: {}, like: {}, th: { aside: 0, alike: 0 }, at: Date.now() };
   if (items.length < 50) return out;
@@ -37,6 +39,18 @@ export function sortOut(entries: Entry[], extra: Record<string, Record<string, n
     for (const x of nn) { const k = 1 / (x.d + 0.05); w += k; if (cls(ratings[x.o.e.id]) === 'yes') y += k; }
     out.like[it.e.id] = +(y / w).toFixed(3);
     if (out.th.aside && nn[K - 1].d <= out.th.aside && nn.every((x) => cls(ratings[x.o.e.id]) === 'no')) out.aside[it.e.id] = nn.slice(0, 3).map((x) => x.o.e.id);
+  }
+  // (the picture model, where its cross-validated check is good: its chances, and its cut for setting aside)
+  if (ml && ml.auc >= 0.75) {
+    out.by = `picture model (AUC ${ml.auc}, ${ml.n} ratings)`;
+    out.like = {};
+    out.aside = {};
+    for (const it of unrated) {
+      const p = ml.like[it.e.id];
+      if (p === undefined) continue;
+      out.like[it.e.id] = p;
+      if (p < ml.cut) out.aside[it.e.id] = [`${Math.round(100 * p)}% by the picture model`];
+    }
   }
   // alike: the distance within which rated pairs agree
   const pairs: { d: number; same: boolean }[] = [];
