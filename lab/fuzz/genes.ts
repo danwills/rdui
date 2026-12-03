@@ -1005,3 +1005,69 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
     view: { reagent: species[0], low: 0, high: 1, stepsPerFrame: 20 },
   };
 }
+
+// A plain-words account of a genome, for the review page under its summary (Dan, 2026-12-03: the summary string,
+// but more informative and suggestive)
+const KIN_WORDS: Record<string, string> = {
+  gs: 'Gray-Scott (spots, worms and mazes, by feed F and kill k)', gsedge: 'Gray-Scott at the edge of life (k set just past where spots survive)',
+  lenia: 'Lenia (smooth Life, one ring kernel)', schnakenberg: 'Schnakenberg activator–substrate (Turing spots and stripes)',
+  brusselator: 'the Brusselator (a chemical oscillator: waves or Turing patterns)', gierer: 'Gierer–Meinhardt activator–inhibitor (spots, stripes)',
+  fhn: 'FitzHugh–Nagumo excitable medium (pulses, spirals)', barkley: 'Barkley excitable medium (sharp spiral waves)',
+  predator: 'predator–prey (chasing waves)', selkov: 'Sel’kov glycolysis oscillator', mayleonard: 'May–Leonard rock–paper–scissors (three species chasing)',
+  lambdaomega: 'λ–ω oscillator (phase waves, spirals)', smoothlife: 'SmoothLife (continuous Game of Life)',
+  smoke: 'Dan’s Smoke: a vector field (a, b) turned by its own curl, c its echo',
+  smokesol: 'Dan’s Smoke with soliton dots (u, v) it carries and that stir it, and still walls w',
+  smokedots: 'Dan’s Smoke with soliton dots (u, v) it carries and that stir it',
+  schrod: 'laser light: a Schrödinger wave ψ = p + iq with gain and saturable focusing, in a medium m that follows its brightness',
+  julia: 'Dan’s complex orbits: each cell steps a Julia map z → z² + c', nova: 'Dan’s complex orbits: Newton’s method (nova)', nova2: 'Dan’s complex orbits: Newton’s method (nova)',
+  poly: 'random quadratic reactions', poly3: 'random cubic reactions',
+};
+const sgn = (x: number | undefined, pos: string, neg: string) => (x === undefined ? pos : x >= 0 ? pos : neg);
+function trWords(g: Genome, s: string, t: { op: string; o?: string }) {
+  const o = t.o ?? s, of = o === s ? 'its own' : `${o}’s`, p = g.p;
+  const w: Record<string, string> = {
+    lap: 'diffuses', none: 'stays put', bilap: 'diffuses with a preferred wavelength (Swift–Hohenberg-like)',
+    cross: `diffuses, and ${sgn(p[`X_${s}`], 'with', 'against')} ${o}’s spread (cross-diffusion)`, aniso: 'spreads more one way (anisotropic)',
+    ring: `is pulled toward or pushed from ${of} mean on a ring`, chemo: `${sgn(p[`chi_${s}`], 'climbs', 'flees')} ${of} gradient (chemotaxis)`,
+    swirl: `is carried round ${of} contours (swirl)`, drift: 'drifts', nonlin: 'spreads faster where there’s more of it', vec: 'is carried by a vector field',
+    curv: `is moved by the curvature of ${of} contours`, shock: 'sharpens its edges (shock filter)', pm: 'keeps its edges sharp (Perona–Malik)',
+    dilate: 'grows or erodes like a grassfire', ch: 'separates into phases (Cahn–Hilliard)', kpz: 'grows like a rough surface, cusped and faceted (KPZ)',
+    eik: `has fronts moving ${sgn(p[`ek_${s}`], 'outward', 'inward')} at a steady speed (eikonal)`, mexhat: `follows ${of} Mexican-hat neighbourhood (near pull, far push)`,
+    frac: 'spreads in long jumps (fractional diffusion)', plap: 'spreads as a p-Laplacian (terraces or fast smoothing)', orbit: 'orbits', warp: 'is warped',
+    phase: 'phase-locks with its neighbours (Kuramoto)', annulus: `${sgn(p[`ab_${s}`], 'is pulled toward', 'is pushed from')} ${of} mean on an annulus`,
+    windmill: `reads ${of} twisted-windmill neighbourhood`, gated: `diffuses faster or slower where ${o} is`,
+  };
+  return w[t.op] ?? t.op;
+}
+function modWords(m: Genome['mods'][number]) {
+  const o = m.o ?? m.s, pn = m.pn ? ` the parameter ${m.pn}` : '';
+  const w: Record<string, string> = {
+    memory: `${o} feels a slow memory of ${m.s}`, inertia: `${m.s} has momentum`, saturate: `${m.s}’s reaction saturates`,
+    forcing: `${m.s} is shaken in time`, threshold: `${m.s} switches on where ${o} passes a threshold`, gate: `${m.s}’s reaction is gated by ${o}`,
+    twist: `${m.s} and ${o} twist into each other (odd diffusion)`, conserve: `${m.s}’s reaction moves it around rather than making it`,
+    telegraph: `${m.s}’s spreading lags (telegraph: wavy)`, wave: `${m.s} carries waves`, hetero: `a patchy medium varies${pn}`,
+    switch: `${pn.trim() || 'a parameter'} swings back and forth in time`, trail: `${m.s} leaves a trail that bends${pn}`, wake: `${m.s} leaves a rippling wake that bends${pn}`,
+  };
+  return w[m.op] ?? m.op;
+}
+export function blurb(g: Genome): string {
+  const K = kinOf(g);
+  const kin = g.kin === 'hybrid' ? `${KIN_WORDS[g.x!.a!]?.replace(/ \(.*\)$/, '') ?? g.x!.a} coupled to ${KIN_WORDS[g.x!.b!]?.replace(/ \(.*\)$/, '') ?? g.x!.b}`
+    : g.kin === 'tree' ? `random formula reactions among ${K.species.join(', ')}` : KIN_WORDS[g.kin] ?? g.kin;
+  const parts = [kin[0].toUpperCase() + kin.slice(1) + '.'];
+  const tr = Object.entries(g.tr).filter(([s]) => !K.still?.includes(s));
+  // (alike ones grouped: "u and v diffuse")
+  const by = new Map<string, string[]>();
+  for (const [s, t] of tr) { const w = trWords(g, s, t); by.set(w, [...(by.get(w) ?? []), s]); }
+  const list = (ss: string[]) => (ss.length > 1 ? `${ss.slice(0, -1).join(', ')} and ${ss[ss.length - 1]}` : ss[0]);
+  // (the verb made plural for a group: diffuses → diffuse, stays → stay, is → are, has → have)
+  const plural = (w: string) => w.replace(/^is\b/, 'are').replace(/^has\b/, 'have').replace(/^(\w+?)(e?s)\b/, (_m, st, es) => (es === 'es' && /(ss|sh|ch|x)$/.test(st) ? st : st + (es === 'es' ? 'e' : '')));
+  const ts = [...by].map(([w, ss]) => `${list(ss)} ${ss.length > 1 ? plural(w) : w}`);
+  if (ts.length) parts.push(ts.join('; ') + '.');
+  if (g.mods.length) parts.push(g.mods.map(modWords).join('; ') + '.');
+  if (g.fl && fluidOK(g)) {
+    const src = g.fl.src.map((x) => ({ buoy: `${g.fl!.a} rising or sinking (buoyancy)`, jac: `where ${g.fl!.a}’s and ${g.fl!.b}’s slopes cross`, spin: `${g.fl!.b} spinning it` })[x]);
+    parts.push(`All of it carried by a fluid that it stirs: ${src.join(', ')}.`);
+  }
+  return parts.join(' ');
+}

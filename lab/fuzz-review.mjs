@@ -5,7 +5,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
-import { compile, RETIRED } from './fuzz/genes.ts';
+import { compile, blurb, RETIRED } from './fuzz/genes.ts';
 import { aliased, interestOf, FLICKER } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -29,7 +29,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 .card.sel { border-color: var(--hot); } .card.done { opacity: 0.4; } .card .gone { color: var(--dim); } .card video { width: 100%; aspect-ratio: 1; display: block; background: #000; }
 .meta { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
 .top { display: flex; justify-content: space-between; gap: 6px; } .id { color: var(--hot); } .kind { color: var(--dim); }
-.sum { color: #b9c0cf; word-break: break-word; } .row { display: flex; gap: 4px; flex-wrap: wrap; }
+.sum { color: #b9c0cf; word-break: break-word; } .blurb { color: #8f98aa; font-size: 12px; margin-top: 2px; } .row { display: flex; gap: 4px; flex-wrap: wrap; }
 .row button { padding: 2px 6px; } .note { width: 100%; } pre { margin: 0; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; color: #9fb3d1; background: #0b0d12; max-height: 260px; overflow: auto; font-size: 11px; }
 .reasons { color: var(--dim); font-size: 12px; }
 #player { position: fixed; inset: 0; z-index: 20; background: #000; display: none; flex-direction: column; }
@@ -45,7 +45,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 #doing b { color: var(--fg); font-weight: normal; } #doing .warn { color: var(--hot); } #grid { padding-bottom: 44px; } #paused button { font-size: 16px; padding: 6px 16px; background: #1a1300; color: #ffcc66; border-color: #1a1300; }
 </style>
 <header><b>rdui fuzz</b><span id="stat">…</span>
-<label>show <select id="filter"><option value="new">unrated</option><option value="liked">liked</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
+<label>show <select id="filter"><option value="new">unrated</option><option value="liked">liked</option><option value="mixed">🌗 some good, some bad</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
 <label>sort <select id="sort"><option value="new">newest</option><option value="old">oldest</option><option value="score">best</option><option value="interest">most interesting</option><option value="hp">pattern entropy ↓</option><option value="hpm" title="nearest 3 bits first: rich spiral and labyrinth fields (under 1.5: a few big shapes; over 4: fine grain; ~7: noise)">pattern entropy, ~3 first</option><option value="hv">value entropy ↓</option><option value="morph" title="how much the shapes change, past sliding and pulsing (~0: still, scrolling or pulsing)">morph ↓</option></select></label>
 <button id="playall" title="each clip in turn, full screen, looping: ← → to move, keys to rate">▶ play all fullscreen</button>
 <label title="only the clip under the mouse plays (lighter on the GPU)"><input type="checkbox" id="hoverplay"> play on hover</label>
@@ -58,7 +58,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 <span id="prate"></span><button id="pmore" title="three mutants of this, next batch (m)">🧬 more</button><button id="pbreed" title="pick this, then another to breed them (b)">⚭ breed</button><button id="plonger" title="this again from the same start, 4× as long, next batch (l)">⏩ longer</button>
 <a id="prule"><button title="this as an rdui rule: My rules → import">⤓ rule</button></a><button id="pfxb" title="the formula (f)">{ }</button>
 <input class="note" id="pnote" placeholder="note…"><label title="move on by itself after 3 loops"><input type="checkbox" id="pauto"> auto-next</label>
-<span id="pinfo"><span class="id" id="pid"></span> <span class="kind" id="pkind"></span><div class="sum" id="psum"></div></span>
+<span id="pinfo"><span class="id" id="pid"></span> <span class="kind" id="pkind"></span><div class="sum" id="psum"></div><div class="blurb" id="pblurb"></div></span>
 <span id="pkeys">← → · 1 ❤️ 2 👍 3 👎 4 🙈 (👎 🙈 move on) · m b f · space pause · esc</span><button class="big" id="pclose" title="close (esc)">✕</button></div></div>
 <script>
 let data = { entries: [], ratings: {}, status: {}, retired: {}, waiting: [] }, breedFrom = null;
@@ -78,12 +78,16 @@ function card(e) {
   const m = document.createElement('div'); m.className = 'meta';
   m.innerHTML = '<div class="top"><span class="id">' + e.id + '</span><span class="kind">' + (e.kind ?? '') + (e.interest ? ' · interest ' + e.interest.toFixed(2) : '') + (e.hp !== undefined ? ' · H ' + e.hp.toFixed(1) + '/' + e.hv.toFixed(1) : '') + (e.morph !== undefined ? ' · morph ' + e.morph.toFixed(2) : '') + ' · ' + (e.spf ?? '?') + ' steps/frame · ' + e.origin + (e.parents.length ? ' of ' + e.parents.join(' × ') : '') + '</span></div><div class="sum"></div>';
   m.querySelector('.sum').textContent = e.summary;
+  if (e.blurb) { const bl = document.createElement('div'); bl.className = 'blurb'; bl.textContent = e.blurb; m.querySelector('.sum').after(bl); }
   const row = document.createElement('div'); row.className = 'row';
   // (rated, asked about, bred: the card changes where it is, dimmed if it no longer belongs, and the grid stays still)
+  // (🌗 some good, some bad: Dan, 2026-12-03; it wants a note saying which, and asks for one if there isn't)
   const rate = (s, label, tip) => { const b = document.createElement('button'); b.textContent = label; b.title = tip; b.dataset.s = s; if (score(e.id) === s) b.className = 'on'; b.onclick = async () => {
-    const ns = score(e.id) === s ? 0 : s; await api('rate', { id: e.id, score: ns }); data.ratings[e.id] = { ...data.ratings[e.id], score: ns };
+    const ns = score(e.id) === s ? 0 : s;
+    if (ns === 0.5 && !note.value.trim()) { const t = prompt('🌗 What is good about it, and what is the problem?'); if (!t || !t.trim()) return; note.value = t.trim(); }
+    await api('rate', { id: e.id, score: ns, note: note.value }); data.ratings[e.id] = { ...data.ratings[e.id], score: ns, note: note.value };
     row.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', +x.dataset.s === ns)); c.classList.toggle('done', !fits(e)); }; return b; };
-  row.append(rate(2, '❤️', 'love: bred from most'), rate(1, '👍', 'like: bred from'), rate(-1, '👎', 'no'), rate(-2, '🙈', 'hide'));
+  row.append(rate(2, '❤️', 'love: bred from most'), rate(1, '👍', 'like: bred from'), rate(0.5, '🌗', 'some good, some bad: say which in the note (bred from a little)'), rate(-1, '👎', 'no'), rate(-2, '🙈', 'hide'));
   const more = document.createElement('button'); more.textContent = '🧬 more'; more.title = 'three mutants of this, next batch'; more.onclick = async () => { await api('more', { id: e.id }); data.waiting.push(e.id); c.classList.add('done'); more.textContent = '🧬 asked'; more.disabled = true; };
   const longer = document.createElement('button'); longer.textContent = '⏩ longer'; longer.title = 'this again from the same start, 4× as long, next batch'; longer.onclick = async () => { await api('longer', { id: e.id }); longer.textContent = '⏩ asked'; longer.disabled = true; };
   const breed = document.createElement('button'); breed.className = 'brd'; breed.textContent = breedFrom === e.id ? '⚭ with…' : '⚭ breed'; breed.title = 'pick this, then another to breed them (two children, next batch)';
@@ -104,7 +108,7 @@ function marks() { document.querySelectorAll('#grid .card').forEach((c) => { c.c
 // (and ones waiting on their 🧬 more, till the mutants are in)
 function fits(e) {
   const f = $('#filter').value, s = score(e.id);
-  return e.status === 'kept' && !(data.retired[e.id] && !s) && !data.waiting.includes(e.id) && (f === 'new' ? !s : f === 'liked' ? s > 0 : f === 'hidden' ? s < 0 : !(s < -1));
+  return e.status === 'kept' && !(data.retired[e.id] && !s) && !data.waiting.includes(e.id) && (f === 'new' ? !s : f === 'liked' ? s > 0 : f === 'mixed' ? s === 0.5 : f === 'hidden' ? s < 0 : !(s < -1));
 }
 function shown() {
   const so = $('#sort').value;
@@ -142,21 +146,23 @@ function show() {
   const n = plist[pi + 1]; if (n) fetch('/clips/' + n.id + '.mp4').catch(() => {});
   $('#pid').textContent = e.id + '  ' + (pi + 1) + '/' + plist.length;
   $('#pkind').textContent = (e.kind ?? '') + (e.interest ? ' · interest ' + e.interest.toFixed(2) : '') + (e.hp !== undefined ? ' · H ' + e.hp.toFixed(1) + '/' + e.hv.toFixed(1) : '') + (e.morph !== undefined ? ' · morph ' + e.morph.toFixed(2) : '') + ' · ' + (e.spf ?? '?') + ' steps/frame · ' + e.origin + (e.parents.length ? ' of ' + e.parents.join(' × ') : '');
-  $('#psum').textContent = e.summary;
+  $('#psum').textContent = e.summary; $('#pblurb').textContent = e.blurb ?? '';
   $('#prule').href = '/api/rule/' + e.id; $('#prule').download = 'fuzz-' + e.id + '.json';
   $('#pnote').value = data.ratings[e.id]?.note ?? '';
   $('#pmore').textContent = '🧬 more'; $('#plonger').textContent = '⏩ longer';
   $('#pbreed').textContent = breedFrom === e.id ? '⚭ with…' : breedFrom ? '⚭ with ' + breedFrom : '⚭ breed';
   $('#pfx').classList.remove('show');
   const sc = score(e.id);
-  $('#prate').replaceChildren(...[[2, '❤️', 'love (1): moves on'], [1, '👍', 'like (2): moves on'], [-1, '👎', 'no (3): moves on'], [-2, '🙈', 'hide (4): moves on']].map(([s, l, t]) => {
+  $('#prate').replaceChildren(...[[2, '❤️', 'love (1): moves on'], [1, '👍', 'like (2): moves on'], [0.5, '🌗', 'some good, some bad (5): say which in the note; moves on'], [-1, '👎', 'no (3): moves on'], [-2, '🙈', 'hide (4): moves on']].map(([s, l, t]) => {
     const b = document.createElement('button'); b.className = 'big' + (sc === s ? ' on' : ''); b.textContent = l; b.title = t; b.onclick = () => prate(s); return b;
   }));
 }
 async function prate(s) {
   const e = plist[pi], sc = score(e.id), v = sc === s ? 0 : s;
-  data.ratings[e.id] = { ...data.ratings[e.id], score: v };
-  await api('rate', { id: e.id, score: v }); stale = true;
+  if (v === 0.5 && !$('#pnote').value.trim()) { const t = prompt('🌗 What is good about it, and what is the problem?'); if (!t || !t.trim()) return; $('#pnote').value = t.trim(); }
+  const nt = $('#pnote').value;
+  data.ratings[e.id] = { ...data.ratings[e.id], score: v, note: nt };
+  await api('rate', { id: e.id, score: v, note: nt }); stale = true;
   // (any rating moves on, Dan 2026-12-02: likes too; taking one back stays)
   if (v !== 0 && pi + 1 < plist.length) step(1); else show();
 }
@@ -175,7 +181,7 @@ $('#pnote').onchange = () => { const e = plist[pi]; data.ratings[e.id] = { ...da
 $('#playall').onclick = () => openPlayer();
 document.addEventListener('keydown', (k) => {
   if (!playerOpen() || k.target.tagName === 'INPUT') return;
-  const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: closePlayer, '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2),
+  const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: closePlayer, '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2), '5': () => prate(0.5),
     m: () => $('#pmore').click(), l: () => $('#plonger').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), ' ': () => (pv.paused ? pv.play() : pv.pause()) }[k.key];
   if (a) { k.preventDefault(); a(); }
 });
@@ -242,7 +248,10 @@ http.createServer(async (req, res) => {
         const x = extra[e.id];
         const o = { ...x, ...Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined)), ...(x?.morph !== undefined && e.morph === undefined ? { morph: x.morph } : {}) };
         // (interest with its flicker too, measured since for most)
-        return e.status === 'kept' ? { ...o, interest: interestOf(e, x) } : o;
+        // (and in plain words, for the kept: lab/fuzz/genes.ts's blurb)
+        if (e.status !== 'kept') return o;
+        let words = ''; try { words = blurb(_g); } catch {}
+        return { ...o, interest: interestOf(e, x), blurb: words };
       });
       // retired: dropped by a later screen (retired.json), or using an operator since dropped
       const retired = read('retired.json', {});
