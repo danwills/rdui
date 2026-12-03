@@ -232,6 +232,55 @@ export const KINETICS: Record<string, Kinetics> = {
   },
   // Dan's orbits (Ready, 2013), loosely: u + iv as a complex z, relaxing toward a fractal map's step,
   // julia's z^P + C with a complex power P = pr + i pq (the phase offset ph0 skewing it), held inside |z| < 2
+  // rdui's other families, in the fuzzer's terms (2026-12-03, Dan: as broad as possible, coupled to each other):
+  // the Oregonator (Belousov–Zhabotinsky: excitable, spirals), stiff, so a small step
+  oregonator: {
+    // (u held at 0 or more where it divides: noise took u + qo through 0; and slowed by rk, so its fronts, √(D·eps/rk),
+    // are a cell or two wide, not a fraction: aliased)
+    species: ['u', 'v'], p: { eps: [0.04, 0.12], fo: [0.6, 2], qo: [0.002, 0.02], rk: [0.02, 0.05] }, log: ['qo'],
+    pre: 'float uo = max(u, 0.0);',
+    f: { u: 'rk*(uo - uo*uo - fo*v*(uo - qo)/(uo + qo))/eps', v: 'rk*(u - v)' },
+    rest: () => [0.01, 0.01], D: { u: [0.5, 1], v: [0, 0.3] }, dt: 0.2, spot: ['u', 0.8], range: () => ({ u: [0, 1], v: [0, 0.5] }), rate: '1.0',
+  },
+  // sine-Gordon (rdui's Ripples and Klein–Gordon): waves u with velocity v, a sine restoring force shaken
+  // parametrically (dr at fr times twice its own frequency, where it resonates: Faraday ripples, oscillons) and damped;
+  // stepped symplectically (u by the new velocity). Kinks √(c2/m2) wide: 2 cells or more (narrower aliased)
+  // (its own clock ck, still: the app's time only moves on between batches of steps, a staircase at this rate)
+  sinegordon: {
+    species: ['u', 'v', 'ck'], still: ['ck'], p: { c2: [0.25, 0.45], m2: [0.005, 0.06], gmd: [0.002, 0.03], dr: [0.3, 1], fr: [0.85, 1.15] }, log: ['m2', 'gmd'],
+    pre: 'float acc = c2*laplacian_u - m2*(1.0 + dr*sin(2.0*fr*sqrt(m2)*ck))*sin(u) - gmd*v;',
+    f: { u: 'v + timestep*acc', v: 'acc', ck: '1.0' },
+    rest: () => [0, 0, 0], D: { u: [0, 0.05], v: [0, 0.05], ck: [0, 0] }, dt: 0.5, spot: ['u', 2], range: () => ({ u: [-3.2, 3.2], v: [-1, 1] }), rate: 'sqrt(m2)',
+  },
+  // the complex Ginzburg–Landau equation (rdui's CGL): A = u + iv, A + dd(1 + i bb)∇²A − (1 + i cc)|A|²A: spirals,
+  // defect and phase turbulence by bb, cc
+  cgl: {
+    species: ['u', 'v'], p: { bb: [-2, 2], cc: [-2, 2], dd: [0.08, 0.15] },
+    pre: 'float aa = u*u + v*v;',
+    f: { u: 'u - aa*(u - cc*v) + dd*(laplacian_u - bb*laplacian_v)', v: 'v - aa*(v + cc*u) + dd*(laplacian_v + bb*laplacian_u)' },
+    rest: () => [1, 0], D: { u: [0, 0.05], v: [0, 0.05] }, dt: 0.25, spot: ['u', 1], range: () => ({ u: [-1.2, 1.2], v: [-1.2, 1.2] }), rate: '1.0',
+  },
+  // solidification (Kobayashi's phase field, isotropic: rdui's bubbles' and cracks' kin): a solid u growing into
+  // undercooled melt, its latent heat kl warming v (temperature), which slows it: fingers and seaweed
+  solidify: {
+    species: ['u', 'v'], p: { ep2: [0.3, 1], tau: [1, 2], al: [0.6, 0.95], gm: [5, 15], te: [0.8, 1.2], kl: [1, 2.2] },
+    pre: 'float mt = al/3.14159*atan(gm*(te - v));\nfloat du = (ep2*laplacian_u + u*(1.0 - u)*(u - 0.5 + mt))/tau;',
+    f: { u: 'du', v: 'laplacian_v + kl*du' },
+    rest: () => [0, 0], D: { u: [0, 0.05], v: [0, 0.1] }, dt: 0.25, spot: ['u', 1], range: () => ({ u: [0, 1], v: [0, 1.5] }), rate: '1.0',
+  },
+  // Swift–Hohenberg (rdui's SH): rr u − (k0² + ∇²)²u + g2 u² − u³, stripes or hexagons at 2π/k0 cells (8-16)
+  sh: {
+    species: ['u'], p: { rr: [0.02, 0.3], k0: [0.4, 0.8], g2: [0, 1] },
+    f: { u: 'rr*u - (k0*k0*k0*k0*u + 2.0*k0*k0*laplacian_u + bilaplacian_u) + g2*u*u - u*u*u' },
+    rest: () => [0], D: { u: [0, 0.05] }, dt: 0.02, spot: ['u', 0.5], range: () => ({ u: [-1, 1] }), rate: '1.0',
+  },
+  // Kuramoto–Sivashinsky, damped (rdui's KSE and flame fronts): unstable at long waves, settled by ∇⁴, its slopes
+  // feeding it (cells that split and merge); dm holds its mean
+  kse: {
+    species: ['u'], p: { ka: [0.6, 1.2], kg: [0.5, 1.5], dm: [0.005, 0.05] }, log: ['dm'],
+    f: { u: '-ka*laplacian_u - bilaplacian_u - 0.5*kg*gradient_mag_squared_u - dm*u' },
+    rest: () => [0], D: { u: [0, 0.05] }, dt: 0.02, spot: ['u', 0.5], range: () => ({ u: [-4, 4] }), rate: '1.0',
+  },
   julia: {
     species: ['u', 'v'], p: { pr: [1.5, 3.5], pq: [-0.4, 0.4], cr: [0.1, 0.7], ci: [-0.3, 0.3], ph0: [-0.6, 0.6], rl: [0.5, 1.2], gam: [0.02, 0.5] }, log: ['gam'],
     pre: 'float lm = 0.5*log(max(u*u + v*v, 1e-8));\nfloat ph = atan2(v, u + 1e-7) + ph0;\nfloat pm = min(exp(pr*lm - pq*ph), 4.0);\nfloat pa = pq*lm + pr*ph;',
@@ -320,9 +369,10 @@ function noWalls(g: Genome) {
   if (g.fl) { if (g.fl.a === 'w') g.fl.a = 'v'; if (g.fl.b === 'w') g.fl.b = 'u'; }
 }
 const SPECIES = ['u', 'v', 'w', 'z'];
+const HYB_OPS = ['laplacian', 'bilaplacian', 'x_gradient', 'y_gradient', 'gradient_mag_squared', 'north', 'south', 'east', 'west', 'north_east', 'north_west', 'south_east', 'south_west', 'north2', 'south2', 'east2', 'west2', 'sample', 'advect', 'advect_cubic'];
 const rename = (t: string, m: Record<string, string>) => t.replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, (w) => m[w] ?? w);
 // the classic two-species systems a hybrid couples
-const PAIRS = ['gs', 'schnakenberg', 'brusselator', 'gierer', 'fhn', 'barkley', 'predator', 'selkov', 'lambdaomega', 'julia', 'nova2'];
+const PAIRS = ['gs', 'schnakenberg', 'brusselator', 'gierer', 'fhn', 'barkley', 'predator', 'selkov', 'lambdaomega', 'julia', 'nova2', 'oregonator', 'sinegordon', 'cgl', 'solidify'];
 
 /** A genome's kinetics: a classic one as it is, a tree or hybrid built from its genes. */
 export function kinOf(g: Genome): Kinetics {
@@ -344,12 +394,17 @@ export function kinOf(g: Genome): Kinetics {
     // (and the floats its pre declares get a b)
     const m: Record<string, string> = { u: 'w', v: 'z', ...Object.fromEntries([...(B.pre ?? '').matchAll(/float (\w+)/g)].map(([, x]) => [x, `${x}b`])) };
     for (const k of Object.keys(B.p)) m[k] = `${k}2`;
+    // (and the operators on its species: laplacian_u → laplacian_w, and so on, for kinetics that write their own)
+    // (species past two, a clock say: B's get a 2)
+    const xa = A.species.slice(2), xb = B.species.slice(2);
+    for (const s of xb) m[s] = `${s}2`;
+    for (const op of HYB_OPS) for (const [s, t] of [['u', 'w'], ['v', 'z'], ...xb.map((x) => [x, `${x}2`])]) m[`${op}_${s}`] = `${op}_${t}`;
     const p: Record<string, Range> = { ...A.p, ...Object.fromEntries(Object.entries(B.p).map(([k, r]) => [m[k], r])) };
     const fs: Record<string, string> = { ...A.f };
     for (const [s, t] of Object.entries(B.f)) fs[m[s]] = rename(t, m);
     const range = (q: Record<string, number>): Record<string, Range> => {
       const a = A.range?.(q) ?? {}, b = B.range?.(Object.fromEntries(Object.keys(B.p).map((k) => [k, q[m[k]]]))) ?? {};
-      return { ...a, ...(b.u ? { w: b.u } : {}), ...(b.v ? { z: b.v } : {}) };
+      return { ...a, ...(b.u ? { w: b.u } : {}), ...(b.v ? { z: b.v } : {}), ...Object.fromEntries(xb.filter((x) => b[x]).map((x) => [`${x}2`, b[x]])) };
     };
     // v2: each coupling reads its species as -1..1 over their ranges, and pushes the target by up to its own span
     // at its own system's rate (so a Gray-Scott v and a Brusselator w, ten times the size, couple evenly)
@@ -364,11 +419,13 @@ export function kinOf(g: Genome): Kinetics {
       const [lo, hi] = rg[t] ?? [0, 1];
       fs[t] = `${fs[t]} + h${i}*${t < 'w' ? rateA : rateB}*${by(f(Math.max(hi - lo, 0.05)))}(${rename(e, Object.fromEntries(SPECIES.map((x) => [x, cen(x)])))})`;
     });
-    const D: Record<string, Range> = { ...A.D, w: B.D.u, z: B.D.v };
+    const D: Record<string, Range> = { ...A.D, w: B.D.u, z: B.D.v, ...Object.fromEntries(xb.map((x) => [`${x}2`, B.D[x]])) };
+    const still = [...(A.still ?? []), ...(B.still ?? []).map((x) => m[x] ?? x)];
     return {
-      species: ['u', 'v', 'w', 'z'], p, log: [...(A.log ?? []), ...(B.log ?? []).map((k) => m[k])], f: fs,
+      species: ['u', 'v', 'w', 'z', ...xa, ...xb.map((x) => `${x}2`)], p, log: [...(A.log ?? []), ...(B.log ?? []).map((k) => m[k])], f: fs,
+      ...(still.length ? { still } : {}),
       pre: [A.pre, B.pre && rename(B.pre, m)].filter(Boolean).join('\n') || undefined,
-      rest: (q) => [...A.rest(q), ...B.rest(Object.fromEntries(Object.keys(B.p).map((k) => [k, q[m[k]]])))],
+      rest: (q) => { const ra = A.rest(q), rb = B.rest(Object.fromEntries(Object.keys(B.p).map((k) => [k, q[m[k]]]))); return [ra[0], ra[1], rb[0], rb[1], ...ra.slice(2), ...rb.slice(2)]; },
       D, dt: Math.min(A.dt, B.dt), spot: A.spot, range,
     };
   }
@@ -690,7 +747,7 @@ export function randomGenome(force?: string): Genome {
   // only a little, as he hasn't liked it much)
   const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.49 ? 'smoothlife' : r < 0.53 ? 'schrod' : r < 0.6 ? pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol', 'smokedots'].includes(k))) : r < 0.65 ? 'smoke' : r < 0.7 ? 'smokedots' : r < 0.78 ? pick(['julia', 'nova2']) : pick(Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol', 'smokedots'].includes(k))));
   if (kin === 'lifelike') return lifelike();
-  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' || kin === 'smokedots' ? 'gsoup' : kin === 'schrod' ? 'gnoise' : pick(['noise', 'smooth', 'spots'] as const) };
+  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' || kin === 'smokedots' ? 'gsoup' : kin === 'schrod' ? 'gnoise' : kin === 'solidify' || kin === 'oregonator' ? 'spots' : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };
@@ -710,7 +767,8 @@ export function randomGenome(force?: string): Genome {
     // (julia and nova: mostly plain diffusion, as they live so rarely)
     // (and Smoke mostly its own spreading, SmoothLife plain diffusion, as they were made; ψ only its Schrödinger step)
     // (Smoke with solitons: its dots plain diffusion; nothing on still species)
-    const op = K.still?.includes(s) ? 'none' : kin.startsWith('smoke') && kin !== 'smoke' && (s === 'u' || s === 'v') ? 'lap' : kin.startsWith('smoke') && kin !== 'smoke' && Math.random() < 0.7 ? 'none' : (kin === 'julia' || kin.startsWith('nova') || kin === 'smoothlife') && Math.random() < 0.6 ? 'lap' : kin === 'smoke' && Math.random() < 0.7 ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
+    // (the families with their own spatial terms, rdui's others: mostly no more)
+    const op = K.still?.includes(s) ? 'none' : ['cgl', 'sinegordon', 'solidify', 'sh', 'kse'].includes(kin) && Math.random() < 0.6 ? 'none' : kin.startsWith('smoke') && kin !== 'smoke' && (s === 'u' || s === 'v') ? 'lap' : kin.startsWith('smoke') && kin !== 'smoke' && Math.random() < 0.7 ? 'none' : (kin === 'julia' || kin.startsWith('nova') || kin === 'smoothlife') && Math.random() < 0.6 ? 'lap' : kin === 'smoke' && Math.random() < 0.7 ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
     g.tr[s] = { op, o, lit: { ...(g.tr[s]?.lit ?? {}), ...(TRANSPORT[op].lit?.() ?? {}) } };
   }
   const nm = Math.random() < 0.4 ? 0 : Math.random() < 0.7 ? 1 : 2;
@@ -996,7 +1054,7 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
     params,
     paintable: [],
     // (with the Schrödinger step or a fluid, the 9-point stencil for every other Laplacian)
-    formula: K.wave || (g.fl && fluidOK(g)) ? lines.join('\n').replace(/\blaplacian_(\w+)/g, (_m, r) => `((4.0*(sample_${r}(1.0, 0.0) + sample_${r}(-1.0, 0.0) + sample_${r}(0.0, 1.0) + sample_${r}(0.0, -1.0)) + sample_${r}(1.0, 1.0) + sample_${r}(-1.0, 1.0) + sample_${r}(1.0, -1.0) + sample_${r}(-1.0, -1.0) - 20.0*${r})/6.0)`) : lines.join('\n'),
+    formula: K.wave || (g.fl && fluidOK(g)) ? lines.join('\n').replace(/\bbilaplacian_(\w+)/g, (_m, r) => `(20.0*${r} - 8.0*(sample_${r}(1.0, 0.0) + sample_${r}(-1.0, 0.0) + sample_${r}(0.0, 1.0) + sample_${r}(0.0, -1.0)) + 2.0*(sample_${r}(1.0, 1.0) + sample_${r}(-1.0, 1.0) + sample_${r}(1.0, -1.0) + sample_${r}(-1.0, -1.0)) + sample_${r}(2.0, 0.0) + sample_${r}(-2.0, 0.0) + sample_${r}(0.0, 2.0) + sample_${r}(0.0, -2.0))`).replace(/\blaplacian_(\w+)/g, (_m, r) => `((4.0*(sample_${r}(1.0, 0.0) + sample_${r}(-1.0, 0.0) + sample_${r}(0.0, 1.0) + sample_${r}(0.0, -1.0)) + sample_${r}(1.0, 1.0) + sample_${r}(-1.0, 1.0) + sample_${r}(1.0, -1.0) + sample_${r}(-1.0, -1.0) - 20.0*${r})/6.0)`) : lines.join('\n'),
     ...(K.spectral || (g.fl && fluidOK(g)) ? { laplacian: 'spectral' as const } : {}),
     rest: r0,
     seed: species.map((s) => (s === K.spot[0] ? K.spot[1] : null)),
@@ -1021,6 +1079,11 @@ const KIN_WORDS: Record<string, string> = {
   schrod: 'laser light: a Schrödinger wave ψ = p + iq with gain and saturable focusing, in a medium m that follows its brightness',
   julia: 'Dan’s complex orbits: each cell steps a Julia map z → z² + c', nova: 'Dan’s complex orbits: Newton’s method (nova)', nova2: 'Dan’s complex orbits: Newton’s method (nova)',
   poly: 'random quadratic reactions', poly3: 'random cubic reactions',
+  oregonator: 'the Oregonator (Belousov–Zhabotinsky: excitable, spiral waves)',
+  sinegordon: 'sine-Gordon waves u (velocity v), parametrically shaken: ripples, kinks, oscillons',
+  cgl: 'the complex Ginzburg–Landau equation (A = u + iv: spirals, defect and phase turbulence)',
+  solidify: 'solidification: a solid u growing into undercooled melt, its latent heat warming v (fingers, seaweed)',
+  sh: 'Swift–Hohenberg (stripes or hexagons at a set wavelength)', kse: 'Kuramoto–Sivashinsky (flame-front cells that split and merge)',
 };
 const sgn = (x: number | undefined, pos: string, neg: string) => (x === undefined ? pos : x >= 0 ? pos : neg);
 function trWords(g: Genome, s: string, t: { op: string; o?: string }) {
