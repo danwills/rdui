@@ -3,33 +3,23 @@
 // (❤️ 👍 👎 🙈), note, ask for more like, breed with another, read the formula of, or take away as an rdui rule (.json,
 // for My rules → import). Ratings and requests go to lab/out/fuzz-db/ratings.json, which the worker breeds from.
 import http from 'http';
+import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { compile, blurb, RETIRED } from './fuzz/genes.ts';
 import { aliased, interestOf, FLICKER } from './fuzz/interest.ts';
-import { grey, print } from './fuzz/similar.ts';
-import { sortOut } from './fuzz/sorter.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const DB = path.join(here, 'out', 'fuzz-db'), CLIPS = path.join(DB, 'clips');
 fs.mkdirSync(CLIPS, { recursive: true });
 const port = Number(process.argv[2] ?? 5200);
-// the unrated pre-sorted by Dan's ratings (lab/fuzz/sorter.ts): new clips' prints taken, then sorted, every 90 s
-let sorted = { aside: {}, groups: {}, alike: {}, th: { aside: 0, alike: 0 }, at: 0 };
+// the unrated pre-sorted by Dan's ratings (lab/fuzz/sorter.ts), every 90 s by lab/fuzz-sort.mjs in a process of its
+// own (in this one, its minute of work froze the page's ratings: Dan, 2026-12-04, clicks patchy), into sorted.json
+let sorting = null;
 function resort() {
-  try {
-    const db = read('db.json', { entries: {} }), extra = read('extra.json', {}), prints = read('prints.json', {});
-    let n = 0;
-    for (const e of Object.values(db.entries)) {
-      if (e.status !== 'kept' || prints[e.id] || n >= 300) continue;
-      const g = grey(path.join(CLIPS, e.id + '.jpg'));
-      if (g) { prints[e.id] = print(g).map((x) => +x.toFixed(4)); n++; }
-    }
-    if (n) fs.writeFileSync(path.join(DB, 'prints.json'), JSON.stringify(prints));
-    // (with the picture model's chances, lab/fuzz-ml.py, when it's been run lately)
-    const ml = read('ml.json', null);
-    sorted = sortOut(Object.values(db.entries), extra, ratings().ratings, prints, (e) => interestOf(e, extra[e.id]) ?? 0, ml && Date.now() / 1000 - ml.at < 3 * 3600 ? ml : undefined);
-  } catch (err) { console.log('sorting:', err.message); }
+  if (sorting) return;
+  sorting = spawn(process.execPath, [...process.execArgv, path.join(here, 'fuzz-sort.mjs')], { stdio: ['ignore', 'ignore', 'inherit'] });
+  sorting.on('exit', () => (sorting = null));
 }
 setTimeout(resort, 1000); setInterval(resort, 90000);
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(DB, f), 'utf8')); } catch { return d; } };
@@ -88,6 +78,10 @@ const hover = () => $('#hoverplay').checked;
 const seen = new IntersectionObserver((es) => es.forEach((e) => { const v = e.target; if (e.isIntersecting) { if (!v.src) v.src = v.dataset.src; if (!hover() && !playerOpen()) v.play().catch(() => {}); } else v.pause(); }), { rootMargin: '200px' });
 const playerOpen = () => $('#player').classList.contains('open');
 function score(id) { return data.ratings[id]?.score; }
+// a rating's save, undone on the page (and said) if the server didn't take it
+function saved(p, undo) {
+  p.then((r) => { if (!r || r.error) throw new Error(r?.error ?? 'no answer'); }).catch((err) => { undo(); alert('⚠ That rating did not save (' + err.message + '): press it again?'); });
+}
 // (the server's pre-sorting: set aside, and alike under a group's top clip)
 const srt = () => data.sorted ?? { aside: {}, groups: {}, alike: {} };
 const group = (id) => srt().groups[id]?.filter((g) => !data.ratings[g]?.score || data.ratings[g]?.auto === id);
@@ -112,9 +106,13 @@ function card(e) {
     const ns = score(e.id) === s ? 0 : s;
     if (ns === 0.5 && !note.value.trim()) { const t = prompt('🌗 What is good about it, and what is the problem?'); if (!t || !t.trim()) return; note.value = t.trim(); }
     const gr = group(e.id);
-    await api('rate', { id: e.id, score: ns, note: note.value, ...(gr?.length ? { group: gr } : {}) }); data.ratings[e.id] = { ...data.ratings[e.id], score: ns, note: note.value };
+    // (shown at once, then saved: Dan, 2026-12-04, it waiting on the server made the clicks look patchy)
+    const was = score(e.id);
+    data.ratings[e.id] = { ...data.ratings[e.id], score: ns, note: note.value };
     for (const g of gr ?? []) data.ratings[g] = ns ? { score: ns, auto: e.id } : {};
-    row.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', +x.dataset.s === ns)); c.classList.toggle('done', !fits(e)); }; return b; };
+    const show = (v) => row.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', +x.dataset.s === v));
+    show(ns); c.classList.toggle('done', !fits(e));
+    saved(api('rate', { id: e.id, score: ns, note: note.value, ...(gr?.length ? { group: gr } : {}) }), () => { data.ratings[e.id] = { ...data.ratings[e.id], score: was }; show(was); c.classList.toggle('done', !fits(e)); }); }; return b; };
   row.append(rate(2, '❤️', 'love: bred from most'), rate(1, '👍', 'like: bred from'), rate(0.5, '🌗', 'some good, some bad: say which in the note (bred from a little)'), rate(-1, '👎', 'no'), rate(-2, '🙈', 'hide'));
   const more = document.createElement('button'); more.textContent = '🧬 more'; more.title = 'three mutants of this, next batch'; more.onclick = async () => { await api('more', { id: e.id }); data.waiting.push(e.id); c.classList.add('done'); more.textContent = '🧬 asked'; more.disabled = true; };
   const longer = document.createElement('button'); longer.textContent = '⏩ longer'; longer.title = 'this again from the same start, 4× as long, next batch'; longer.onclick = async () => { await api('longer', { id: e.id }); longer.textContent = '⏩ asked'; longer.disabled = true; };
@@ -192,7 +190,7 @@ async function prate(s) {
   const nt = $('#pnote').value, gr = group(e.id);
   data.ratings[e.id] = { ...data.ratings[e.id], score: v, note: nt };
   for (const g of gr ?? []) data.ratings[g] = v ? { score: v, auto: e.id } : {};
-  await api('rate', { id: e.id, score: v, note: nt, ...(gr?.length ? { group: gr } : {}) }); stale = true;
+  saved(api('rate', { id: e.id, score: v, note: nt, ...(gr?.length ? { group: gr } : {}) }), () => { data.ratings[e.id] = { ...data.ratings[e.id], score: sc }; if (plist[pi] === e) show(); }); stale = true;
   // (any rating moves on, Dan 2026-12-02: likes too; taking one back stays)
   if (v !== 0 && pi + 1 < plist.length) step(1); else show();
 }
@@ -302,7 +300,7 @@ http.createServer(async (req, res) => {
       }
       // (paused: the pause file, which says who by: empty for this page's button)
       const pf = path.join(DB, 'pause'), paused = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8').trim() || 'you' : null;
-      return json(res, { entries, counts: db.counts, ratings: rt.ratings, status: read('status.json', {}), retired, waiting, paused, sorted });
+      return json(res, { entries, counts: db.counts, ratings: rt.ratings, status: read('status.json', {}), retired, waiting, paused, sorted: read('sorted.json', { aside: {}, groups: {}, alike: {}, like: {}, th: { aside: 0, alike: 0 }, at: 0 }) });
     }
     const m = url.pathname.match(/^\/api\/rule\/(f\d+)$/);
     if (m) {

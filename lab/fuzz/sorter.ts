@@ -18,22 +18,27 @@ const K = 5, WRONG = 0.03, AGREE = 0.9;
 const cls = (r?: Rating) => (!r?.score || r.auto ? null : r.score > 0 ? 'yes' : 'no');
 
 export function sortOut(entries: Entry[], extra: Record<string, Record<string, number>>, ratings: Record<string, Rating>, prints: Record<string, number[]>, interest: (e: Entry) => number, ml?: Ml): Sorted {
-  const items = entries.filter((e) => e.status === 'kept' && prints[e.id]).map((e) => ({ e, v: vec(e as never, extra[e.id], prints[e.id]).slice(0, prints[e.id].length), z: [] as number[] }));
+  // (each one's genes as words once: geneGap made them afresh for every pair, which took the most of a minute)
+  const fam = (g: Entry['genome']) => (g.kin === 'hybrid' ? `${g.x?.a}+${g.x?.b}` : g.kin);
+  const bag = (g: Entry['genome']) => new Set([...Object.values(g.tr).map((t) => t.op), ...g.mods.map((m) => m.op), ...(g.fl ? ['fluid'] : [])]);
+  const items = entries.filter((e) => e.status === 'kept' && prints[e.id]).map((e) => ({ e, v: vec(e as never, extra[e.id], prints[e.id]).slice(0, prints[e.id].length), z: [] as number[], f: fam(e.genome), b: bag(e.genome) }));
   const out: Sorted = { aside: {}, groups: {}, alike: {}, like: {}, th: { aside: 0, alike: 0 }, at: Date.now() };
   if (items.length < 50) return out;
   const D = items[0].v.length, mu = new Array(D).fill(0), sd = new Array(D).fill(0);
   for (const it of items) it.v.forEach((x, i) => (mu[i] += x / items.length));
   for (const it of items) it.v.forEach((x, i) => (sd[i] += (x - mu[i]) ** 2 / items.length));
   for (const it of items) it.z = it.v.map((x, i) => (x - mu[i]) / (Math.sqrt(sd[i]) + 1e-9));
-  const dist = (a: (typeof items)[number], b: (typeof items)[number]) => { let p = 0; for (let i = 0; i < D; i++) p += (a.z[i] - b.z[i]) ** 2; return Math.sqrt(p / D) + 3 * geneGap(a.e.genome, b.e.genome); };
+  const dist = (a: (typeof items)[number], b: (typeof items)[number]) => { let p = 0; for (let i = 0; i < D; i++) p += (a.z[i] - b.z[i]) ** 2; let c = 0; for (const w of a.b) if (b.b.has(w)) c++; return Math.sqrt(p / D) + 3 * (0.6 * (a.f === b.f ? 0 : 1) + 0.4 * (1 - c / Math.max(1, a.b.size + b.b.size - c))); };
   const rated = items.filter((it) => cls(ratings[it.e.id])), unrated = items.filter((it) => !ratings[it.e.id]?.score);
   if (rated.length < 30) return out;
+  // (with the picture model, its chances and cut take the place of the neighbours', so they aren't worked out)
+  const useMl = !!ml && ml.auc >= 0.75;
   const near = (it: (typeof items)[number]) => rated.filter((o) => o !== it).map((o) => ({ o, d: dist(it, o) })).sort((x, y) => x.d - y.d).slice(0, K);
   // set aside: the distance, from the rated predicted from each other
-  const loo = rated.map((it) => { const nn = near(it); return { no: cls(ratings[it.e.id]) === 'no', d: nn[K - 1].d, allNo: nn.every((x) => cls(ratings[x.o.e.id]) === 'no') }; }).filter((r) => r.allNo).sort((a, b) => a.d - b.d);
+  const loo = useMl ? [] : rated.map((it) => { const nn = near(it); return { no: cls(ratings[it.e.id]) === 'no', d: nn[K - 1].d, allNo: nn.every((x) => cls(ratings[x.o.e.id]) === 'no') }; }).filter((r) => r.allNo).sort((a, b) => a.d - b.d);
   let bad = 0;
   for (const [i, r] of loo.entries()) { if (!r.no) bad++; if (i >= 19 && bad / (i + 1) <= WRONG) out.th.aside = r.d; }
-  for (const it of unrated) {
+  for (const it of useMl ? [] : unrated) {
     const nn = near(it);
     let w = 0, y = 0;
     for (const x of nn) { const k = 1 / (x.d + 0.05); w += k; if (cls(ratings[x.o.e.id]) === 'yes') y += k; }
@@ -41,7 +46,7 @@ export function sortOut(entries: Entry[], extra: Record<string, Record<string, n
     if (out.th.aside && nn[K - 1].d <= out.th.aside && nn.every((x) => cls(ratings[x.o.e.id]) === 'no')) out.aside[it.e.id] = nn.slice(0, 3).map((x) => x.o.e.id);
   }
   // (the picture model, where its cross-validated check is good: its chances, and its cut for setting aside)
-  if (ml && ml.auc >= 0.75) {
+  if (ml && useMl) {
     out.by = `picture model (AUC ${ml.auc}, ${ml.n} ratings)`;
     out.like = {};
     out.aside = {};
