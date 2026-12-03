@@ -50,7 +50,8 @@ function nextBatch() {
   const famOf = (e) => (e.genome.kin === 'hybrid' ? 'hybrid' : e.genome.kin), lately = {};
   for (const e of Object.values(db.entries).slice(-800)) if (e.status === 'kept') lately[famOf(e)] = (lately[famOf(e)] ?? 0) + 1;
   const spread = (e) => 1 / (1 + (lately[famOf(e)] ?? 0) / 15);
-  const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score * spread(db.entries[id]) }));
+  // (Dan's own ratings only: not those a group's top clip passed on, lab/fuzz-review.mjs)
+  const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && !r.auto && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score * spread(db.entries[id]) }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
   // the hunts: slots a batch climbing toward rules of a family that live and move, from the fittest tried so far
   // (even the rejected: how far each got), now and then a fresh one. One each for Smoke with solitons (Dan's Smoke meeting dots, worms
