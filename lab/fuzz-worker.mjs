@@ -89,6 +89,16 @@ function nextBatch() {
   return out;
 }
 
+/** The clip to run again for its raw measures: unrated, not set aside or under another as alike, none yet. */
+function rawAgain() {
+  const rt = read(path.join(DB, 'ratings.json'), { ratings: {} }), ex = read(path.join(DB, 'extra.json'), {}), so = read(path.join(DB, 'sorted.json'), {});
+  let best = null, bl = -1;
+  for (const [id, l] of Object.entries(so.like ?? {})) {
+    const e = db.entries[id];
+    if (l > bl && e?.status === 'kept' && !e.frames && !e.raw && !ex[id]?.raw && !rt.ratings[id] && !so.aside?.[id] && !so.alike?.[id]) { best = e; bl = l; }
+  }
+  return best;
+}
 // how near a hunted rule came: kept (moving) best, then settled, then the later it died the better
 const huntFit = (e, x) => {
   if (e.status === 'kept') return 1 + interestOf(e, x);
@@ -105,13 +115,17 @@ for (let done = 0; done < MAX; done++) {
   if (fs.existsSync(path.join(DB, 'stop'))) { status({ state: 'stopped' }); logf('stopped'); break; }
   if (fs.existsSync(path.join(DB, 'pause'))) { status({ state: 'paused' }); await new Promise((r) => setTimeout(r, 5000)); continue; }
   const batch = nextBatch(), items = [];
+  const itemOf = (e, rule) => { const K = kinOf(e.genome); return { id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, hue: e.hue, psi: K.wave ? [0, 1] : undefined, walls: e.genome.kin === 'smokesol' }; };
   for (const e of batch) {
     db.entries[e.id] = e;
     const rule = compile(e.genome, e.id);
     try { R.compileRule(rule); } catch (err) { e.status = 'error'; e.reason = 'compile: ' + err.message.slice(0, 200); count('error'); continue; }
-    const K = kinOf(e.genome);
-    items.push({ id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, hue: e.hue, psi: K.wave ? [0, 1] : undefined, walls: e.genome.kin === 'smokesol' });
+    items.push(itemOf(e, rule));
   }
+  // and one older clip again, for its raw-reagent measures (Dan, 2026-12-04: gradually, one a batch): the unrated one
+  // the picture model likes best of those without them, from its seed and hue; only its raw kept
+  const again = rawAgain();
+  if (again) items.push(itemOf(again, compile(again.genome, again.id)));
   write(path.join(DB, 'batch.json'), { items });
   status({ state: 'running', batch: batch.map((e) => e.id), origins: batch.map((e) => e.origin), batches: db.batches });
   logf(`batch ${db.batches + 1}: ${batch.map((e) => `${e.id} (${e.origin}) ${e.summary}`).join(' | ')}`);
@@ -124,6 +138,7 @@ for (let done = 0; done < MAX; done++) {
   for (const r of res) {
     const e = db.entries[r.id];
     if (!e) continue;
+    if (e === again) { if (r.raw) e.raw = r.raw; logf(`${e.id} again: raw ${r.raw ? r.raw.interest : r.status}`); continue; }
     Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp, morph: r.morph, ranges: r.ranges, intro: r.intro, alias: r.alias, flicker: r.flicker, endMove: r.endMove, recur: r.recur, hue: r.hue, raw: r.raw });
     if (r.status === 'kept') e.interest = interest(r);
     count(e.status === 'kept' ? `kept ${e.kind}` : e.status === 'rejected' ? String(e.reason).replace(/ by \d+| \(.*\)/g, '') : 'error');
