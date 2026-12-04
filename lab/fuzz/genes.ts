@@ -162,7 +162,7 @@ export const KINETICS: Record<string, Kinetics> = {
     f: { u: 'gam*(sl_s - u)' },
     rest: () => [0], D: { u: [0, 0.05] }, dt: 1, spot: ['u', 1], range: () => ({ u: [0, 1] }),
   },
-  // Dan's Smoke (Ready, smoke-smooth_monoid; rdui's SMOKE_SMOOTH): a vector field (a, b) that grows a little (amp),
+  // Cornus Ammonis's Smoke (Ready, smoke-smooth_monoid; rdui's SMOKE_SMOOTH): a vector field (a, b) that grows a little (amp),
   // spreads (a along x, b along y: with the curl and divergence, vector operators, so no favoured axes), is pushed
   // along itself by the Laplacian of c (minus its divergence) and turned by an angle from its own curl, clamped to ±1.
   // A whole map each step, written as deltas. From a soup (from faint noise it takes long to grow)
@@ -1089,9 +1089,9 @@ const KIN_WORDS: Record<string, string> = {
   fhn: 'FitzHugh–Nagumo excitable medium (pulses, spirals)', barkley: 'Barkley excitable medium (sharp spiral waves)',
   predator: 'predator–prey (chasing waves)', selkov: 'Sel’kov glycolysis oscillator', mayleonard: 'May–Leonard rock–paper–scissors (three species chasing)',
   lambdaomega: 'λ–ω oscillator (phase waves, spirals)', smoothlife: 'SmoothLife (continuous Game of Life)',
-  smoke: 'Dan’s Smoke: a vector field (a, b) turned by its own curl, c its echo',
-  smokesol: 'Dan’s Smoke with soliton dots (u, v) it carries and that stir it, and still walls w',
-  smokedots: 'Dan’s Smoke with soliton dots (u, v) it carries and that stir it',
+  smoke: 'Smoke (by Cornus Ammonis): a vector field (a, b) turned by its own curl, c its echo',
+  smokesol: 'Smoke (by Cornus Ammonis) with soliton dots (u, v) it carries and that stir it, and still walls w',
+  smokedots: 'Smoke (by Cornus Ammonis) with soliton dots (u, v) it carries and that stir it',
   schrod: 'laser light: a Schrödinger wave ψ = p + iq with gain and saturable focusing, in a medium m that follows its brightness',
   julia: 'Dan’s complex orbits: each cell steps a Julia map z → z² + c', nova: 'Dan’s complex orbits: Newton’s method (nova)', nova2: 'Dan’s complex orbits: Newton’s method (nova)',
   poly: 'random quadratic reactions', poly3: 'random cubic reactions',

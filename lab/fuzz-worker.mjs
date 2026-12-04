@@ -54,14 +54,14 @@ function nextBatch() {
   const liked = Object.entries(rt.ratings).filter(([id, r]) => r.score > 0 && !r.auto && has(id) && !RETIRED_KIN.test(db.entries[id].summary)).map(([id, r]) => ({ id, w: r.score * r.score * spread(db.entries[id]) }));
   const pickLiked = () => { let x = Math.random() * liked.reduce((s, l) => s + l.w, 0); for (const l of liked) if ((x -= l.w) < 0) return l.id; return liked[0].id; };
   // the hunts: slots a batch climbing toward rules of a family that live and move, from the fittest tried so far
-  // (even the rejected: how far each got), now and then a fresh one. One each for Smoke with solitons (Dan's Smoke meeting dots, worms
+  // (even the rejected: how far each got), now and then a fresh one. One each for Smoke with solitons (Cornus Ammonis's Smoke meeting dots, worms
   // and walls; plain Smoke lives well enough by itself), Schrödinger and his
   // complex orbits, julia and nova 2 (2026-12-02: without a slot the orbits hardly lived, 6 kept of 54; interest
   // now marks down the spinning spirals they'd made before, as only oscillating). SmoothLife's ended the same day
   // (Dan not taken with it), Lenia's 2026-12-01 (Dan's no). And one for any rule in a fluid (2026-12-03, Dan: RDs
-  // made self-advecting)
+  // made self-advecting), three of them since 2026-12-05 (Dan: more weight, the fluid couplings looking interesting)
   const freshFluid = () => { for (;;) { const g = randomGenome(); if (g.fl) return g; if (fluidOK(g)) return withFluid(g); } };
-  for (const [kins, slots] of [[['smokedots', 'smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1], [['fluid'], 1]]) {
+  for (const [kins, slots] of [[['smokedots', 'smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1], [['fluid'], 3]]) {
     const inFam = (e) => (kins[0] === 'fluid' ? !!e.genome.fl : kins.includes(e.genome.kin));
     const fam = Object.values(db.entries).filter((e) => inFam(e) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {

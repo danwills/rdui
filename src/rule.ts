@@ -3507,7 +3507,7 @@ delta_psi = -psi_drift*x_gradient_psi;`,
 };
 
 /**
- * Dan's Smoke (Ready, Patterns/Smoke, rule "Flux-Curl"): an OpenCL kernel rule, ported by hand with the single-neighbour
+ * Smoke by Cornus Ammonis (Ready, Patterns/Smoke, rule "Flux-Curl"): an OpenCL kernel rule, ported by hand with the single-neighbour
  * operators. (a, b) is a vector field; each step it grows a little (amp), spreads a along x and b along y (ws), is pushed
  * by the Laplacian of c, and is turned by an angle set by its own curl, cs·sign(curl)·|curl|^sp. c is minus its
  * divergence; d is only for viewing (Ready's names: the kernel calls c p and d c). Ready's y axis points up, so its north is rdui's south (and so on): the stencils
@@ -3555,7 +3555,7 @@ const SMOKE_HINTS: Record<string, string> = {
 export const SMOKE: RuleDef = {
   name: 'Smoke (Flux-Curl)',
   description:
-    'Dan\'s Smoke from Ready (a kernel rule, ported): a vector field (a, b) that grows a little each step, spreads a along x and b '
+    'Smoke by Cornus Ammonis, from Ready (a kernel rule, ported): a vector field (a, b) that grows a little each step, spreads a along x and b '
     + 'along y, is pushed by the Laplacian of its divergence c, and turns by an angle set by its own curl. Swirls of smoke roll up '
     + 'and wind round each other. Exact to the Ready kernel (Ready\'s y up, mirrored for rdui), not scaled by cell size.',
   reagents: ['a', 'b', 'c', 'd'],
@@ -3585,7 +3585,7 @@ export const SMOKE_SMOOTH: RuleDef = {
   ...SMOKE,
   name: 'Smoke (smooth monoid)',
   description:
-    'Dan\'s later Smoke from Ready (smoke-smooth_monoid, ported): as Flux-Curl, but the push from the Laplacian of c follows the '
+    'The later Smoke by Cornus Ammonis, from Ready (smoke-smooth_monoid, ported): as Flux-Curl, but the push from the Laplacian of c follows the '
     + 'vector\'s direction rather than the signs of a and b, so it has no favoured axes, and a and b are clamped to ±1.',
   params: SMOKE.params.map((p) => p.name === 'lps' ? { ...p, value: 0.034 } : p.name === 'lps2' ? { ...p, value: -0.08 } : p),
   formula: smokeFormula(true),
