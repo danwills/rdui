@@ -73,6 +73,9 @@ h1.about-link { cursor: pointer; }
 h1 { font-size: 18px; margin: 0; letter-spacing: 0.04em; color: var(--accent); }
 .sub { color: var(--muted); }
 .sub.build { margin-left: auto; font-size: 10px; }
+/* the frame rate, under the build tag (Dan: near the top of the panel, not over the sim) */
+.sub.build { text-align: right; }
+.sub.build .fps { display: block; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 section { border-top: 1px solid var(--line); padding: 10px 0 6px; }
 h2 {

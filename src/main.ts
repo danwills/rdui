@@ -1662,6 +1662,8 @@ async function init() {
   let simPerMs = 0;
   let lastStat = performance.now();
   let stats = '';
+  // (the frame rate in the panel's header too)
+  let fpsEl: HTMLElement | null = null;
 
   /**
    * The custom palette eased toward its settings (colours, fits, powers and grading), so new colours
@@ -1757,6 +1759,8 @@ async function init() {
     const now = performance.now();
     if (now - lastStat > 500) {
       const dt = (now - lastStat) / 1000;
+      fpsEl ??= document.querySelector<HTMLElement>('#panel header .fps');
+      if (fpsEl) fpsEl.textContent = `${(frames / dt).toFixed(0)} fps`;
       stats = `${(frames / dt).toFixed(0)} fps · ${(stepsDone / dt).toFixed(0)} steps/s · GPU ${(gpuUse * 100).toFixed(0)}%${throttle < 0.99 ? ` (eased to ${(throttle * 100).toFixed(0)}% of steps/frame)` : ''} · ${sim.width}×${sim.height} · ${rule.name}`;
       if (s.running && blowSim !== sim) {
         const checked = sim;
