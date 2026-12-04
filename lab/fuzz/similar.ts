@@ -1,17 +1,10 @@
 // How alike two kept clips are, to pre-classify the unrated by the rated (Dan, 2026-12-03: many very similar clips).
 // Each clip: a texture print of its still (the radially binned power spectrum of a 64×64 grey version, normalised:
 // the same at any rotation, place or colouring), the lab's measures of its motion, and its genes (family, operators).
-import { spawnSync } from 'node:child_process';
+// (a still's grey 64×64 is read by lab/fuzz/grey.mjs: ffmpeg, kept out of the type-checked code)
 
 export const S = 64;
 const BINS = [1, 2, 3, 4, 6, 8, 11, 16, 22, 32];
-
-/** A still's grey 64×64, by ffmpeg. */
-export function grey(jpg: string): Float32Array | null {
-  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', jpg, '-vf', `scale=${S}:${S}:flags=area,format=gray`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 20 });
-  if (r.status !== 0 || r.stdout.length < S * S) return null;
-  return Float32Array.from(r.stdout.subarray(0, S * S), (x) => x / 255);
-}
 
 // an in-place radix-2 FFT of n complex values
 function fft(re: Float64Array, im: Float64Array) {

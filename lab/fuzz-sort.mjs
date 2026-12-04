@@ -3,7 +3,8 @@
 // used (ml.json, lab/fuzz-ml.py) when it's been run lately
 import fs from 'node:fs';
 import path from 'node:path';
-import { grey, print } from './fuzz/similar.ts';
+import { print } from './fuzz/similar.ts';
+import { grey } from './fuzz/grey.mjs';
 import { sortOut } from './fuzz/sorter.ts';
 import { interestOf } from './fuzz/interest.ts';
 

@@ -3,7 +3,8 @@
 // print, motion and genes), and how often they agree, by distance. Caches the prints in lab/out/fuzz-db/prints.json.
 import fs from 'node:fs';
 import path from 'node:path';
-import { grey, print, vec, geneGap } from './fuzz/similar.ts';
+import { print, vec, geneGap } from './fuzz/similar.ts';
+import { grey } from './fuzz/grey.mjs';
 
 const DB = path.join(path.dirname(new URL(import.meta.url).pathname), 'out', 'fuzz-db');
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(DB, f), 'utf8')); } catch { return d; } };
