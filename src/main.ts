@@ -19,6 +19,7 @@ import { UserRules } from './userRules';
 import { SavedScenes } from './saved-scenes';
 import { openExplorerPanel } from './explorer';
 import { openCollection, presetImport } from './collection';
+import { noGpuPage, softwareAdapter, softwareGpuNote } from './gpuhelp';
 import { startAnalysis } from './analysis';
 import { viewColour } from './palettes';
 import { STARTER_STAMPS, boostStamp, compositeOnto, stampBackground } from './stamps';
@@ -87,14 +88,17 @@ async function init() {
   const readout = document.querySelector<HTMLElement>('#readout')!;
   const panel = document.querySelector<HTMLElement>('#panel')!;
 
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) {
-    stage.innerHTML = `<div class="nogpu"><h2>WebGPU unavailable</h2>
-      <p>rdui needs WebGPU. On Linux, try Chrome/Chromium with <code>--enable-unsafe-webgpu --enable-features=Vulkan</code>,
-      or Firefox Nightly with <code>dom.webgpu.enabled</code>.</p></div>`;
+  // (no WebGPU: help getting it, for this system; gpuhelp.ts)
+  let gotAdapter: GPUAdapter | null = null, gotDevice: GPUDevice | null = null, why = '';
+  try {
+    gotAdapter = (await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })) ?? null;
+    if (gotAdapter) gotDevice = await gotAdapter.requestDevice();
+  } catch (e) { why = (e as Error).message; }
+  if (!gotAdapter || !gotDevice) {
+    stage.replaceChildren(noGpuPage(why || (!navigator.gpu ? 'it has no WebGPU, or it\'s switched off' : 'it found no graphics adapter to use')));
     return;
   }
-  const device = await adapter.requestDevice();
+  const adapter = gotAdapter, device = gotDevice;
   device.lost.then((info) => {
     console.error(`GPU device lost (${info.reason}):`, info.message);
     readout.textContent = 'GPU device lost — reload the page';
@@ -1064,6 +1068,11 @@ async function init() {
     note: () => note,
     bigFeatures: () => stableAtAnySpacing(compiled),
   }, [stampPanel.node, probePanel.node, recordPanel.node]);
+  // (a software WebGPU, on the CPU: a note at the top of the panel on getting the GPU going)
+  {
+    const sw = softwareAdapter(adapter), note = sw && softwareGpuNote(sw);
+    if (note) panel.querySelector('header')?.after(note);
+  }
 
   if (import.meta.env.DEV) {
     Object.assign(window, {

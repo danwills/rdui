@@ -193,8 +193,21 @@ button.del:hover { color: #ff7a7a; border-color: var(--line); }
 .probe .hold.on { color: var(--accent); border-color: var(--accent); }
 footer { border-top: 1px solid var(--line); padding-top: 8px; }
 
-.nogpu { max-width: 480px; padding: 24px; }
-.nogpu code { color: var(--accent); }
+.nogpu { max-width: 560px; padding: 24px; max-height: 100%; overflow: auto; box-sizing: border-box; }
+.nogpu code, .gpu-note code { color: var(--accent); }
+.nogpu h3, .gpu-note h3 { font-size: 13px; margin: 12px 0 4px; }
+.nogpu ul, .gpu-note ul { margin: 4px 0; padding-left: 18px; }
+.nogpu li, .gpu-note li { margin: 4px 0; }
+.nogpu a, .gpu-note a { color: var(--accent); }
+/* a flag or settings page to copy: the code wraps, its button beside it */
+.gpu-copy { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; }
+.gpu-copy code { flex: 1; min-width: 0; overflow-wrap: anywhere; background: var(--btn); padding: 3px 6px; border-radius: 4px; user-select: all; }
+.gpu-others { margin-top: 10px; }
+.gpu-others > summary { cursor: pointer; color: var(--muted); }
+/* software WebGPU: the note at the top of the panel */
+.gpu-note { margin: 0 0 8px; padding: 8px 10px; background: #2a2414; border: 1px solid #7a6428; border-radius: 6px; font-size: 12px; }
+.gpu-note > summary { cursor: pointer; }
+.gpu-note .buttons { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
 
 @media (max-width: 720px) {
   /* portrait phone: a square sim on top, the panel takes everything below */
