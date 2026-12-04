@@ -57,8 +57,8 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 #doing b { color: var(--fg); font-weight: normal; } #doing .warn { color: var(--hot); } #grid { padding-bottom: 44px; } #paused button { font-size: 16px; padding: 6px 16px; background: #1a1300; color: #ffcc66; border-color: #1a1300; }
 </style>
 <header><b>rdui fuzz</b><span id="stat">…</span>
-<label>show <select id="filter"><option value="prime" selected title="unrated, and in the picture model's top tenth for likely liked, unless its raw-reagent interest is near nothing">⭐ prime</option><option value="new">unrated</option><option value="liked">liked</option><option value="loved">❤️ loved</option><option value="mixed">🌗 some good, some bad</option><option value="aside">🤖 set aside: probably no</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
-<label>sort <select id="sort"><option value="new">newest</option><option value="old">oldest</option><option value="score">best</option><option value="interest">most interesting</option><option value="likely">likely liked first 🤖</option><option value="hp">pattern entropy ↓</option><option value="hpm" title="nearest 3 bits first: rich spiral and labyrinth fields (under 1.5: a few big shapes; over 4: fine grain; ~7: noise)">pattern entropy, ~3 first</option><option value="hv">value entropy ↓</option><option value="morph" title="how much the shapes change, past sliding and pulsing (~0: still, scrolling or pulsing)">morph ↓</option></select></label>
+<label>show <select id="filter"><option value="prime" selected title="unrated, and in the picture model's top tenth for likely liked, unless its raw-reagent interest is near nothing">⭐ prime</option><option value="new">unrated</option><option value="liked">liked</option><option value="loved">❤️ loved</option><option value="mixed">🌗 some good, some bad</option><option value="aside">🤖 set aside: probably no</option><option value="seen" title="unrated, but near one you gave a 🔁 (or once you've given a few, near any you liked or 🔁'd)">🔁 near ones seen</option><option value="all">all kept</option><option value="hidden">hidden / 👎 / 🔁</option></select></label>
+<label>sort <select id="sort"><option value="prime" selected title="the picture model's chance of a like times how unlike your likes it is">likely and unlike your likes ⭐</option><option value="new">newest</option><option value="old">oldest</option><option value="score">best</option><option value="interest">most interesting</option><option value="likely">likely liked first 🤖</option><option value="hp">pattern entropy ↓</option><option value="hpm" title="nearest 3 bits first: rich spiral and labyrinth fields (under 1.5: a few big shapes; over 4: fine grain; ~7: noise)">pattern entropy, ~3 first</option><option value="hv">value entropy ↓</option><option value="morph" title="how much the shapes change, past sliding and pulsing (~0: still, scrolling or pulsing)">morph ↓</option></select></label>
 <button id="playall" title="each clip in turn, full screen, looping: ← → to move, keys to rate">▶ play all fullscreen</button>
 <label title="only the clip under the mouse plays (lighter on the GPU)"><input type="checkbox" id="hoverplay"> play on hover</label>
 <button id="fresh" style="visibility: hidden" title="add the new clips (the grid only changes when asked, so nothing moves under the mouse)">⟳ new</button><button id="pause">pause</button><span class="reasons" id="reasons"></span></header>
@@ -71,7 +71,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 <a id="prule"><button title="this as an rdui rule: My rules → import">⤓ rule</button></a><button id="pfxb" title="the formula (f)">{ }</button>
 <input class="note" id="pnote" placeholder="note…"><label title="move on by itself after 3 loops"><input type="checkbox" id="pauto"> auto-next</label>
 <span id="pinfo"><span class="id" id="pid"></span> <span class="kind" id="pkind"></span><div class="sum" id="psum"></div><div class="blurb" id="pblurb"></div></span>
-<span id="pkeys">← → · 1 ❤️ 2 👍 3 👎 4 🙈 (👎 🙈 move on) · m b f · space pause · esc</span><button class="big" id="pclose" title="close (esc)">✕</button></div></div>
+<span id="pkeys">← → · 1 ❤️ 2 👍 5 🌗 6 🔁 3 👎 4 🙈 · m b f · space pause · esc</span><button class="big" id="pclose" title="close (esc)">✕</button></div></div>
 <script>
 let data = { entries: [], ratings: {}, status: {}, retired: {}, waiting: [] }, breedFrom = null;
 const $ = (s) => document.querySelector(s);
@@ -85,16 +85,26 @@ function saved(p, undo) {
   p.then((r) => { if (!r || r.error) throw new Error(r?.error ?? 'no answer'); }).catch((err) => { undo(); alert('⚠ That rating did not save (' + err.message + '): press it again?'); });
 }
 // (the server's pre-sorting: set aside, and alike under a group's top clip)
-const srt = () => data.sorted ?? { aside: {}, groups: {}, alike: {} };
-// prime (Dan, 2026-12-04: more stringent, mainly the really prime candidates): the picture model's top quarter for
-// likely liked (the top tenth since later that day: Dan, tighter), less any whose raw-reagent interest (lab/fuzz.ts) is near nothing
+const srt = () => data.sorted ?? { aside: {}, groups: {}, alike: {}, seen: {} };
+const seenNear = (id) => srt().seen?.[id];
+// prime (Dan, 2026-12-04: more stringent, mainly the really prime candidates; then the most interesting that are also
+// the most unlike his likes): the top tenth by the picture model's chance of a like times how far it is from the
+// nearest he's liked or 🔁'd (lab/fuzz/sorter.ts's novel), each as a rank among the unrated, less any whose
+// raw-reagent interest (lab/fuzz.ts) is near nothing
 const RAW_FLOOR = 0.05;
-let primeAt = null;
+let primeAt = null, primeBy = {};
+const pct = (o) => { const ks = Object.keys(o).sort((a, b) => o[a] - o[b]), out = {}; ks.forEach((k, i) => (out[k] = (i + 1) / ks.length)); return out; };
+const primeScore = (id) => primeBy[id] ?? -1;
 function primeCut() {
-  if (primeAt === null) { const v = Object.values(srt().like ?? {}).sort((a, b) => a - b); primeAt = v.length ? v[Math.floor(v.length * 0.9)] : Infinity; }
+  if (primeAt === null) {
+    const lk = pct(srt().like ?? {}), nv = pct(srt().novel ?? {});
+    primeBy = {};
+    for (const id in lk) primeBy[id] = lk[id] * (Object.keys(nv).length ? nv[id] ?? 0 : 1);
+    const v = Object.values(primeBy).sort((a, b) => a - b); primeAt = v.length ? v[Math.floor(v.length * 0.9)] : Infinity;
+  }
   return primeAt;
 }
-const prime = (e) => (srt().like?.[e.id] ?? -1) >= primeCut() && !((e.raw?.interest ?? 1) < RAW_FLOOR);
+const prime = (e) => primeScore(e.id) >= primeCut() && !((e.raw?.interest ?? 1) < RAW_FLOOR);
 const group = (id) => srt().groups[id]?.filter((g) => !data.ratings[g]?.score || data.ratings[g]?.auto === id);
 function card(e) {
   const c = document.createElement('div'); c.className = 'card'; c.dataset.id = e.id;
@@ -107,6 +117,7 @@ function card(e) {
   m.innerHTML = '<div class="top"><span class="id">' + e.id + '</span><span class="kind">' + (e.kind ?? '') + (e.interest ? ' · interest ' + e.interest.toFixed(2) : '') + (e.hp !== undefined ? ' · H ' + e.hp.toFixed(1) + '/' + e.hv.toFixed(1) : '') + (e.morph !== undefined ? ' · morph ' + e.morph.toFixed(2) : '') + ' · ' + (e.spf ?? '?') + ' steps/frame · ' + e.origin + (e.parents.length ? ' of ' + e.parents.join(' × ') : '') + '</span></div><div class="sum"></div>';
   m.querySelector('.sum').textContent = e.summary;
   const gr = group(e.id), as = srt().aside[e.id];
+  if (!score(e.id) && seenNear(e.id) && !gr?.length && !as) { const bd = document.createElement('div'); bd.className = 'badge'; bd.textContent = '🔁 seen before: near ' + seenNear(e.id); m.querySelector('.sum').before(bd); }
   if (gr?.length || as) { const bd = document.createElement('div'); bd.className = 'badge'; bd.textContent = gr?.length ? '👯 +' + gr.length + ' alike: rating this rates them too' : '🤖 probably no: ' + (srt().by ? as[0] : 'like ' + as.join(', ')); bd.title = gr?.length ? gr.join(' ') : 'set aside: its nearest rated clips were all a no'; m.querySelector('.sum').before(bd); }
   if (srt().like?.[e.id] !== undefined && !score(e.id)) { const lk = document.createElement('span'); lk.className = 'badge'; lk.textContent = ' · 🤖 ' + Math.round(100 * srt().like[e.id]) + '% likely liked'; m.querySelector('.kind').append(lk); }
   if (e.blurb) { const bl = document.createElement('div'); bl.className = 'blurb'; bl.textContent = e.blurb; m.querySelector('.sum').after(bl); }
@@ -124,7 +135,7 @@ function card(e) {
     const show = (v) => row.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', +x.dataset.s === v));
     show(ns); c.classList.toggle('done', !fits(e));
     saved(api('rate', { id: e.id, score: ns, note: note.value, ...(gr?.length ? { group: gr } : {}) }), () => { data.ratings[e.id] = { ...data.ratings[e.id], score: was }; show(was); c.classList.toggle('done', !fits(e)); }); }; return b; };
-  row.append(rate(2, '❤️', 'love: bred from most'), rate(1, '👍', 'like: bred from'), rate(0.5, '🌗', 'some good, some bad: say which in the note (bred from a little)'), rate(-1, '👎', 'no'), rate(-2, '🙈', 'hide'));
+  row.append(rate(2, '❤️', 'love: bred from most'), rate(1, '👍', 'like: bred from'), rate(0.5, '🌗', 'some good, some bad: say which in the note (bred from a little)'), rate(-0.5, '🔁', 'seen it: too like ones before (not a no: liked the first time maybe, just not again); unrated ones near it are moved out of the way'), rate(-1, '👎', 'no'), rate(-2, '🙈', 'hide'));
   const more = document.createElement('button'); more.textContent = '🧬 more'; more.title = 'three mutants of this, next batch'; more.onclick = async () => { await api('more', { id: e.id }); data.waiting.push(e.id); c.classList.add('done'); more.textContent = '🧬 asked'; more.disabled = true; };
   const longer = document.createElement('button'); longer.textContent = '⏩ longer'; longer.title = 'this again from the same start, 4× as long, next batch'; longer.onclick = async () => { await api('longer', { id: e.id }); longer.textContent = '⏩ asked'; longer.disabled = true; };
   const breed = document.createElement('button'); breed.className = 'brd'; breed.textContent = breedFrom === e.id ? '⚭ with…' : '⚭ breed'; breed.title = 'pick this, then another to breed them (two children, next batch)';
@@ -145,12 +156,13 @@ function marks() { document.querySelectorAll('#grid .card').forEach((c) => { c.c
 // (and ones waiting on their 🧬 more, till the mutants are in)
 function fits(e) {
   const f = $('#filter').value, s = score(e.id);
-  return e.status === 'kept' && !(data.retired[e.id] && !s) && !data.waiting.includes(e.id) && (f === 'new' || f === 'prime' ? !s && !srt().aside[e.id] && !srt().alike[e.id] && (f === 'new' || prime(e)) : f === 'aside' ? !s && !!srt().aside[e.id] : f === 'liked' ? s > 0 : f === 'loved' ? s === 2 : f === 'mixed' ? s === 0.5 : f === 'hidden' ? s < 0 : !(s < -1));
+  return e.status === 'kept' && !(data.retired[e.id] && !s) && !data.waiting.includes(e.id) && (f === 'new' || f === 'prime' ? !s && !srt().aside[e.id] && !srt().alike[e.id] && !seenNear(e.id) && (f === 'new' || prime(e)) : f === 'aside' ? !s && !!srt().aside[e.id] : f === 'seen' ? !s && !!seenNear(e.id) : f === 'liked' ? s > 0 : f === 'loved' ? s === 2 : f === 'mixed' ? s === 0.5 : f === 'hidden' ? s < 0 : !(s < -1));
 }
 function shown() {
   const so = $('#sort').value;
   const es = data.entries.filter(fits);
-  return es.sort((a, b) => so === 'old' ? a.at - b.at : so === 'score' ? (score(b.id) ?? 0) - (score(a.id) ?? 0) || b.at - a.at : so === 'interest' ? (b.interest ?? -1) - (a.interest ?? -1) : so === 'likely' ? (srt().like?.[b.id] ?? -1) - (srt().like?.[a.id] ?? -1) || (b.interest ?? -1) - (a.interest ?? -1) : so === 'hp' || so === 'hv' || so === 'morph' ? (b[so] ?? -1) - (a[so] ?? -1)
+  primeCut();
+  return es.sort((a, b) => so === 'prime' ? primeScore(b.id) - primeScore(a.id) || b.at - a.at : so === 'old' ? a.at - b.at : so === 'score' ? (score(b.id) ?? 0) - (score(a.id) ?? 0) || b.at - a.at : so === 'interest' ? (b.interest ?? -1) - (a.interest ?? -1) : so === 'likely' ? (srt().like?.[b.id] ?? -1) - (srt().like?.[a.id] ?? -1) || (b.interest ?? -1) - (a.interest ?? -1) : so === 'hp' || so === 'hv' || so === 'morph' ? (b[so] ?? -1) - (a[so] ?? -1)
     : so === 'hpm' ? Math.abs((a.hp ?? 99) - 3) - Math.abs((b.hp ?? 99) - 3) : b.at - a.at);
 }
 function render() {
@@ -183,15 +195,15 @@ function show() {
   const n = plist[pi + 1]; if (n) fetch('/clips/' + n.id + '.mp4').catch(() => {});
   $('#pid').textContent = e.id + '  ' + (pi + 1) + '/' + plist.length;
   $('#pkind').textContent = (e.kind ?? '') + (e.interest ? ' · interest ' + e.interest.toFixed(2) : '') + (e.hp !== undefined ? ' · H ' + e.hp.toFixed(1) + '/' + e.hv.toFixed(1) : '') + (e.morph !== undefined ? ' · morph ' + e.morph.toFixed(2) : '') + ' · ' + (e.spf ?? '?') + ' steps/frame · ' + e.origin + (e.parents.length ? ' of ' + e.parents.join(' × ') : '');
-  const pg = group(e.id), pa = srt().aside[e.id];
-  $('#psum').textContent = (pg?.length ? '👯 +' + pg.length + ' alike (rated with it) · ' : pa ? '🤖 probably no (like ' + pa.join(', ') + ') · ' : '') + e.summary; $('#pblurb').textContent = e.blurb ?? '';
+  const pg = group(e.id), pa = srt().aside[e.id], pn = !score(e.id) && seenNear(e.id);
+  $('#psum').textContent = (pg?.length ? '👯 +' + pg.length + ' alike (rated with it) · ' : pa ? '🤖 probably no (like ' + pa.join(', ') + ') · ' : pn ? '🔁 seen before (near ' + pn + ') · ' : '') + e.summary; $('#pblurb').textContent = e.blurb ?? '';
   $('#prule').href = '/api/rule/' + e.id; $('#prule').download = 'fuzz-' + e.id + '.json';
   $('#pnote').value = data.ratings[e.id]?.note ?? '';
   $('#pmore').textContent = '🧬 more'; $('#plonger').textContent = '⏩ longer';
   $('#pbreed').textContent = breedFrom === e.id ? '⚭ with…' : breedFrom ? '⚭ with ' + breedFrom : '⚭ breed';
   $('#pfx').classList.remove('show');
   const sc = score(e.id);
-  $('#prate').replaceChildren(...[[2, '❤️', 'love (1): moves on'], [1, '👍', 'like (2): moves on'], [0.5, '🌗', 'some good, some bad (5): say which in the note; moves on'], [-1, '👎', 'no (3): moves on'], [-2, '🙈', 'hide (4): moves on']].map(([s, l, t]) => {
+  $('#prate').replaceChildren(...[[2, '❤️', 'love (1): moves on'], [1, '👍', 'like (2): moves on'], [0.5, '🌗', 'some good, some bad (5): say which in the note; moves on'], [-0.5, '🔁', 'seen it (6): too like ones before, not a no; moves on'], [-1, '👎', 'no (3): moves on'], [-2, '🙈', 'hide (4): moves on']].map(([s, l, t]) => {
     const b = document.createElement('button'); b.className = 'big' + (sc === s ? ' on' : ''); b.textContent = l; b.title = t; b.onclick = () => prate(s); return b;
   }));
 }
@@ -220,7 +232,7 @@ $('#pnote').onchange = () => { const e = plist[pi]; data.ratings[e.id] = { ...da
 $('#playall').onclick = () => openPlayer();
 document.addEventListener('keydown', (k) => {
   if (!playerOpen() || k.target.tagName === 'INPUT') return;
-  const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: closePlayer, '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2), '5': () => prate(0.5),
+  const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: closePlayer, '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2), '5': () => prate(0.5), '6': () => prate(-0.5),
     m: () => $('#pmore').click(), l: () => $('#plonger').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), ' ': () => (pv.paused ? pv.play() : pv.pause()) }[k.key];
   if (a) { k.preventDefault(); a(); }
 });
@@ -231,7 +243,7 @@ async function load(redraw = true) {
   data = await api('db'); primeAt = null;
   const st = data.status, kept = data.entries.filter((e) => e.status === 'kept').length;
   $('#stat').textContent = (st.state ?? 'no worker') + ' · ' + data.entries.length + ' tried, ' + kept + ' kept · batch ' + (st.batches ?? 0) + (st.at ? ' · ' + Math.round((Date.now() - st.at) / 1000) + ' s ago' : '')
-    + (data.sorted?.at ? ' · 🤖 ' + Object.keys(data.sorted.aside).filter((id) => !score(id)).length + ' set aside, 👯 ' + Object.keys(data.sorted.alike).filter((id) => !score(id)).length + ' alike under ' + Object.keys(data.sorted.groups).filter((id) => !score(id)).length + ' clips' + (data.sorted.by ? ', by the ' + data.sorted.by : '') + ' · ⭐ ' + data.entries.filter((e) => e.status === 'kept' && !score(e.id) && !srt().aside[e.id] && !srt().alike[e.id] && !data.retired[e.id] && prime(e)).length + ' prime' : '');
+    + (data.sorted?.at ? ' · 🤖 ' + Object.keys(data.sorted.aside).filter((id) => !score(id)).length + ' set aside, 👯 ' + Object.keys(data.sorted.alike).filter((id) => !score(id)).length + ' alike under ' + Object.keys(data.sorted.groups).filter((id) => !score(id)).length + ' clips' + (data.sorted.by ? ', by the ' + data.sorted.by : '') + ' · ⭐ ' + data.entries.filter((e) => e.status === 'kept' && !score(e.id) && !srt().aside[e.id] && !srt().alike[e.id] && !seenNear(e.id) && !data.retired[e.id] && prime(e)).length + ' prime, 🔁 ' + Object.keys(srt().seen ?? {}).filter((id) => !score(id)).length + ' near ones seen' : '');
   $('#reasons').textContent = Object.entries(data.counts ?? {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join(' · ');
   $('#pause').textContent = data.paused ? '▶ resume' : '⏸ pause';
   // (a banner at the bottom while paused, over the grid rather than moving it)
@@ -311,7 +323,7 @@ http.createServer(async (req, res) => {
       }
       // (paused: the pause file, which says who by: empty for this page's button)
       const pf = path.join(DB, 'pause'), paused = fs.existsSync(pf) ? fs.readFileSync(pf, 'utf8').trim() || 'you' : null;
-      return json(res, { entries, counts: db.counts, ratings: rt.ratings, status: read('status.json', {}), retired, waiting, paused, sorted: read('sorted.json', { aside: {}, groups: {}, alike: {}, like: {}, th: { aside: 0, alike: 0 }, at: 0 }) });
+      return json(res, { entries, counts: db.counts, ratings: rt.ratings, status: read('status.json', {}), retired, waiting, paused, sorted: read('sorted.json', { aside: {}, groups: {}, alike: {}, seen: {}, like: {}, th: { aside: 0, alike: 0 }, at: 0 }) });
     }
     const m = url.pathname.match(/^\/api\/rule\/(f\d+)$/);
     if (m) {

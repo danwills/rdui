@@ -73,7 +73,7 @@ def once():
         gw = np.zeros(len(vocab), np.float32)
         for w in words(db[i]['genome']): gw[vi[w]] = 0.15
         return np.concatenate([a, pr, gw])
-    own = {i: r['score'] for i, r in rt.items() if r.get('score') and not r.get('auto') and i in have}
+    own = {i: r['score'] for i, r in rt.items() if r.get('score') and r['score'] != -0.5 and not r.get('auto') and i in have}  # (-0.5: 🔁 seen it, not a no)
     ids = list(own); X = np.array([feat(i) for i in ids], np.float32); y = np.array([own[i] > 0 for i in ids])
     # cross-validated: each rated clip predicted by a model that didn't see it
     cv = np.zeros(len(ids))
