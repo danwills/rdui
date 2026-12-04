@@ -1,6 +1,7 @@
 import './style.css';
 import { recordSection } from './record';
 import { inPageTooltips, noteAt } from './tooltip';
+import { FUZZ_FINDS } from './fuzz-finds';
 import { Simulation, stableAtAnySpacing, BrushMode, type BrushStroke, type CustomChannel, type ViewOptions } from './sim';
 import { buildPanel, defaultSettings, el, fmt, HUE_DEFAULTS, hueOffsetFor, TOOLS, type RuleChoice, type Settings } from './ui';
 import { ProbeSet, type Rect } from './probes';
@@ -243,6 +244,7 @@ async function init() {
     if (ruleId.startsWith('user:')) return 'My rules';
     if (ruleId.startsWith('pattern:')) return patternGroup(ruleId.slice(8));
     if (ruleId.startsWith('vti:')) return 'Ready collection';
+    if (ruleId.startsWith('find:')) return 'Fuzzer finds';
     if (!ruleId.startsWith('builtin:')) return 'My rules';
     const r = BUILTIN_RULES[Number(ruleId.slice(8))];
     return RULE_FAMILIES.find(([, rs]) => rs.includes(r))?.[0] ?? 'Other media';
@@ -251,6 +253,8 @@ async function init() {
   const ruleChoices = (): RuleChoice[] => [
     ...userRules.rules.map((u) => ({ id: `user:${u.id}`, label: u.rule.name, group: 'My rules' })),
     ...RULE_FAMILIES.flatMap(([fam, rs]) => rs.map((r) => ({ id: `builtin:${BUILTIN_RULES.indexOf(r)}`, label: r.name, group: fam }))),
+    // (Dan's loved rules from the rule fuzzer, lab/fuzz-finds.mjs: by their fuzz id, so more never move another)
+    ...FUZZ_FINDS.map((f) => ({ id: `find:${f.id}`, label: f.rule.name, group: 'Fuzzer finds' })),
     ...BUNDLED_PATTERNS.map((p) => ({ id: `pattern:${p.name}`, label: p.name, group: patternGroup(p.name) })),
     // a preset from the collection (its browser opens with Collection…): only the one running
     ...(ruleId.startsWith('vti:') ? [{ id: ruleId, label: rule.name, group: 'Ready collection' }] : []),
@@ -871,8 +875,8 @@ async function init() {
       if (id.startsWith('scene:')) {
         const sc = SCENES.find((x) => x.id === id.slice(6));
         if (sc) await loadScene(id, sc.scene);
-      } else if (id.startsWith('builtin:')) {
-        const r = clone(BUILTIN_RULES[Number(id.slice(8))]);
+      } else if (id.startsWith('builtin:') || id.startsWith('find:')) {
+        const r = clone(id.startsWith('find:') ? FUZZ_FINDS.find((f) => f.id === id.slice(5))!.rule : BUILTIN_RULES[Number(id.slice(8))]);
         await applyRule(r, { field: 'initial', id, globals: defaultGlobals(r), size: r.size });
       } else if (id.startsWith('user:')) {
         const u = userRules.get(id.slice(5));

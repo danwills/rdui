@@ -55,7 +55,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 #doing b { color: var(--fg); font-weight: normal; } #doing .warn { color: var(--hot); } #grid { padding-bottom: 44px; } #paused button { font-size: 16px; padding: 6px 16px; background: #1a1300; color: #ffcc66; border-color: #1a1300; }
 </style>
 <header><b>rdui fuzz</b><span id="stat">…</span>
-<label>show <select id="filter"><option value="new">unrated</option><option value="liked">liked</option><option value="mixed">🌗 some good, some bad</option><option value="aside">🤖 set aside: probably no</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
+<label>show <select id="filter"><option value="new">unrated</option><option value="liked">liked</option><option value="loved">❤️ loved</option><option value="mixed">🌗 some good, some bad</option><option value="aside">🤖 set aside: probably no</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
 <label>sort <select id="sort"><option value="new">newest</option><option value="old">oldest</option><option value="score">best</option><option value="interest">most interesting</option><option value="likely">likely liked first 🤖</option><option value="hp">pattern entropy ↓</option><option value="hpm" title="nearest 3 bits first: rich spiral and labyrinth fields (under 1.5: a few big shapes; over 4: fine grain; ~7: noise)">pattern entropy, ~3 first</option><option value="hv">value entropy ↓</option><option value="morph" title="how much the shapes change, past sliding and pulsing (~0: still, scrolling or pulsing)">morph ↓</option></select></label>
 <button id="playall" title="each clip in turn, full screen, looping: ← → to move, keys to rate">▶ play all fullscreen</button>
 <label title="only the clip under the mouse plays (lighter on the GPU)"><input type="checkbox" id="hoverplay"> play on hover</label>
@@ -134,7 +134,7 @@ function marks() { document.querySelectorAll('#grid .card').forEach((c) => { c.c
 // (and ones waiting on their 🧬 more, till the mutants are in)
 function fits(e) {
   const f = $('#filter').value, s = score(e.id);
-  return e.status === 'kept' && !(data.retired[e.id] && !s) && !data.waiting.includes(e.id) && (f === 'new' ? !s && !srt().aside[e.id] && !srt().alike[e.id] : f === 'aside' ? !s && !!srt().aside[e.id] : f === 'liked' ? s > 0 : f === 'mixed' ? s === 0.5 : f === 'hidden' ? s < 0 : !(s < -1));
+  return e.status === 'kept' && !(data.retired[e.id] && !s) && !data.waiting.includes(e.id) && (f === 'new' ? !s && !srt().aside[e.id] && !srt().alike[e.id] : f === 'aside' ? !s && !!srt().aside[e.id] : f === 'liked' ? s > 0 : f === 'loved' ? s === 2 : f === 'mixed' ? s === 0.5 : f === 'hidden' ? s < 0 : !(s < -1));
 }
 function shown() {
   const so = $('#sort').value;
