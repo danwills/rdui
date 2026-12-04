@@ -57,7 +57,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 #doing b { color: var(--fg); font-weight: normal; } #doing .warn { color: var(--hot); } #grid { padding-bottom: 44px; } #paused button { font-size: 16px; padding: 6px 16px; background: #1a1300; color: #ffcc66; border-color: #1a1300; }
 </style>
 <header><b>rdui fuzz</b><span id="stat">…</span>
-<label>show <select id="filter"><option value="new">unrated</option><option value="liked">liked</option><option value="loved">❤️ loved</option><option value="mixed">🌗 some good, some bad</option><option value="aside">🤖 set aside: probably no</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
+<label>show <select id="filter"><option value="prime" selected title="unrated, and in the picture model's top quarter for likely liked (it liked 2 in 3 there), unless its raw-reagent interest is near nothing">⭐ prime</option><option value="new">unrated</option><option value="liked">liked</option><option value="loved">❤️ loved</option><option value="mixed">🌗 some good, some bad</option><option value="aside">🤖 set aside: probably no</option><option value="all">all kept</option><option value="hidden">hidden / 👎</option></select></label>
 <label>sort <select id="sort"><option value="new">newest</option><option value="old">oldest</option><option value="score">best</option><option value="interest">most interesting</option><option value="likely">likely liked first 🤖</option><option value="hp">pattern entropy ↓</option><option value="hpm" title="nearest 3 bits first: rich spiral and labyrinth fields (under 1.5: a few big shapes; over 4: fine grain; ~7: noise)">pattern entropy, ~3 first</option><option value="hv">value entropy ↓</option><option value="morph" title="how much the shapes change, past sliding and pulsing (~0: still, scrolling or pulsing)">morph ↓</option></select></label>
 <button id="playall" title="each clip in turn, full screen, looping: ← → to move, keys to rate">▶ play all fullscreen</button>
 <label title="only the clip under the mouse plays (lighter on the GPU)"><input type="checkbox" id="hoverplay"> play on hover</label>
@@ -86,6 +86,15 @@ function saved(p, undo) {
 }
 // (the server's pre-sorting: set aside, and alike under a group's top clip)
 const srt = () => data.sorted ?? { aside: {}, groups: {}, alike: {} };
+// prime (Dan, 2026-12-04: more stringent, mainly the really prime candidates): the picture model's top quarter for
+// likely liked (where it found 2 in 3 liked), less any whose raw-reagent interest (lab/fuzz.ts) is near nothing
+const RAW_FLOOR = 0.05;
+let primeAt = null;
+function primeCut() {
+  if (primeAt === null) { const v = Object.values(srt().like ?? {}).sort((a, b) => a - b); primeAt = v.length ? v[Math.floor(v.length * 0.75)] : Infinity; }
+  return primeAt;
+}
+const prime = (e) => (srt().like?.[e.id] ?? -1) >= primeCut() && !((e.raw?.interest ?? 1) < RAW_FLOOR);
 const group = (id) => srt().groups[id]?.filter((g) => !data.ratings[g]?.score || data.ratings[g]?.auto === id);
 function card(e) {
   const c = document.createElement('div'); c.className = 'card'; c.dataset.id = e.id;
@@ -136,7 +145,7 @@ function marks() { document.querySelectorAll('#grid .card').forEach((c) => { c.c
 // (and ones waiting on their 🧬 more, till the mutants are in)
 function fits(e) {
   const f = $('#filter').value, s = score(e.id);
-  return e.status === 'kept' && !(data.retired[e.id] && !s) && !data.waiting.includes(e.id) && (f === 'new' ? !s && !srt().aside[e.id] && !srt().alike[e.id] : f === 'aside' ? !s && !!srt().aside[e.id] : f === 'liked' ? s > 0 : f === 'loved' ? s === 2 : f === 'mixed' ? s === 0.5 : f === 'hidden' ? s < 0 : !(s < -1));
+  return e.status === 'kept' && !(data.retired[e.id] && !s) && !data.waiting.includes(e.id) && (f === 'new' || f === 'prime' ? !s && !srt().aside[e.id] && !srt().alike[e.id] && (f === 'new' || prime(e)) : f === 'aside' ? !s && !!srt().aside[e.id] : f === 'liked' ? s > 0 : f === 'loved' ? s === 2 : f === 'mixed' ? s === 0.5 : f === 'hidden' ? s < 0 : !(s < -1));
 }
 function shown() {
   const so = $('#sort').value;
@@ -219,10 +228,10 @@ document.addEventListener('keydown', (k) => {
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && playerOpen()) closePlayer(); });
 $('#hoverplay').onchange = () => document.querySelectorAll('#grid video').forEach((v) => (hover() ? v.pause() : v.src && v.play().catch(() => {})));
 async function load(redraw = true) {
-  data = await api('db');
+  data = await api('db'); primeAt = null;
   const st = data.status, kept = data.entries.filter((e) => e.status === 'kept').length;
   $('#stat').textContent = (st.state ?? 'no worker') + ' · ' + data.entries.length + ' tried, ' + kept + ' kept · batch ' + (st.batches ?? 0) + (st.at ? ' · ' + Math.round((Date.now() - st.at) / 1000) + ' s ago' : '')
-    + (data.sorted?.at ? ' · 🤖 ' + Object.keys(data.sorted.aside).filter((id) => !score(id)).length + ' set aside, 👯 ' + Object.keys(data.sorted.alike).filter((id) => !score(id)).length + ' alike under ' + Object.keys(data.sorted.groups).filter((id) => !score(id)).length + ' clips' + (data.sorted.by ? ', by the ' + data.sorted.by : '') : '');
+    + (data.sorted?.at ? ' · 🤖 ' + Object.keys(data.sorted.aside).filter((id) => !score(id)).length + ' set aside, 👯 ' + Object.keys(data.sorted.alike).filter((id) => !score(id)).length + ' alike under ' + Object.keys(data.sorted.groups).filter((id) => !score(id)).length + ' clips' + (data.sorted.by ? ', by the ' + data.sorted.by : '') + ' · ⭐ ' + data.entries.filter((e) => e.status === 'kept' && !score(e.id) && !srt().aside[e.id] && !srt().alike[e.id] && !data.retired[e.id] && prime(e)).length + ' prime' : '');
   $('#reasons').textContent = Object.entries(data.counts ?? {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join(' · ');
   $('#pause').textContent = data.paused ? '▶ resume' : '⏸ pause';
   // (a banner at the bottom while paused, over the grid rather than moving it)

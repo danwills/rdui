@@ -8,7 +8,7 @@
 import type { RuleDef } from '../src/rule';
 import { makeLab, gpu, log, type Lab } from './lab';
 import { grey, morph } from './fuzz/morph';
-import { ALIAS, FLICKER } from './fuzz/interest';
+import { ALIAS, FLICKER, interest } from './fuzz/interest';
 import { small, flicker } from './fuzz/flicker';
 import { endMove, recur } from './fuzz/motion';
 
@@ -181,8 +181,10 @@ function hueRgb(h: number): [number, number, number] {
   return [0, 2, 4].map((o) => Math.max(0, Math.min(1, Math.abs(((h * 6 + o) % 6) - 3) - 1))) as [number, number, number];
 }
 type Chans = { r: number; lo: number; hi: number; c: [number, number, number] }[];
-async function frame(l: Lab, S4: number, chans: Chans, name: string) {
-  return paint((await l.sim.readRegion(0, 0, N, N)).state, S4, chans, name);
+async function frame(l: Lab, S4: number, chans: Chans, name: string, raw?: (state: Float32Array<ArrayBufferLike>) => void) {
+  const { state } = await l.sim.readRegion(0, 0, N, N);
+  raw?.(state);
+  return paint(state, S4, chans, name);
 }
 async function paint(state: Float32Array<ArrayBufferLike>, S4: number, chans: Chans, name: string) {
   const img = new ImageData(N, N), k = 1.5 / Math.sqrt(chans.length);
@@ -212,42 +214,76 @@ async function paint(state: Float32Array<ArrayBufferLike>, S4: number, chans: Ch
  *  entropies, in bits: of its values (32 bins over its range, at most 5) and of its local patterns (3×3 cells thresholded
  *  at mid-range, at most 9: 0 for uniform, near 9 for noise, structure between). */
 function look(img: ImageData) {
-  let best = { contrast: 0, sharp: 0, zc: 0, het: 0, hv: 0, hp: 0 };
-  const H = (counts: Float64Array | number[], n: number) => { let h = 0; for (const c of counts) if (c) h -= (c / n) * Math.log2(c / n); return h; };
-  const g = new Float32Array(N * N), x = new Float32Array(N * N);
+  let best = NOLOOK;
   for (let c = 0; c < 3; c++) {
-    for (let i = 0; i < N * N; i++) {
-      const X = i % N, Y = (i - X) / N, at = (dx: number, dy: number) => img.data[((((Y - dy + N) % N) * N) + ((X - dx + N) % N)) * 4 + c];
-      x[i] = (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4;
-    }
-    // (crossings of the range's middle, not the median: a flat background can be over half the field)
-    const sorted = x.slice().sort(), lo = sorted[Math.floor(N * N * 0.02)], hi = sorted[Math.floor(N * N * 0.98)], med = (lo + hi) / 2;
-    if (hi - lo < 20) continue;
-    let zc = 0;
-    for (let i = 0; i < N * N; i++) {
-      const X = i % N, up = x[(i + N) % (N * N)], rt = x[i - X + ((X + 1) % N)];
-      g[i] = Math.hypot(x[i] - up, x[i] - rt);
-      if ((x[i] > med) !== (rt > med)) zc++;
-      if ((x[i] > med) !== (up > med)) zc++;
-    }
-    const gs = g.slice().sort(), sharp = gs[Math.floor(N * N * 0.99)] / (hi - lo);
-    const T = 32, tiles: number[] = [];
-    for (let ty = 0; ty < N; ty += T) for (let tx = 0; tx < N; tx += T) {
-      let e = 0;
-      for (let y = ty; y < ty + T; y++) for (let xx = tx; xx < tx + T; xx++) e += g[y * N + xx];
-      tiles.push(e);
-    }
-    const m = tiles.reduce((a, b) => a + b, 0) / tiles.length, sd = Math.sqrt(tiles.reduce((a, b) => a + (b - m) ** 2, 0) / tiles.length);
-    if (sharp <= best.sharp) continue;
-    const vb = new Float64Array(32), pb = new Float64Array(512);
-    for (let i = 0; i < N * N; i++) {
-      vb[Math.max(0, Math.min(31, Math.floor(((x[i] - lo) / (hi - lo)) * 32)))]++;
-      const X = i % N, Y = (i - X) / N;
-      let code = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) code = (code << 1) | (x[((Y + dy + N) % N) * N + ((X + dx + N) % N)] > med ? 1 : 0);
-      pb[code]++;
-    }
-    best = { contrast: hi - lo, sharp, zc: (zc / (N * N)) * 128, het: sd / (m + 1e-9), hv: H(vb, N * N), hp: H(pb, N * N) };
+    const at = (X: number, Y: number) => img.data[(((Y + N) % N) * N + ((X + N) % N)) * 4 + c];
+    const l = lookAt(smooth2(at));
+    if (l && l.sharp > best.sharp) best = l;
+  }
+  return best;
+}
+const NOLOOK = { contrast: 0, sharp: 0, zc: 0, het: 0, hv: 0, hp: 0 };
+/** A field 2×2-smoothed (the corner up and left of each cell), from its values by cell. */
+function smooth2(at: (X: number, Y: number) => number) {
+  const x = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) { const X = i % N, Y = (i - X) / N; x[i] = (at(X, Y) + at(X - 1, Y) + at(X, Y - 1) + at(X - 1, Y - 1)) / 4; }
+  return x;
+}
+/** look's measures of one channel (0-255 brightness), or none where it's nearly flat. */
+function lookAt(x: Float32Array) {
+  const H = (counts: Float64Array | number[], n: number) => { let h = 0; for (const c of counts) if (c) h -= (c / n) * Math.log2(c / n); return h; };
+  const g = new Float32Array(N * N);
+  // (crossings of the range's middle, not the median: a flat background can be over half the field)
+  const sorted = x.slice().sort(), lo = sorted[Math.floor(N * N * 0.02)], hi = sorted[Math.floor(N * N * 0.98)], med = (lo + hi) / 2;
+  if (hi - lo < 20) return null;
+  let zc = 0;
+  for (let i = 0; i < N * N; i++) {
+    const X = i % N, up = x[(i + N) % (N * N)], rt = x[i - X + ((X + 1) % N)];
+    g[i] = Math.hypot(x[i] - up, x[i] - rt);
+    if ((x[i] > med) !== (rt > med)) zc++;
+    if ((x[i] > med) !== (up > med)) zc++;
+  }
+  const gs = g.slice().sort(), sharp = gs[Math.floor(N * N * 0.99)] / (hi - lo);
+  const T = 32, tiles: number[] = [];
+  for (let ty = 0; ty < N; ty += T) for (let tx = 0; tx < N; tx += T) {
+    let e = 0;
+    for (let y = ty; y < ty + T; y++) for (let xx = tx; xx < tx + T; xx++) e += g[y * N + xx];
+    tiles.push(e);
+  }
+  const m = tiles.reduce((a, b) => a + b, 0) / tiles.length, sd = Math.sqrt(tiles.reduce((a, b) => a + (b - m) ** 2, 0) / tiles.length);
+  const vb = new Float64Array(32), pb = new Float64Array(512);
+  for (let i = 0; i < N * N; i++) {
+    vb[Math.max(0, Math.min(31, Math.floor(((x[i] - lo) / (hi - lo)) * 32)))]++;
+    const X = i % N, Y = (i - X) / N;
+    let code = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) code = (code << 1) | (x[((Y + dy + N) % N) * N + ((X + dx + N) % N)] > med ? 1 : 0);
+    pb[code]++;
+  }
+  return { contrast: hi - lo, sharp, zc: (zc / (N * N)) * 128, het: sd / (m + 1e-9), hv: H(vb, N * N), hp: H(pb, N * N) };
+}
+
+// The same measures from the raw reagents (Dan, 2026-12-04: the clip's colouring can fool them: its random hues decide
+// which reagents share a channel, overlaps clip, the warm-up's range flattens what outgrows it), each live reagent on
+// its own, as 0-255 over its warm-up range but unclipped; a rule's raw interest is its best reagent's. Kept beside the
+// clip's (res.raw) until Dan's ratings say which tracks his likes better.
+type RawTrack = { r: number; lo: number; hi: number; smalls: Float32Array[]; greys: Float32Array[]; look?: typeof NOLOOK };
+function rawFrame(tracks: RawTrack[], state: Float32Array<ArrayBufferLike>, S4: number, fi: number, NF: number) {
+  for (const t of tracks) {
+    const k = 255 / (t.hi - t.lo), px = new Float32Array(N * N);
+    for (let i = 0; i < N * N; i++) px[i] = (state[i * S4 + t.r] - t.lo) * k;
+    t.smalls.push(small(px, N, 1));
+    if (fi % 30 === 29 || fi === NF - 1) t.greys.push(grey(px, N, 1));
+    if (fi === 60) t.look = lookAt(smooth2((X, Y) => px[((Y + N) % N) * N + ((X + N) % N)])) ?? NOLOOK;
+  }
+}
+function rawResult(tracks: RawTrack[], names: string[]) {
+  let best: Record<string, number | string> | undefined, bi = -1;
+  for (const t of tracks) {
+    if (!t.look) continue;
+    const ms = t.greys.slice(1).map((g, i) => morph(t.greys[i], g));
+    const m = { ...t.look, morph: ms.reduce((a, b) => a + b, 0) / Math.max(1, ms.length), flicker: flicker(t.smalls), endMove: endMove(t.smalls), recur: recur(t.smalls) };
+    const i = interest(m);
+    if (i > bi) { bi = i; best = { reagent: names[t.r], ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, +v.toFixed(4)])), interest: +i.toFixed(4) }; }
   }
   return best;
 }
@@ -312,8 +348,9 @@ export default async function (cfg: { batch: string }) {
       // (the intro's frames, made last for keepers only, come first)
       const intro = Math.ceil((WARM + PROBE) / spf);
       const NF = it.frames ?? FRAMES;
+      const tracks: RawTrack[] = chans.map((c) => ({ r: c.r, lo: c.lo, hi: c.hi, smalls: [], greys: [] }));
       for (let fi = 0; fi < NF; fi++) {
-        const img = await frame(l, S4, chans, fname(intro + fi));
+        const img = await frame(l, S4, chans, fname(intro + fi), (st) => rawFrame(tracks, st, S4, fi, NF));
         if (fi % 30 === 29 || fi === NF - 1) greys.push(grey(img.data, N));
         smalls.push(small(img.data, N));
         if (fi === 60) {
@@ -356,7 +393,7 @@ export default async function (cfg: { batch: string }) {
       // how much its shapes change, past sliding and pulsing: frames 30 apart, at their best shift
       const ms = greys.slice(1).map((g, i) => morph(greys[i], g)), mo = ms.reduce((a, b) => a + b, 0) / Math.max(1, ms.length);
       const kind = ch < 0.005 ? 'static' : ch > 0.5 ? 'turbulent' : 'moving';
-      out.push({ ...res, status: 'kept', intro, kind, spf, change: ch, rough, live: live.length, ...seen, morph: mo, ms: Math.round(performance.now() - t0) });
+      out.push({ ...res, status: 'kept', intro, kind, spf, change: ch, rough, live: live.length, ...seen, morph: mo, raw: rawResult(tracks, it.rule.reagents), ms: Math.round(performance.now() - t0) });
       log(`${it.id} kept: ${kind}, change ${ch.toFixed(4)}, rough ${rough.toFixed(2)}, ${spf} steps/frame, morph ${mo.toFixed(2)}, ${Math.round(performance.now() - t0)} ms`);
     } catch (e) {
       out.push({ ...res, status: 'error', reason: (e as Error).message.slice(0, 200) });
