@@ -70,7 +70,8 @@ function nextBatch() {
     const inFam = (e) => (kins[0] === 'fluid' ? !!e.genome.fl : kins[0] === 'el' ? isEl(e.genome.kin) || isEl(e.genome.x?.a) || isEl(e.genome.x?.b) : kins.includes(e.genome.kin));
     const fam = Object.values(db.entries).filter((e) => inFam(e) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
-      if (fam.length < 4 || Math.random() < 0.25) add(kins[0] === 'fluid' ? freshFluid() : randomGenome(kins[0]), 'hunt');
+      // (the elements' fresh more often: 244 of them to range over)
+      if (fam.length < 4 || Math.random() < (kins[0] === 'el' ? 0.6 : 0.25)) add(kins[0] === 'fluid' ? freshFluid() : randomGenome(kins[0]), 'hunt');
       else { const p = pick(fam.slice(0, Math.random() < 0.6 ? 4 : 12)).e; add(mutate(p.genome, fam[0].f > 1 ? 0.6 : 1), 'hunt', [p.id]); }
     }
   }

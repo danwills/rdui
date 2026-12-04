@@ -409,7 +409,8 @@ export function kinOf(g: Genome): Kinetics {
     // B's species become w, z and its params get a 2
     // (and the floats its pre declares get a b)
     // (declared: not a cast's (float) u)
-    const m: Record<string, string> = { ...Object.fromEntries([...(B.pre ?? '').matchAll(/\b(?:float\d?|int)\s+(\w+)\s*[=;,]/g)].map(([, x]) => [x, `${x}b`])), u: 'w', v: 'z' };
+    // (an element's _hb: e plus b would be eb, a species)
+    const m: Record<string, string> = { ...Object.fromEntries([...(B.pre ?? '').matchAll(/\b(?:float\d?|int)\s+(\w+)\s*[=;,]/g)].map(([, x]) => [x, B.own ? `${x}_hb` : `${x}b`])), u: 'w', v: 'z' };
     for (const k of Object.keys(B.p)) m[k] = `${k}2`;
     // (and the operators on its species: laplacian_u → laplacian_w, and so on, for kinetics that write their own)
     // (species past two, a clock say: B's get a 2)

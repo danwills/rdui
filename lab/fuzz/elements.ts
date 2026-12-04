@@ -31,11 +31,15 @@ export function toElement(e: PoolEntry): Kinetics | string {
   const m: Record<string, string> = Object.fromEntries(order.map((x, i) => [x, sp[i]]));
   const pm: Record<string, string> = {};
   for (const p of r.params) if (p.name !== 'timestep' && p.name !== 'time') pm[p.name] = RESERVED.test(p.name) || m[p.name] ? `${p.name}_e` : p.name;
+  // (and its locals named as the fuzzer's species or genes, e.g. Mud cracks' w: an _l)
+  const lm: Record<string, string> = {};
+  for (const [, x] of src.matchAll(/\b(?:float\d?|int)\s+(\w+)\s*[=;,]/g)) if (RESERVED.test(x) && !m[x]) lm[x] = `${x}_l`;
   // (longest reagent names first, so a's operators aren't taken for ab's)
   const byLen = [...order].sort((a, b) => b.length - a.length);
   const ren = (t: string) => t.replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, (w) => {
     if (m[w]) return m[w];
     if (pm[w] !== undefined) return pm[w];
+    if (lm[w]) return lm[w];
     for (const x of byLen) if (w.endsWith(`_${x}`) && w.length > x.length + 1) return w.slice(0, -x.length) + m[x];
     return w;
   });
