@@ -7,6 +7,8 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { compile, blurb, RETIRED } from './fuzz/genes.ts';
+// (and rdui's own rules as elements, el:<id>)
+import './fuzz/pool.mjs';
 import { aliased, interestOf, FLICKER } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);

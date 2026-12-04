@@ -6,6 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { compile, blurb, kinOf } from './fuzz/genes.ts';
+// (and rdui's own rules as elements, el:<id>)
+import './fuzz/pool.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname), DB = path.join(here, 'out', 'fuzz-db');
 const OUT = path.join(here, '..', 'src', 'fuzz-finds.ts');

@@ -8,6 +8,8 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import * as R from '../src/rule.ts';
 import { randomGenome, mutate, cross, compile, summary, kinOf, withFluid, fluidOK, RETIRED, RETIRED_KIN } from './fuzz/genes.ts';
+// (and rdui's own rules as elements, el:<id>)
+import './fuzz/pool.mjs';
 import { interest, interestOf, aliased } from './fuzz/interest.ts';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -61,8 +63,11 @@ function nextBatch() {
   // (Dan not taken with it), Lenia's 2026-12-01 (Dan's no). And one for any rule in a fluid (2026-12-03, Dan: RDs
   // made self-advecting), three of them since 2026-12-05 (Dan: more weight, the fluid couplings looking interesting)
   const freshFluid = () => { for (;;) { const g = randomGenome(); if (g.fl) return g; if (fluidOK(g)) return withFluid(g); } };
-  for (const [kins, slots] of [[['smokedots', 'smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1], [['fluid'], 3]]) {
-    const inFam = (e) => (kins[0] === 'fluid' ? !!e.genome.fl : kins.includes(e.genome.kin));
+  // And one for rdui's own rules, as elements alone or coupled (2026-12-04, Dan: sand, mud and the Ready patterns, mix
+  // things up a bit more)
+  const isEl = (k) => k?.startsWith('el:');
+  for (const [kins, slots] of [[['smokedots', 'smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1], [['fluid'], 3], [['el'], 1]]) {
+    const inFam = (e) => (kins[0] === 'fluid' ? !!e.genome.fl : kins[0] === 'el' ? isEl(e.genome.kin) || isEl(e.genome.x?.a) || isEl(e.genome.x?.b) : kins.includes(e.genome.kin));
     const fam = Object.values(db.entries).filter((e) => inFam(e) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
       if (fam.length < 4 || Math.random() < 0.25) add(kins[0] === 'fluid' ? freshFluid() : randomGenome(kins[0]), 'hunt');

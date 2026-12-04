@@ -14,7 +14,7 @@ import { endMove, recur } from './fuzz/motion';
 
 // (frames, seed, hue: a longer run of a kept clip, Dan's ⏩ longer: from its seed, in its colours)
 // (psi: a complex field's two reagents, for gnoise's amplitude and phase)
-interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise' | 'gsoup'; psi?: [number, number]; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; walls?: boolean; hue?: number }
+interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise' | 'gsoup' | 'own'; psi?: [number, number]; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; walls?: boolean; hue?: number }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120;
 
 type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
@@ -89,6 +89,7 @@ function gnoise(rnd: () => number): Float32Array {
   idx.forEach((i, k) => (eq[i] = (k + 0.5) / idx.length));
   return eq;
 }
+// (own: one of rdui's rules from its own start, its overlays, with white noise on it as noise's)
 async function perturb(l: Lab, it: Item, seed: number) {
   const { state, params } = await l.sim.readRegion(0, 0, N, N);
   const S4 = l.layout.S * 4, R = it.rule.reagents.length, rest = l.rule.rest, rnd = rng(seed);
@@ -261,7 +262,7 @@ export default async function (cfg: { batch: string }) {
     let l: Lab | undefined;
     try {
       d.pushErrorScope('validation');
-      l = await makeLab(it.rule, N, {}, 'rest');
+      l = await makeLab(it.rule, N, {}, it.init === 'own' ? 'initial' : 'rest');
       const err = await d.popErrorScope();
       if (err) { out.push({ ...res, status: 'error', reason: 'shader: ' + err.message.slice(0, 200) }); log(`${it.id} shader error`); continue; }
       res.rest = l.rule.rest;
@@ -346,7 +347,7 @@ export default async function (cfg: { batch: string }) {
       if (lateBad) { out.push({ ...res, status: 'rejected', reason: lateBad }); log(`${it.id} ${lateBad}`); continue; }
       // the intro: from the same seed again, at the clip's speed
       {
-        const l2 = await makeLab(it.rule, N, {}, 'rest');
+        const l2 = await makeLab(it.rule, N, {}, it.init === 'own' ? 'initial' : 'rest');
         try {
           await perturb(l2, it, seed);
           for (let fi = 0; fi < intro; fi++) { await frame(l2, S4, chans, fname(fi)); await l2.run(spf); }
