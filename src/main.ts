@@ -523,11 +523,16 @@ async function init() {
    * random 20-45% of its colour (sparse reagents don't vanish, dense ones don't flood), jittered.
    */
   async function randomiseCustom(refit = true) {
+    // clip: the fuzzer's clips' look (lab/fuzz.ts): each reagent a pure hue, evenly round the wheel, power 1, summed at
+    // 1.5/√n, its range the field's own with no headroom, and a light exponent
+    const clip = s.customStyle === 'clip';
+    if (clip) { s.customGamma = 0.85; s.customContrast = 1; s.customSaturation = 1; s.customHeadroom = 0; }
     const samples = await reagentSamples();
     if (!s.custom.some((c) => c.on)) s.custom.forEach((c, r) => (c.on = r < 3));
     const on = s.custom.map((c, r) => [c, r] as const).filter(([c]) => c.on);
     const n = on.length, h0 = Math.random(), dim = Math.min(1, 2.2 / n);
     const order = on.map((_, i) => i).sort(() => Math.random() - 0.5);
+    const hueRgb = (h: number) => [0, 2, 4].map((o) => Math.max(0, Math.min(1, Math.abs(((h * 6 + o) % 6) - 3) - 1)) * 1.5 / Math.sqrt(n)) as [number, number, number];
     on.forEach(([c, r], i) => {
       const v = samples[r];
       // the field's range as it is now (a flat one keeps the range it had): taken at once if never fitted, else eased to
@@ -535,6 +540,7 @@ async function init() {
       if (range && c.low === 0 && c.high === 1) writeRange(r, ...range);
       else if (range) (fits[r] ??= {}).target = range;
       const [low, high] = fits[r]?.target ?? [c.low, c.high];
+      if (clip) { c.color = hueRgb((h0 + i / n) % 1); c.power = 1; return; }
       const hue = h0 + order[i] / n + (Math.random() - 0.5) * (0.12 / n);
       // (true colours: raised to 1/exponent here, so the exponent brings them back to the colour picked)
       const pre = s.customTrueColours ? 1 / s.customGamma : 1;
@@ -759,6 +765,7 @@ async function init() {
         s.customSaturation = rule.view.customSaturation ?? 1;
         s.customGamma = rule.view.customGamma ?? 2;
         s.customHeadroom = rule.view.customHeadroom ?? 0.25;
+        if (rule.view.customStyle) s.customStyle = rule.view.customStyle;
       }
       s.viewMode = rule.view.mode ?? 'reagent';
     }
@@ -1039,6 +1046,15 @@ async function init() {
     fitFleckRange: () => void fitFleckRange(),
     fitCustom: (only?: number) => void fitCustom(only),
     randomiseCustom: () => void randomiseCustom(),
+    customStyleChanged: () => {
+      if (s.customStyle === 'soft') {
+        s.customContrast = rule.view.customContrast ?? 1.2;
+        s.customSaturation = rule.view.customSaturation ?? 1;
+        s.customGamma = rule.view.customGamma ?? 2;
+        s.customHeadroom = rule.view.customHeadroom ?? 0.25;
+      }
+      if (s.palette === 7) void randomiseCustom();
+    },
     setGlobal: (name, v) => {
       globals[name] = v;
       sim.setGlobal(name, v);

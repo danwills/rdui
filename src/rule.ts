@@ -142,7 +142,7 @@ export interface RuleDef {
   seedNoise: number[];
   initial: Overlay[];
   /** Suggested view: reagent shown, its range, and steps per frame. */
-  view: { reagent: string; low: number; high: number; tint?: string; stepsPerFrame?: number; palette?: number; hueShape?: number; hueOffset?: number; fleckLow?: number; fleckHigh?: number; fleckGain?: number; custom?: CustomChannel[]; customContrast?: number; customSaturation?: number; customGamma?: number; customHeadroom?: number; customOff?: string[]; customAuto?: boolean; mode?: 'reagent' | 'params' | 'outlines';
+  view: { reagent: string; low: number; high: number; tint?: string; stepsPerFrame?: number; palette?: number; hueShape?: number; hueOffset?: number; fleckLow?: number; fleckHigh?: number; fleckGain?: number; custom?: CustomChannel[]; customContrast?: number; customSaturation?: number; customGamma?: number; customHeadroom?: number; customOff?: string[]; customAuto?: boolean; customStyle?: 'soft' | 'clip'; mode?: 'reagent' | 'params' | 'outlines';
     /** Custom palette: painted params to show in it too (tracks, sensors, sources), each fitted from low (default 0)
      *  to high and times its colour, added in; up to 8. The view's "show painted" box hides them. */
     paramMix?: { param: string; low?: number; high: number; color: [number, number, number] }[] };
@@ -9482,8 +9482,8 @@ function kseSpirals(name: string, set: Record<string, number>, note: string): Ru
       { chem: 'h', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'rectangle', x0: 0.65, y0: 0.48, x1: 0.68, y1: 0.72 } },
       { chem: 'R', op: 'overwrite', fill: { type: 'constant', value: 0.6 }, shape: { type: 'rectangle', x0: 0.59, y0: 0.48, x1: 0.65, y1: 0.72 } },
     ],
-    // the custom palette as the fuzzer showed it: the waves (h) and the cells (c); u, whose level wanders, R and the flow left out
-    view: { reagent: 'c', low: -2.5, high: 2.5, palette: 7, stepsPerFrame: 20, customOff: ['u', 'vor', 'R'] },
+    // the custom palette as the fuzzer showed it, in its clips' colours: the waves (h) and the cells (c); u, whose level wanders, R and the flow left out
+    view: { reagent: 'c', low: -2.5, high: 2.5, palette: 7, stepsPerFrame: 20, customOff: ['u', 'vor', 'R'], customStyle: 'clip' },
   };
 }
 export const KSE_SPIRALS = kseSpirals('KSE spirals (fuzzer f13775)', {}, 'Painting lights new waves.');

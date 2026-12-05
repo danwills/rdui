@@ -57,6 +57,8 @@ export interface Settings {
   customWander: boolean;
   /** Custom palette: 🎲 picks colours as they'll show, undoing the exponent's push towards primaries. */
   customTrueColours: boolean;
+  /** Custom palette: how 🎲 colours. soft: OKLCH hues, powers from the field; clip: as the fuzzer's clips (pure hues evenly round the wheel, power 1, exponent 0.85, no headroom). */
+  customStyle: 'soft' | 'clip';
   wanderEvery: number;
   /** How the painting tools draw: freehand, a straight line (press → release), or a circle (centre → radius). */
   brushShape: 'free' | 'line' | 'circle';
@@ -142,6 +144,8 @@ export interface Actions {
   fitCustom(only?: number): void;
   /** Custom palette: new colours and powers that work together. */
   randomiseCustom(): void;
+  /** Custom palette: 🎲's style changed (the grading put back to the rule's for soft, and new colours). */
+  customStyleChanged(): void;
 }
 
 /** What the panel needs to know about the current rule. */
@@ -204,6 +208,7 @@ export function defaultSettings(): Settings {
     colourBlend: 7,
     customWander: false,
     customTrueColours: false,
+    customStyle: 'soft',
     wanderEvery: 30,
     brushShape: 'free',
     gridSize: 512,
@@ -1067,6 +1072,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   const gradeRows = el('div', {}, slider('blend (s)', 'colourBlend', 0, 10, 0.1, 1),
     el('div', { class: 'checks' }, checkbox('wander', 'customWander', 'randomise the colours by themselves every so often (each blending in over blend)'),
       checkbox('true colours', 'customTrueColours', '🎲 picks colours as they\'ll show: the exponent pushes colours towards primaries (light blue comes out plain blue), and this undoes that for the colours 🎲 picks, so they come out lighter and softer (at each 🎲, for the exponent then)')),
+    select('🎲 style', 'customStyle', () => [['soft', 'soft: hues and powers to suit'], ['clip', 'clip: as the fuzzer\'s clips']], actions.customStyleChanged).row,
     slider('every (s)', 'wanderEvery', 1, 60, 0.5, 1), slider('headroom', 'customHeadroom', 0, 2, 0.01, 2, undefined, () => rc.rule().view.customHeadroom ?? 0.25),
       select('fit', 'customFit', () => [[1, 'v1: follow the field'], [2, 'v2: + memory'], [3, 'v3: + memory, floors']]).row, slider('memory (s)', 'customMemory', 0, 120, 0.5, 1), slider('exponent', 'customGamma', 0.2, 4, 0.01, 2, undefined, () => rc.rule().view.customGamma ?? 2),
       slider('contrast', 'customContrast', 0.5, 3, 0.01, 2, undefined, () => rc.rule().view.customContrast ?? 1.2),
