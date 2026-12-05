@@ -54,6 +54,7 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 #ptile { position: absolute; inset: 0; width: 100%; height: 100%; display: none; } #player.tile #ptile { display: block; } #player.tile #pstage { visibility: hidden; }
 #player.tile #pbar, #player.tile #pfx { display: none; } #player.tile { cursor: none; }
 #ptilehint { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); background: #0d0f14d0; color: #cfd6e4; padding: 8px 16px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity 0.6s; pointer-events: none; } #ptilehint.on { opacity: 1; }
+#pconfirm { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); background: #0d0f14e8; border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; display: none; gap: 14px; align-items: center; font-size: 26px; z-index: 2; } #pconfirm.on { display: flex; } #pconfirm .big { font-size: 28px; padding: 8px 22px; }
 #pnote.ask { outline: 2px solid #e0c27a; background: #2a2414; } #ptileb.on { background: #2a3550; }
 #paused { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: none; align-items: center; justify-content: center; gap: 16px; padding: 14px; background: #ffcc66; color: #1a1300; font-size: 18px; font-weight: bold; box-shadow: 0 -4px 24px #000a; }
 #paused.on { display: flex; }
@@ -69,13 +70,13 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 <div id="grid"></div>
 <div id="doing">…</div>
 <div id="paused"><span id="pausedby">⏸ the worker is paused: no new clips</span><button id="unpause">▶ resume</button></div>
-<div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><canvas id="ptile"></canvas><div id="ptilehint">back, Esc or t for the controls</div><pre id="pfx"></pre>
+<div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><canvas id="ptile"></canvas><div id="ptilehint">back, Esc or t for the controls</div><div id="pconfirm"><span id="pconfq"></span><button class="big" id="pconfy">✓</button><button class="big" id="pconfn">✕</button></div><pre id="pfx"></pre>
 <div id="pbar"><button class="big" id="pprev" title="previous (←)">⏮</button><button class="big" id="pnext" title="next (→)">⏭</button>
 <span id="prate"></span><button id="pmore" title="three mutants of this, next batch (m)">🧬 more</button><button id="pbreed" title="pick this, then another to breed them (b)">⚭ breed</button><button id="plonger" title="this again from the same start, 4× as long, next batch (l)">⏩ longer</button>
 <a id="prule"><button title="this as an rdui rule: My rules → import">⤓ rule</button></a><button id="pfxb" title="the formula (f)">{ }</button><button id="ptileb" title="tiled over the whole screen, at its shorter side, nothing else shown (t; back, Esc or t again for the controls): the sims wrap round, so the tiles join">⊞ tile</button>
 <input class="note" id="pnote" placeholder="note…"><label title="move on by itself after 3 loops"><input type="checkbox" id="pauto"> auto-next</label>
 <span id="pinfo"><span class="id" id="pid"></span> <span class="kind" id="pkind"></span><div class="sum" id="psum"></div><div class="blurb" id="pblurb"></div></span>
-<span id="pkeys">← → · 1 ❤️ 2 👍 5 🌗 6 🔁 3 👎 4 🙈 · m b f t · space pause · esc</span><button class="big" id="pclose" title="close (esc)">✕</button></div></div>
+<span id="pkeys">← → · ↑ 👍 ctrl+↑ ❤️ ↓ 👎 ctrl+↓ 🙈 shift+↓ 🔁 space 🌗 · (1 ❤️ 2 👍 5 🌗 6 🔁 3 👎 4 🙈) · m b f t · p pause · esc · swipe ↑ ↓ rate, ← → move</span><button class="big" id="pclose" title="close (esc)">✕</button></div></div>
 <script>
 let data = { entries: [], ratings: {}, status: {}, retired: {}, waiting: [] }, breedFrom = null;
 const $ = (s) => document.querySelector(s);
@@ -208,7 +209,7 @@ function show() {
   $('#pbreed').textContent = breedFrom === e.id ? '⚭ with…' : breedFrom ? '⚭ with ' + breedFrom : '⚭ breed';
   $('#pfx').classList.remove('show');
   const sc = score(e.id);
-  $('#prate').replaceChildren(...[[2, '❤️', 'love (1): moves on'], [1, '👍', 'like (2): moves on'], [0.5, '🌗', 'some good, some bad (5): say which in the note; moves on'], [-0.5, '🔁', 'seen it (6): too like ones before, not a no; moves on'], [-1, '👎', 'no (3): moves on'], [-2, '🙈', 'hide (4): moves on']].map(([s, l, t]) => {
+  $('#prate').replaceChildren(...[[2, '❤️', 'love (ctrl+↑, 1): moves on'], [1, '👍', 'like (↑, 2; swipe up): moves on'], [0.5, '🌗', 'some good, some bad (space, 5): say which in the note; moves on'], [-0.5, '🔁', 'seen it (shift+↓, 6): too like ones before, not a no; moves on'], [-1, '👎', 'no (↓, 3; swipe down): moves on'], [-2, '🙈', 'hide (ctrl+↓, 4): moves on']].map(([s, l, t]) => {
     const b = document.createElement('button'); b.className = 'big' + (sc === s ? ' on' : ''); b.textContent = l; b.title = t; b.onclick = () => prate(s); return b;
   }));
 }
@@ -224,7 +225,7 @@ async function prate(s) {
   // (any rating moves on, Dan 2026-12-02: likes too; taking one back stays)
   if (v !== 0 && pi + 1 < plist.length) step(1); else show();
 }
-function step(d) { const n = pi + d; if (n < 0 || n >= plist.length) return; pi = n; show(); }
+function step(d) { $('#pconfirm').classList.remove('on'); const n = pi + d; if (n < 0 || n >= plist.length) return; pi = n; show(); }
 // a minute with no input (keys, mouse, touch) moves on, unless paused
 let idle = 0;
 function poke() { clearTimeout(idle); if (playerOpen()) idle = setTimeout(() => { if (playerOpen() && !pv.paused) step(1); poke(); }, 60000); }
@@ -270,11 +271,30 @@ function drawTiles() {
   requestAnimationFrame(drawTiles);
 }
 $('#ptileb').onclick = () => setTiled(!tiled);
+// swipes (Dan, 2026-12-05): left and right to the next and previous clips, up and down a like or a no, asked first
+// (✓ / ✕, gone by itself after 5 s); not from the bar, so its buttons and note still work
+let sw = null, confT = 0, confS = 0;
+function confirmRate(s) {
+  confS = s; $('#pconfq').textContent = s > 0 ? '👍 like?' : '👎 no?'; $('#pconfirm').classList.add('on');
+  clearTimeout(confT); confT = setTimeout(() => $('#pconfirm').classList.remove('on'), 5000);
+}
+$('#pconfy').onclick = () => { $('#pconfirm').classList.remove('on'); prate(confS); };
+$('#pconfn').onclick = () => $('#pconfirm').classList.remove('on');
+$('#player').addEventListener('touchstart', (t) => { sw = t.touches.length === 1 && !t.target.closest('#pbar, #pconfirm') ? { x: t.touches[0].clientX, y: t.touches[0].clientY } : null; }, { passive: true });
+$('#player').addEventListener('touchend', (t) => {
+  if (!sw) return;
+  const dx = t.changedTouches[0].clientX - sw.x, dy = t.changedTouches[0].clientY - sw.y; sw = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 60) return;
+  if (Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1); else confirmRate(dy < 0 ? 1 : -1);
+});
 
 document.addEventListener('keydown', (k) => {
   if (!playerOpen() || k.target.tagName === 'INPUT') return;
+  // (the arrows too, Dan 2026-12-05: ↑ like, Ctrl+↑ love, ↓ no, Ctrl+↓ hide, Shift+↓ seen it; space 🌗, so pause on p)
+  const key = (k.ctrlKey || k.metaKey ? 'C-' : '') + (k.shiftKey && k.key.startsWith('Arrow') ? 'S-' : '') + k.key;
   const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: () => (tiled ? setTiled(false) : closePlayer()), '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2), '5': () => prate(0.5), '6': () => prate(-0.5),
-    m: () => $('#pmore').click(), t: () => setTiled(!tiled), l: () => $('#plonger').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), ' ': () => (pv.paused ? pv.play() : pv.pause()) }[k.key];
+    ArrowUp: () => prate(1), 'C-ArrowUp': () => prate(2), ArrowDown: () => prate(-1), 'C-ArrowDown': () => prate(-2), 'S-ArrowDown': () => prate(-0.5), ' ': () => prate(0.5),
+    m: () => $('#pmore').click(), t: () => setTiled(!tiled), l: () => $('#plonger').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), p: () => (pv.paused ? pv.play() : pv.pause()) }[key];
   if (a) { k.preventDefault(); a(); }
 });
 // leaving fullscreen (esc in the browser) closes the player too
