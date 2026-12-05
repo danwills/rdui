@@ -90,13 +90,14 @@ function nextBatch() {
   return out;
 }
 
-/** The clip to run again for its raw measures: unrated, not set aside or under another as alike, none yet. */
+/** The clip to run again for its raw measures: unrated, not set aside or under another as alike, none yet (nor a try
+ *  that didn't keep: f1921 came back rejected batch after batch). */
 function rawAgain() {
   const rt = read(path.join(DB, 'ratings.json'), { ratings: {} }), ex = read(path.join(DB, 'extra.json'), {}), so = read(path.join(DB, 'sorted.json'), {});
   let best = null, bl = -1;
   for (const [id, l] of Object.entries(so.like ?? {})) {
     const e = db.entries[id];
-    if (l > bl && e?.status === 'kept' && !e.frames && !e.raw && !ex[id]?.raw && !rt.ratings[id] && !so.aside?.[id] && !so.alike?.[id]) { best = e; bl = l; }
+    if (l > bl && e?.status === 'kept' && !e.frames && !e.raw && !e.rawTried && !ex[id]?.raw && !rt.ratings[id] && !so.aside?.[id] && !so.alike?.[id]) { best = e; bl = l; }
   }
   return best;
 }
@@ -139,7 +140,7 @@ for (let done = 0; done < MAX; done++) {
   for (const r of res) {
     const e = db.entries[r.id];
     if (!e) continue;
-    if (e === again) { if (r.raw) e.raw = r.raw; logf(`${e.id} again: raw ${r.raw ? r.raw.interest : r.status}`); continue; }
+    if (e === again) { if (r.raw) e.raw = r.raw; else e.rawTried = r.status; logf(`${e.id} again: raw ${r.raw ? r.raw.interest : r.status}`); continue; }
     Object.assign(e, { status: r.status, reason: r.reason, kind: r.kind, spf: r.spf, change: r.change, rough: r.rough, rest: r.rest, sharp: r.sharp, zc: r.zc, het: r.het, hv: r.hv, hp: r.hp, morph: r.morph, ranges: r.ranges, intro: r.intro, alias: r.alias, flicker: r.flicker, endMove: r.endMove, recur: r.recur, hue: r.hue, raw: r.raw });
     if (r.status === 'kept') e.interest = interest(r);
     count(e.status === 'kept' ? `kept ${e.kind}` : e.status === 'rejected' ? String(e.reason).replace(/ by \d+| \(.*\)/g, '') : 'error');
