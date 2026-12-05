@@ -51,6 +51,9 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 #pbar .big { font-size: 18px; padding: 4px 12px; } #pinfo { flex: 1 1 300px; min-width: 0; } #pinfo .sum { font-size: 12px; } #pbar .note { width: 220px; }
 #pfx { position: absolute; left: 12px; top: 12px; max-width: min(640px, 90vw); max-height: 70vh; opacity: 0.92; display: none; } #pfx.show { display: block; }
 #pkeys { color: var(--dim); font-size: 11px; }
+#ptile { position: absolute; inset: 0; width: 100%; height: 100%; display: none; } #player.tile #ptile { display: block; } #player.tile #pstage { visibility: hidden; }
+#player.tile #pbar { position: absolute; left: 0; right: 0; bottom: 0; transition: opacity 0.3s; } #player.tile.calm #pbar { opacity: 0; pointer-events: none; } #player.tile.calm { cursor: none; }
+#pnote.ask { outline: 2px solid #e0c27a; background: #2a2414; } #ptileb.on { background: #2a3550; }
 #paused { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: none; align-items: center; justify-content: center; gap: 16px; padding: 14px; background: #ffcc66; color: #1a1300; font-size: 18px; font-weight: bold; box-shadow: 0 -4px 24px #000a; }
 #paused.on { display: flex; }
 #doing { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; padding: 6px 12px; background: #0d0f14f2; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -65,13 +68,13 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 <div id="grid"></div>
 <div id="doing">…</div>
 <div id="paused"><span id="pausedby">⏸ the worker is paused: no new clips</span><button id="unpause">▶ resume</button></div>
-<div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><pre id="pfx"></pre>
+<div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><canvas id="ptile"></canvas><pre id="pfx"></pre>
 <div id="pbar"><button class="big" id="pprev" title="previous (←)">⏮</button><button class="big" id="pnext" title="next (→)">⏭</button>
 <span id="prate"></span><button id="pmore" title="three mutants of this, next batch (m)">🧬 more</button><button id="pbreed" title="pick this, then another to breed them (b)">⚭ breed</button><button id="plonger" title="this again from the same start, 4× as long, next batch (l)">⏩ longer</button>
-<a id="prule"><button title="this as an rdui rule: My rules → import">⤓ rule</button></a><button id="pfxb" title="the formula (f)">{ }</button>
+<a id="prule"><button title="this as an rdui rule: My rules → import">⤓ rule</button></a><button id="pfxb" title="the formula (f)">{ }</button><button id="ptileb" title="tiled over the whole screen, at its shorter side (t): the sims wrap round, so the tiles join">⊞ tile</button>
 <input class="note" id="pnote" placeholder="note…"><label title="move on by itself after 3 loops"><input type="checkbox" id="pauto"> auto-next</label>
 <span id="pinfo"><span class="id" id="pid"></span> <span class="kind" id="pkind"></span><div class="sum" id="psum"></div><div class="blurb" id="pblurb"></div></span>
-<span id="pkeys">← → · 1 ❤️ 2 👍 5 🌗 6 🔁 3 👎 4 🙈 · m b f · space pause · esc</span><button class="big" id="pclose" title="close (esc)">✕</button></div></div>
+<span id="pkeys">← → · 1 ❤️ 2 👍 5 🌗 6 🔁 3 👎 4 🙈 · m b f t · space pause · esc</span><button class="big" id="pclose" title="close (esc)">✕</button></div></div>
 <script>
 let data = { entries: [], ratings: {}, status: {}, retired: {}, waiting: [] }, breedFrom = null;
 const $ = (s) => document.querySelector(s);
@@ -181,7 +184,7 @@ function openPlayer(startId) {
   document.querySelectorAll('#grid video').forEach((v) => v.pause());
   $('#player').classList.add('open');
   document.documentElement.requestFullscreen?.().catch(() => {});
-  show();
+  show(); setTiled(tiled);
 }
 function closePlayer() {
   $('#player').classList.remove('open'); pv.pause(); pv.removeAttribute('src'); pv.load();
@@ -198,7 +201,7 @@ function show() {
   const pg = group(e.id), pa = srt().aside[e.id], pn = !score(e.id) && seenNear(e.id);
   $('#psum').textContent = (pg?.length ? '👯 +' + pg.length + ' alike (rated with it) · ' : pa ? '🤖 probably no (like ' + pa.join(', ') + ') · ' : pn ? '🔁 seen before (near ' + pn + ') · ' : '') + e.summary; $('#pblurb').textContent = e.blurb ?? '';
   $('#prule').href = '/api/rule/' + e.id; $('#prule').download = 'fuzz-' + e.id + '.json';
-  $('#pnote').value = data.ratings[e.id]?.note ?? '';
+  $('#pnote').value = data.ratings[e.id]?.note ?? ''; $('#pnote').classList.remove('ask'); $('#pnote').placeholder = 'note…';
   $('#pmore').textContent = '🧬 more'; $('#plonger').textContent = '⏩ longer';
   $('#pbreed').textContent = breedFrom === e.id ? '⚭ with…' : breedFrom ? '⚭ with ' + breedFrom : '⚭ breed';
   $('#pfx').classList.remove('show');
@@ -209,7 +212,9 @@ function show() {
 }
 async function prate(s) {
   const e = plist[pi], sc = score(e.id), v = sc === s ? 0 : s;
-  if (v === 0.5 && !$('#pnote').value.trim()) { const t = prompt('🌗 What is good about it, and what is the problem?'); if (!t || !t.trim()) return; $('#pnote').value = t.trim(); }
+  // (🌗 wants a note: asked for in the bar's note box, Enter rating it; a prompt() dropped Dan out of fullscreen)
+  if (v === 0.5 && !$('#pnote').value.trim()) { askNote(); return; }
+  $('#pnote').classList.remove('ask');
   const nt = $('#pnote').value, gr = group(e.id);
   data.ratings[e.id] = { ...data.ratings[e.id], score: v, note: nt };
   for (const g of gr ?? []) data.ratings[g] = v ? { score: v, auto: e.id } : {};
@@ -230,10 +235,40 @@ $('#pbreed').onclick = async () => { const id = plist[pi].id; if (!breedFrom) br
 $('#pfxb').onclick = async () => { const p = $('#pfx'); if (p.classList.toggle('show')) { const r = await (await fetch('/api/rule/' + plist[pi].id)).json(); p.textContent = r.formula + '\\n\\n' + r.params.map((q) => q.name + ' = ' + (+q.value.toPrecision(4))).join('  '); } };
 $('#pnote').onchange = () => { const e = plist[pi]; data.ratings[e.id] = { ...data.ratings[e.id], score: score(e.id) ?? 0, note: $('#pnote').value }; api('rate', { id: e.id, score: score(e.id) ?? 0, note: $('#pnote').value }); stale = true; };
 $('#playall').onclick = () => openPlayer();
+function askNote() {
+  const n = $('#pnote'); n.classList.add('ask'); n.placeholder = '🌗 what is good, and what is the problem? (Enter rates it)';
+  $('#player').classList.remove('calm'); n.focus();
+}
+$('#pnote').addEventListener('keydown', (k) => {
+  if (k.key === 'Enter' && $('#pnote').classList.contains('ask')) { k.preventDefault(); if ($('#pnote').value.trim()) { $('#pnote').blur(); prate(0.5); } }
+});
+// tiled: the clip drawn over the whole screen at its shorter side, a tile in the middle (Dan, 2026-12-05: full-fullscreen)
+let tiled = false;
+try { tiled = localStorage.getItem('fuzzTiled') === '1'; } catch {}
+function setTiled(on) {
+  tiled = on; $('#player').classList.toggle('tile', on); $('#ptileb').classList.toggle('on', on);
+  try { localStorage.setItem('fuzzTiled', on ? '1' : '0'); } catch {}
+  if (on) requestAnimationFrame(drawTiles);
+}
+function drawTiles() {
+  if (!tiled || !playerOpen()) return;
+  const c = $('#ptile'), d = devicePixelRatio || 1, W = Math.round(innerWidth * d), H = Math.round(innerHeight * d);
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  if (pv.readyState >= 2) {
+    const x = c.getContext('2d'), S = Math.min(W, H), x0 = ((W - S) / 2) % S - S, y0 = ((H - S) / 2) % S - S;
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    for (let y = y0; y < H; y += S) for (let X = x0; X < W; X += S) x.drawImage(pv, X, y, S, S);
+  }
+  requestAnimationFrame(drawTiles);
+}
+$('#ptileb').onclick = () => setTiled(!tiled);
+// (the bar hides while the mouse is still, tiled)
+let calmT = 0;
+$('#player').addEventListener('mousemove', () => { $('#player').classList.remove('calm'); clearTimeout(calmT); calmT = setTimeout(() => { if (document.activeElement !== $('#pnote')) $('#player').classList.add('calm'); }, 2500); });
 document.addEventListener('keydown', (k) => {
   if (!playerOpen() || k.target.tagName === 'INPUT') return;
   const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: closePlayer, '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2), '5': () => prate(0.5), '6': () => prate(-0.5),
-    m: () => $('#pmore').click(), l: () => $('#plonger').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), ' ': () => (pv.paused ? pv.play() : pv.pause()) }[k.key];
+    m: () => $('#pmore').click(), t: () => setTiled(!tiled), l: () => $('#plonger').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), ' ': () => (pv.paused ? pv.play() : pv.pause()) }[k.key];
   if (a) { k.preventDefault(); a(); }
 });
 // leaving fullscreen (esc in the browser) closes the player too
