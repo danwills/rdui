@@ -9482,7 +9482,8 @@ function kseSpirals(name: string, set: Record<string, number>, note: string): Ru
       { chem: 'h', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'rectangle', x0: 0.65, y0: 0.48, x1: 0.68, y1: 0.72 } },
       { chem: 'R', op: 'overwrite', fill: { type: 'constant', value: 0.6 }, shape: { type: 'rectangle', x0: 0.59, y0: 0.48, x1: 0.65, y1: 0.72 } },
     ],
-    view: { reagent: 'c', low: -2.5, high: 2.5, palette: 1, stepsPerFrame: 20 },
+    // the custom palette as the fuzzer showed it: the waves (h) and the cells (c); u, whose level wanders, R and the flow left out
+    view: { reagent: 'c', low: -2.5, high: 2.5, palette: 7, stepsPerFrame: 20, customOff: ['u', 'vor', 'R'] },
   };
 }
 export const KSE_SPIRALS = kseSpirals('KSE spirals (fuzzer f13775)', {}, 'Painting lights new waves.');
