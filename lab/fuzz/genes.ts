@@ -6,7 +6,7 @@
 // saturation, forcing, thresholds, trails, wakes). A genome is
 // plain JSON: it compiles to an ordinary RuleDef, and mutates and crosses with others. Used by lab/fuzz-worker.ts (which
 // makes and breeds them) and lab/fuzz.ts (which runs them).
-import type { RuleDef, ParamSpec, Overlay } from '../../src/rule';
+import type { RuleDef, ParamSpec, Overlay, Shape } from '../../src/rule';
 
 export interface Genome {
   kin: string;
@@ -25,6 +25,8 @@ export interface Genome {
    *  (exact, by FFT) carries every species, stirred by the chemistry: src of buoyancy (a's sideways slope), jacobian
    *  (where a's and b's slopes cross: no preferred direction) and spin (b off its middle) */
   fl?: { src: ('buoy' | 'jac' | 'spin' | 'tilt' | 'pull' | 'follow')[]; a: string; b: string };
+  /** a kinetics' own start dealt from this number (K.starts): kses's broken waves, noise or rings */
+  ks?: number;
 }
 
 export type Range = [number, number];
@@ -51,6 +53,8 @@ export interface Kinetics {
   still?: string[];
   /** species left out of the clip's colours (the view's customOff): kses's u, whose level wanders far */
   hide?: string[];
+  /** its own start dealt from a genome's number (ks), in place of initial: its name and overlays */
+  starts?: (rnd: () => number) => { name: string; overlays: Overlay[] };
   /** a second species seeded with spots on a soup (solitons in Smoke) */
   spot2?: [string, number];
   /** the species to seed spots of, and with what */
@@ -92,6 +96,50 @@ const bandMean = (o: string, r1: number, r2: number) => {
   const w = rs.reduce((a, r) => a + r, 0);
   return `(${rs.map((r) => `${num(r / w)}*${ringMean(o, r)}`).join(' + ')})`;
 };
+
+// kses's starts (Dan, 2026-12-05: more irregular than the two bars): u's spots, and for the waves two bars, a few broken
+// waves at random angles (an excited stroke, refractory along one side: each end curls into a spiral), noise in both v
+// and w (many spirals), or broken rings (a ring with a stretch of it refractory: a spiral pair at the cut)
+function ksesStart(rnd: () => number): { name: string; overlays: Overlay[] } {
+  const ov: Overlay[] = [
+    { chem: 'u', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 4 + Math.floor(rnd() * 24), minSize: 2 + Math.floor(rnd() * 3), maxSize: 6 + Math.floor(rnd() * 8), seed: 1 + Math.floor(rnd() * 999) } },
+    { chem: 'u', op: 'add', fill: { type: 'white_noise', low: -0.01, high: 0.01 }, shape: { type: 'everywhere' } },
+  ];
+  const k = Math.floor(rnd() * 4), wave = (v: number, w: number, shape: Shape) => ov.push({ chem: 'v', op: 'overwrite', fill: { type: 'constant', value: v }, shape }, { chem: 'w', op: 'overwrite', fill: { type: 'constant', value: w }, shape });
+  if (k === 0) {
+    for (const [x, y] of [[0.3, 0.3], [0.65, 0.6]]) {
+      ov.push({ chem: 'v', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'rectangle', x0: x, y0: y - 0.12, x1: x + 0.03, y1: y + 0.12 } });
+      ov.push({ chem: 'w', op: 'overwrite', fill: { type: 'constant', value: 0.6 }, shape: { type: 'rectangle', x0: x - 0.06, y0: y - 0.12, x1: x, y1: y + 0.12 } });
+    }
+    return { name: 'two broken waves', overlays: ov };
+  }
+  if (k === 1) {
+    const n = 2 + Math.floor(rnd() * 5);
+    for (let i = 0; i < n; i++) {
+      const cx = 0.1 + 0.8 * rnd(), cy = 0.1 + 0.8 * rnd(), a = rnd() * Math.PI, L = 0.08 + 0.22 * rnd(), c = Math.cos(a), sn = Math.sin(a);
+      // (a bend now and then: three points)
+      const bend = rnd() < 0.5 ? (rnd() - 0.5) * L : 0, pts = (o: number): [number, number][] => [[cx - c * L / 2 - sn * o, cy - sn * L / 2 + c * o], [cx - sn * (o + bend), cy + c * (o + bend)], [cx + c * L / 2 - sn * o, cy + sn * L / 2 + c * o]];
+      wave(0, 0.6, { type: 'path', points: pts(0.025), w: 0.02 });
+      wave(1, 0, { type: 'path', points: pts(0), w: 0.008 });
+    }
+    return { name: `${n} broken waves`, overlays: ov };
+  }
+  if (k === 2) {
+    const size = 24 + rnd() * 72;
+    ov.push({ chem: 'v', op: 'overwrite', fill: { type: 'gradient_noise', low: -1.5, high: 1.5, size, octaves: 2, roughness: 0.5 }, shape: { type: 'everywhere' } });
+    ov.push({ chem: 'w', op: 'overwrite', fill: { type: 'gradient_noise', low: -0.2, high: 0.8, size: size * (0.6 + 0.8 * rnd()), octaves: 2, roughness: 0.5 }, shape: { type: 'everywhere' } });
+    return { name: 'noisy waves', overlays: ov };
+  }
+  const n = 1 + Math.floor(rnd() * 3);
+  for (let i = 0; i < n; i++) {
+    const cx = 0.15 + 0.7 * rnd(), cy = 0.15 + 0.7 * rnd(), rr = 0.05 + 0.12 * rnd(), a = rnd() * 2 * Math.PI;
+    wave(1, 0, { type: 'ellipse', cx, cy, rx: rr, ry: rr * (0.6 + 0.8 * rnd()), band: [-0.006, 0.006] });
+    // (a stretch of it refractory: two free ends)
+    wave(0, 0.7, { type: 'circle', cx: cx + rr * Math.cos(a), cy: cy + rr * Math.sin(a), r: rr * (0.4 + 0.5 * rnd()) });
+  }
+  return { name: n === 1 ? 'a broken ring' : `${n} broken rings`, overlays: ov };
+}
+const seeded = (seed: number) => { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); };
 
 export const KINETICS: Record<string, Kinetics> = {
   // Gray-Scott on its edge: k just past the saddle-node line F = 4(F + k)², where solitons, mitosis, worms and
@@ -322,6 +370,7 @@ export const KINETICS: Record<string, Kinetics> = {
       { chem: 'v', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'rectangle', x0: 0.65, y0: 0.48, x1: 0.68, y1: 0.72 } },
       { chem: 'w', op: 'overwrite', fill: { type: 'constant', value: 0.6 }, shape: { type: 'rectangle', x0: 0.59, y0: 0.48, x1: 0.65, y1: 0.72 } },
     ],
+    starts: ksesStart,
   },
   julia: {
     species: ['u', 'v'], p: { pr: [1.5, 3.5], pq: [-0.4, 0.4], cr: [0.1, 0.7], ci: [-0.3, 0.3], ph0: [-0.6, 0.6], rl: [0.5, 1.2], gam: [0.02, 0.5] }, log: ['gam'],
@@ -913,6 +962,7 @@ export function randomGenome(force?: string): Genome {
     g.mods.push({ op, s: actOn(K), o: MODS[op].o ? pick(K.species) : undefined, n, pn: pickParam(K) });
   }
   for (const [k, r] of Object.entries(ranges(g))) if (g.p[k] === undefined) g.p[k] = inRange(r, isLog(g, k));
+  if (K.starts) g.ks = Math.floor(Math.random() * 1e9);
   // (in a fluid a quarter of the time: Dan, 2026-12-03)
   return fluidOK(g) && Math.random() < 0.25 ? withFluid(g) : g;
 }
@@ -957,6 +1007,8 @@ export function mutate(parent: Genome, strength = 1): Genome {
     const x = rg[0] > 0 ? g.p[k] * Math.exp(0.3 * strength * gauss()) : g.p[k] + 0.12 * strength * (rg[1] - rg[0]) * gauss();
     g.p[k] = Math.min(rg[1], Math.max(rg[0], x));
   }
+  // (a start dealt again now and then, where the kinetics deals its own)
+  if (K.starts && (g.ks === undefined || Math.random() < 0.2 * strength)) g.ks = Math.floor(Math.random() * 1e9);
   return g;
 }
 // a kinetics param for hetero and switch to vary (not its rate gam: that's just faster or slower)
@@ -1186,7 +1238,7 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
   const initial: Overlay[] = species.map((s, i) => ({ chem: s, op: 'overwrite', fill: { type: 'constant', value: r0[i] ?? 0 }, shape: { type: 'everywhere' } }));
   const amp = (i: number) => 0.05 * Math.max(0.2, Math.abs(r0[i] ?? 0));
   for (const s of species) if (s.startsWith('hz')) initial.push({ chem: s, op: 'overwrite', fill: { type: 'smooth_noise', low: 0, high: 1, size: 64, octaves: 3, roughness: 0.5 }, shape: { type: 'everywhere' } });
-  if (g.init === 'own') initial.push(...(K.initial ?? []));
+  if (g.init === 'own') initial.push(...(K.starts && g.ks !== undefined ? K.starts(seeded(g.ks)).overlays : K.initial ?? []));
   if (g.init === 'gsoup') initial.push({ chem: K.spot[0], op: 'overwrite', fill: { type: 'gradient_noise', low: 0, high: K.spot[1], size: 48, octaves: 3, roughness: 0.5 }, shape: { type: 'everywhere' } });
   if (g.init === 'spots' || g.init === 'soup') initial.push({ chem: K.spot[0], op: 'overwrite', fill: { type: 'constant', value: K.spot[1] }, shape: { type: 'spots', count: 16, minSize: 3, maxSize: 8, seed: 1 } });
   if (g.init !== 'own') for (const [i, s] of K.species.entries()) {
@@ -1274,7 +1326,7 @@ export function blurb(g: Genome): string {
     return ({ D: `${e} sets how fast ${t} spreads`, P: `${e} tunes ${t}`, G: `${e} speeds or slows ${t}’s reaction`, X: `${t} is pushed by ${e}’s spreading`, A: `${t} rides ${e}’s slopes` } as Record<string, string>)[k];
   });
   if (cw.length) parts.push(cw.join('; ') + '.');
-  if (g.init === 'own') parts.push('From its own start.');
+  if (g.init === 'own') parts.push(K.starts && g.ks !== undefined ? `From its own start: ${K.starts(seeded(g.ks)).name}.` : 'From its own start.');
   const tr = Object.entries(g.tr).filter(([s]) => !K.still?.includes(s));
   // (alike ones grouped: "u and v diffuse")
   const by = new Map<string, string[]>();

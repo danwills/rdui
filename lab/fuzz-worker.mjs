@@ -41,6 +41,8 @@ function nextBatch() {
     if (q.type === 'more' && has(q.id)) for (let i = 0; i < 3; i++) add(mutate(db.entries[q.id].genome, i === 0 ? 0.5 : 1), 'more', [q.id]);
     // (⏩ longer: the same rule from the same start, in its colours, 4× as long)
     if (q.type === 'longer' && has(q.id)) { const p = db.entries[q.id]; add(p.genome, 'longer', [q.id], { frames: 480, seed: p.seed ?? Number(q.id.slice(1)), hue: p.hue }); }
+    // (a genome handed in whole: k5, a lab test Dan loved, rebuilt 2026-12-05)
+    if (q.type === 'genome' && q.genome) add(q.genome, 'asked');
     if (q.type === 'breed' && has(q.a) && has(q.b)) for (let i = 0; i < 2; i++) add(cross(db.entries[q.a].genome, db.entries[q.b].genome), 'breed', [q.a, q.b]);
   }
   // (older ones' measures worked out since: their morph, the interest that gives, alias)
