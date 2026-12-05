@@ -9407,7 +9407,89 @@ export const CORAL_SPARKS_15: RuleDef = {
   params: CORAL_SPARKS_11.params.map((p) => (CS15_SET[p.name] !== undefined ? { ...p, value: CS15_SET[p.name] } : p)),
 };
 
-export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12, CORAL_SPARKS_13, CORAL_SPARKS_14, CORAL_SPARKS_15];
+/**
+ * KSE spirals: the fuzzer's f13775 (Kuramoto–Sivashinsky in a fluid that follows it, Dan's pick 2026-12-04: its start
+ * looked really cool, bubbly cells eating into calm ground, but then the cells took everything) carried on a slow
+ * Barkley medium, so that start comes round again and again. h is excited in waves that curl into spirals (R its
+ * recovery: h(1 − h)(h − (R + b)/a)/ε, slowed by sb). The KSE's wrinkling term −ka·kf·∇²u has kf = g0 + (k1 − g0)·h: in
+ * a wave the cells grow, a little stronger than plain (k1 1.2), and between waves kf is negative, so it smooths them
+ * away, and u is let back to flat (dq). The fluid (vor, stirred by u's slopes across its flow) carries u as before.
+ * Its ∇² and ∇⁴ are written out as stencils (the fluid's flow takes the FFT); c is u less its local average, shown so
+ * the cells stay crisp however far u's level wanders.
+ */
+const KSS_STENCILS = [
+  'float lap_u = (4.0*(sample_u(1.0, 0.0) + sample_u(-1.0, 0.0) + sample_u(0.0, 1.0) + sample_u(0.0, -1.0)) + sample_u(1.0, 1.0) + sample_u(-1.0, 1.0) + sample_u(1.0, -1.0) + sample_u(-1.0, -1.0) - 20.0*u)/6.0;',
+  'float bilap_u = 20.0*u - 8.0*(sample_u(1.0, 0.0) + sample_u(-1.0, 0.0) + sample_u(0.0, 1.0) + sample_u(0.0, -1.0)) + 2.0*(sample_u(1.0, 1.0) + sample_u(-1.0, 1.0) + sample_u(1.0, -1.0) + sample_u(-1.0, -1.0)) + sample_u(2.0, 0.0) + sample_u(-2.0, 0.0) + sample_u(0.0, 2.0) + sample_u(0.0, -2.0);',
+  'float lap_vor = (4.0*(sample_vor(1.0, 0.0) + sample_vor(-1.0, 0.0) + sample_vor(0.0, 1.0) + sample_vor(0.0, -1.0)) + sample_vor(1.0, 1.0) + sample_vor(-1.0, 1.0) + sample_vor(1.0, -1.0) + sample_vor(-1.0, -1.0) - 20.0*vor)/6.0;',
+  'float lap_h = (4.0*(sample_h(1.0, 0.0) + sample_h(-1.0, 0.0) + sample_h(0.0, 1.0) + sample_h(0.0, -1.0)) + sample_h(1.0, 1.0) + sample_h(-1.0, 1.0) + sample_h(1.0, -1.0) + sample_h(-1.0, -1.0) - 20.0*h)/6.0;',
+].join('\n');
+function kseSpirals(name: string, set: Record<string, number>, note: string): RuleDef {
+  const v = (k: string, d: number) => set[k] ?? d;
+  return {
+    name,
+    description:
+      'The rule fuzzer\'s f13775, Kuramoto–Sivashinsky cells stirred by a fluid, riding slow spiral waves (a Barkley ' +
+      'medium, h): bubbly cells sprout behind each wave front and fade after it, so fronts of them keep sweeping over calm ' +
+      'ground. ' + note,
+    reagents: ['u', 'vor', 'h', 'R', 'c'],
+    params: [
+      { name: 'timestep', value: 0.02, min: 0, max: 0.03 },
+      { name: 'ka', value: 0.778, min: 0.5, max: 1.2 },
+      { name: 'kg', value: 1.23, min: 0, max: 2 },
+      { name: 'dm', value: 0.0075, min: 0, max: 0.05 },
+      { name: 'g0', value: v('g0', -1), min: -2, max: 0.5 },
+      { name: 'k1', value: v('k1', 1.2), min: 0.8, max: 1.4 },
+      { name: 'dq', value: 0.05, min: 0, max: 0.2 },
+      { name: 'sb', value: v('sb', 0.03), min: 0.005, max: 0.1 },
+      { name: 'a', value: 0.75, min: 0.5, max: 1 },
+      { name: 'b', value: 0.02, min: 0, max: 0.1 },
+      { name: 'eps', value: 0.02, min: 0.005, max: 0.1 },
+      { name: 'Dh', value: 1, min: 0, max: 3 },
+      { name: 'fnu', value: 0.0638, min: 0, max: 0.25 },
+      { name: 'ffr', value: 0.0158, min: 0, max: 0.05 },
+      { name: 'fbo', value: 0.0123, min: -0.05, max: 0.05 },
+      { name: 'fang', value: 0.248, min: 0, max: 6.2832 },
+    ],
+    paramHints: {
+      ka: 'how hard the cells wrinkle (their size goes as 1/√ka)', kg: 'how hard a front is pushed out along its slopes: the cells\' restlessness',
+      dm: 'u let back to flat everywhere (a little)', g0: 'the wrinkling between waves: below 0 it smooths the cells away',
+      k1: 'the wrinkling in a wave (1 as plain; over ~1.4 the cells flood everything)', dq: 'u let back to flat between waves',
+      sb: 'the spiral waves\' pace: slower, wider bands and longer for the cells to grow', a: 'Barkley a: how readily h fires',
+      b: 'Barkley b: the threshold\'s offset (over 0: excitable)', eps: 'Barkley ε: how sharp the wave fronts are',
+      Dh: 'how fast h spreads: the waves\' speed and width', fnu: 'the fluid\'s viscosity', ffr: 'the fluid\'s friction',
+      fbo: 'how hard u\'s slopes across the flow stir the fluid', fang: 'the angle of that stirring',
+    },
+    paintable: [],
+    formula: [
+      'float vel_x = flow_x_vor;', 'float vel_y = flow_y_vor;', KSS_STENCILS,
+      'float hh = clamp(h, 0.0, 1.0);', 'float kf = g0 + (k1 - g0)*hh;',
+      'delta_u = -ka*kf*lap_u - bilap_u - 0.5*kg*gradient_mag_squared_u - (dm + dq*(1.0 - hh))*u + (advect_u(vel_x, vel_y) - u)/timestep;',
+      'delta_vor = (advect_vor(vel_x, vel_y) - vor)/timestep + fnu*lap_vor - ffr*vor + fbo*0.0625*((cos(fang)*vel_y + sin(fang)*vel_x)*(east_u - west_u) - (cos(fang)*vel_x - sin(fang)*vel_y)*(north_u - south_u))/(sqrt(vel_x*vel_x + vel_y*vel_y) + 0.02);',
+      'delta_h = sb*h*(1.0 - h)*(h - (R + b)/a)/eps + Dh*lap_h;', 'delta_R = sb*(h - R);',
+      'delta_c = (u - 0.125*(sample_u(3.0, 0.0) + sample_u(-3.0, 0.0) + sample_u(0.0, 3.0) + sample_u(0.0, -3.0) + sample_u(2.0, 2.0) + sample_u(-2.0, 2.0) + sample_u(2.0, -2.0) + sample_u(-2.0, -2.0)) - c)/timestep;',
+    ].join('\n'),
+    laplacian: 'spectral',
+    size: { width: 256, height: 256 },
+    rest: [0, 0, 0, 0, 0],
+    seed: [0.5, 0, 1, 0, 0],
+    seedNoise: [0, 0, 0, 0, 0],
+    initial: [
+      { chem: 'u', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 16, minSize: 3, maxSize: 8, seed: 1 } },
+      { chem: 'u', op: 'add', fill: { type: 'white_noise', low: -0.01, high: 0.01 }, shape: { type: 'everywhere' } },
+      // two broken waves (an excited bar, refractory beside it): two pairs of spirals
+      { chem: 'h', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'rectangle', x0: 0.3, y0: 0.18, x1: 0.33, y1: 0.42 } },
+      { chem: 'R', op: 'overwrite', fill: { type: 'constant', value: 0.6 }, shape: { type: 'rectangle', x0: 0.24, y0: 0.18, x1: 0.3, y1: 0.42 } },
+      { chem: 'h', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'rectangle', x0: 0.65, y0: 0.48, x1: 0.68, y1: 0.72 } },
+      { chem: 'R', op: 'overwrite', fill: { type: 'constant', value: 0.6 }, shape: { type: 'rectangle', x0: 0.59, y0: 0.48, x1: 0.65, y1: 0.72 } },
+    ],
+    view: { reagent: 'c', low: -2.5, high: 2.5, palette: 1, stepsPerFrame: 20 },
+  };
+}
+export const KSE_SPIRALS = kseSpirals('KSE spirals (fuzzer f13775)', {}, 'Painting lights new waves.');
+export const KSE_SPIRALS_2 = kseSpirals('KSE spirals 2 (slower, softer)', { g0: -0.6, k1: 1.1, sb: 0.02 },
+  'Slower waves, so wider bands, and gentler cells than KSE spirals.');
+
+export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12, CORAL_SPARKS_13, CORAL_SPARKS_14, CORAL_SPARKS_15, KSE_SPIRALS, KSE_SPIRALS_2];
 
 /** The Rules menu's families, in menu order (each built-in rule in one; scenes join their rule's family). */
 export const RULE_FAMILIES: [string, RuleDef[]][] = [

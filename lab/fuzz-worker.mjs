@@ -64,9 +64,10 @@ function nextBatch() {
   // made self-advecting), three of them since 2026-12-05 (Dan: more weight, the fluid couplings looking interesting)
   const freshFluid = () => { for (;;) { const g = randomGenome(); if (g.fl) return g; if (fluidOK(g)) return withFluid(g); } };
   // And one for rdui's own rules, as elements alone or coupled (2026-12-04, Dan: sand, mud and the Ready patterns, mix
-  // things up a bit more)
+  // things up a bit more). And KSE on spiral waves (2026-12-05, from f13775: Dan, keep its start's look going), one of the
+  // fluid's three for it
   const isEl = (k) => k?.startsWith('el:');
-  for (const [kins, slots] of [[['smokedots', 'smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1], [['fluid'], 3], [['el'], 1]]) {
+  for (const [kins, slots] of [[['smokedots', 'smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1], [['fluid'], 2], [['el'], 1], [['kses'], 1]]) {
     const inFam = (e) => (kins[0] === 'fluid' ? !!e.genome.fl : kins[0] === 'el' ? isEl(e.genome.kin) || isEl(e.genome.x?.a) || isEl(e.genome.x?.b) : kins.includes(e.genome.kin));
     const fam = Object.values(db.entries).filter((e) => inFam(e) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {

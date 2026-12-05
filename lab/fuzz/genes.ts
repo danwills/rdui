@@ -49,6 +49,8 @@ export interface Kinetics {
   wave?: boolean;
   /** species no transport or modifier touches (walls, the Schrödinger step's ψ) */
   still?: string[];
+  /** species left out of the clip's colours (the view's customOff): kses's u, whose level wanders far */
+  hide?: string[];
   /** a second species seeded with spots on a soup (solitons in Smoke) */
   spot2?: [string, number];
   /** the species to seed spots of, and with what */
@@ -296,6 +298,30 @@ export const KINETICS: Record<string, Kinetics> = {
     species: ['u'], p: { ka: [0.6, 1.2], kg: [0.5, 1.5], dm: [0.005, 0.05] }, log: ['dm'],
     f: { u: '-ka*laplacian_u - bilaplacian_u - 0.5*kg*gradient_mag_squared_u - dm*u' },
     rest: () => [0], D: { u: [0, 0.05] }, dt: 0.02, spot: ['u', 0.5], range: () => ({ u: [-4, 4] }), rate: '1.0',
+  },
+  // KSE on spiral waves (2026-12-05, from f13775, Dan: keep its start's look, bubbly cells eating into calm ground, going):
+  // a slow Barkley medium v (w its recovery) carries the wrinkling, kf = g0 + (k1 - g0)·v: cells grow in a wave and are
+  // smoothed away between (g0 < 0), u let back to flat there (dq). Its own start (spots, two broken waves: spirals);
+  // shown by v and z, u less its local average (u's level wanders far, so it isn't coloured)
+  kses: {
+    species: ['u', 'v', 'w', 'z'], still: ['z'], own: ['u', 'v', 'w'], hide: ['u', 'w'],
+    p: { ka: [0.6, 1.0], kg: [0.8, 1.5], dm: [0.004, 0.02], g0: [-1.2, -0.3], k1: [1.0, 1.25], dq: [0.02, 0.1], sb: [0.015, 0.04], Dv: [0.6, 1.5], bb: [0.01, 0.04] }, log: ['dm'],
+    pre: 'float hv = clamp(v, 0.0, 1.0);\nfloat kf = g0 + (k1 - g0)*hv;',
+    f: {
+      u: '-ka*kf*laplacian_u - bilaplacian_u - 0.5*kg*gradient_mag_squared_u - (dm + dq*(1.0 - hv))*u',
+      v: 'sb*v*(1.0 - v)*(v - (w + bb)/0.75)/0.02 + Dv*laplacian_v', w: 'sb*(v - w)',
+      z: '(u - 0.125*(sample_u(3.0, 0.0) + sample_u(-3.0, 0.0) + sample_u(0.0, 3.0) + sample_u(0.0, -3.0) + sample_u(2.0, 2.0) + sample_u(-2.0, 2.0) + sample_u(2.0, -2.0) + sample_u(-2.0, -2.0)) - z)/timestep',
+    },
+    rest: () => [0, 0, 0, 0], D: { u: [0, 0.05], v: [0, 0.05], w: [0, 0.05], z: [0, 0.05] }, dt: 0.02, spot: ['u', 0.5],
+    range: () => ({ u: [-4, 4], v: [0, 1], w: [0, 1], z: [-2.5, 2.5] }), rate: '1.0',
+    initial: [
+      { chem: 'u', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 16, minSize: 3, maxSize: 8, seed: 1 } },
+      { chem: 'u', op: 'add', fill: { type: 'white_noise', low: -0.01, high: 0.01 }, shape: { type: 'everywhere' } },
+      { chem: 'v', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'rectangle', x0: 0.3, y0: 0.18, x1: 0.33, y1: 0.42 } },
+      { chem: 'w', op: 'overwrite', fill: { type: 'constant', value: 0.6 }, shape: { type: 'rectangle', x0: 0.24, y0: 0.18, x1: 0.3, y1: 0.42 } },
+      { chem: 'v', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'rectangle', x0: 0.65, y0: 0.48, x1: 0.68, y1: 0.72 } },
+      { chem: 'w', op: 'overwrite', fill: { type: 'constant', value: 0.6 }, shape: { type: 'rectangle', x0: 0.59, y0: 0.48, x1: 0.65, y1: 0.72 } },
+    ],
   },
   julia: {
     species: ['u', 'v'], p: { pr: [1.5, 3.5], pq: [-0.4, 0.4], cr: [0.1, 0.7], ci: [-0.3, 0.3], ph0: [-0.6, 0.6], rl: [0.5, 1.2], gam: [0.02, 0.5] }, log: ['gam'],
@@ -857,7 +883,7 @@ export function randomGenome(force?: string): Genome {
   // only a little, as he hasn't liked it much)
   const r = Math.random(), kin = force ?? (r < 0.22 ? 'tree' : r < 0.34 ? 'hybrid' : r < 0.4 ? 'gsedge' : r < 0.46 ? 'lifelike' : r < 0.49 ? 'smoothlife' : r < 0.53 ? 'schrod' : r < 0.6 ? pick(CLASSIC) : r < 0.65 ? 'smoke' : r < 0.7 ? 'smokedots' : r < 0.78 ? pick(['julia', 'nova2']) : pick(CLASSIC));
   if (kin === 'lifelike') return lifelike();
-  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' || kin === 'smokedots' ? 'gsoup' : kin === 'schrod' ? 'gnoise' : kin === 'solidify' || kin === 'oregonator' ? 'spots' : pick(['noise', 'smooth', 'spots'] as const) };
+  const g: Genome = { v: 3, kin, p: {}, tr: {}, mods: [], dt: 1, init: kin === 'lenia' ? pick(['soup', 'soup', 'spots'] as const) : kin === 'smoothlife' || kin === 'smoke' || kin === 'smokedots' ? 'gsoup' : kin === 'schrod' ? 'gnoise' : kin === 'solidify' || kin === 'oregonator' ? 'spots' : kin === 'kses' ? 'own' : pick(['noise', 'smooth', 'spots'] as const) };
   if (kin === 'tree') {
     const sp = SPECIES.slice(0, 2 + Math.floor(Math.random() * 3));
     g.x = { trees: Object.fromEntries(sp.map((s) => [s, Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => (Math.random() < 0.6 ? `tanh(${randomTree(sp)})` : randomTree(sp)))])) };
@@ -878,7 +904,7 @@ export function randomGenome(force?: string): Genome {
     // (and Smoke mostly its own spreading, SmoothLife plain diffusion, as they were made; ψ only its Schrödinger step)
     // (Smoke with solitons: its dots plain diffusion; nothing on still species)
     // (the families with their own spatial terms, rdui's others: mostly no more)
-    const op = K.still?.includes(s) ? 'none' : ['cgl', 'sinegordon', 'solidify', 'sh', 'kse'].includes(kin) && Math.random() < 0.6 ? 'none' : kin.startsWith('smoke') && kin !== 'smoke' && (s === 'u' || s === 'v') ? 'lap' : kin.startsWith('smoke') && kin !== 'smoke' && Math.random() < 0.7 ? 'none' : (kin === 'julia' || kin.startsWith('nova') || kin === 'smoothlife') && Math.random() < 0.6 ? 'lap' : kin === 'smoke' && Math.random() < 0.7 ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
+    const op = K.still?.includes(s) ? 'none' : ['cgl', 'sinegordon', 'solidify', 'sh', 'kse', 'kses'].includes(kin) && Math.random() < 0.6 ? 'none' : kin.startsWith('smoke') && kin !== 'smoke' && (s === 'u' || s === 'v') ? 'lap' : kin.startsWith('smoke') && kin !== 'smoke' && Math.random() < 0.7 ? 'none' : (kin === 'julia' || kin.startsWith('nova') || kin === 'smoothlife') && Math.random() < 0.6 ? 'lap' : kin === 'smoke' && Math.random() < 0.7 ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
     g.tr[s] = { op, o, lit: { ...(g.tr[s]?.lit ?? {}), ...(TRANSPORT[op].lit?.() ?? {}) } };
   }
   const nm = Math.random() < 0.4 ? 0 : Math.random() < 0.7 ? 1 : 2;
@@ -1182,7 +1208,7 @@ export function compile(g: Genome, id: string, rest?: number[]): RuleDef {
     seed: species.map((s) => (s === K.spot[0] ? K.spot[1] : null)),
     seedNoise: species.map(() => 0),
     initial,
-    view: { reagent: species[0], low: 0, high: 1, stepsPerFrame: 20 },
+    view: { reagent: species[0], low: 0, high: 1, stepsPerFrame: 20, ...(K.hide?.length ? { customOff: K.hide } : {}) },
   };
 }
 
@@ -1206,6 +1232,7 @@ const KIN_WORDS: Record<string, string> = {
   cgl: 'the complex Ginzburg–Landau equation (A = u + iv: spirals, defect and phase turbulence)',
   solidify: 'solidification: a solid u growing into undercooled melt, its latent heat warming v (fingers, seaweed)',
   sh: 'Swift–Hohenberg (stripes or hexagons at a set wavelength)', kse: 'Kuramoto–Sivashinsky (flame-front cells that split and merge)',
+  kses: 'Kuramoto–Sivashinsky cells riding slow spiral waves (a Barkley medium v): fronts of bubbly cells sweeping over calm ground',
 };
 const sgn = (x: number | undefined, pos: string, neg: string) => (x === undefined ? pos : x >= 0 ? pos : neg);
 function trWords(g: Genome, s: string, t: { op: string; o?: string }) {

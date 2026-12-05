@@ -328,7 +328,8 @@ export default async function (cfg: { batch: string }) {
       if (s2.every((x, r) => it.rule.reagents[r].startsWith('hz') || x.std < 0.05 * swing[r] + 1e-3 * (1 + Math.abs(x.mean)))) {
         out.push({ ...res, status: 'rejected', reason: 'uniform' }); log(`${it.id} uniform`); continue;
       }
-      const live = s2.map((x, r) => ({ x, r })).filter(({ x, r }) => !flat(x) && !it.rule.reagents[r].startsWith('hz'));
+      // (not a patchy medium, nor one the rule keeps out of its colours: kses's u, its level wandering far)
+      const live = s2.map((x, r) => ({ x, r })).filter(({ x, r }) => !flat(x) && !it.rule.reagents[r].startsWith('hz') && !it.rule.view.customOff?.includes(it.rule.reagents[r]));
       // (each reagent's 2-98% range, by name: to check the genes' Scales against)
       res.ranges = Object.fromEntries(it.rule.reagents.map((n, r) => [n, [+s2[r].lo.toPrecision(3), +s2[r].hi.toPrecision(3)]]));
       if (!live.length) { out.push({ ...res, status: 'rejected', reason: 'flat' }); log(`${it.id} flat`); continue; }
@@ -357,7 +358,10 @@ export default async function (cfg: { batch: string }) {
           // the still: dull ones are dropped here
           seen = look(img);
           mid = (await l.read()).state; midS = stats(mid, S4, R);
-          res.alias = +alias(mid, S4, live.map(({ r }) => r)).toFixed(4);
+          // (with reagents kept out of the colours, on those: the shown ones are views of them, kses's z u less its local
+          // average, which the measure takes for grid-scale detail)
+          const off = it.rule.view.customOff?.map((n) => it.rule.reagents.indexOf(n)).filter((r) => r >= 0 && !flat(s2[r]));
+          res.alias = +alias(mid, S4, off?.length ? off : live.map(({ r }) => r)).toFixed(4);
           if ((res.alias as number) > ALIAS) { lateBad = `aliased (${res.alias})`; break; }
           if (!seen.contrast) { lateBad = 'uniform (in the clip)'; break; }
           if (seen.sharp < 0.09) { lateBad = `blurry (${seen.sharp.toFixed(3)})`; break; }
