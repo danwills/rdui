@@ -52,7 +52,8 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 #pfx { position: absolute; left: 12px; top: 12px; max-width: min(640px, 90vw); max-height: 70vh; opacity: 0.92; display: none; } #pfx.show { display: block; }
 #pkeys { color: var(--dim); font-size: 11px; }
 #ptile { position: absolute; inset: 0; width: 100%; height: 100%; display: none; } #player.tile #ptile { display: block; } #player.tile #pstage { visibility: hidden; }
-#player.tile #pbar { position: absolute; left: 0; right: 0; bottom: 0; transition: opacity 0.3s; } #player.tile.calm #pbar { opacity: 0; pointer-events: none; } #player.tile.calm { cursor: none; }
+#player.tile #pbar, #player.tile #pfx { display: none; } #player.tile { cursor: none; }
+#ptilehint { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); background: #0d0f14d0; color: #cfd6e4; padding: 8px 16px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity 0.6s; pointer-events: none; } #ptilehint.on { opacity: 1; }
 #pnote.ask { outline: 2px solid #e0c27a; background: #2a2414; } #ptileb.on { background: #2a3550; }
 #paused { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: none; align-items: center; justify-content: center; gap: 16px; padding: 14px; background: #ffcc66; color: #1a1300; font-size: 18px; font-weight: bold; box-shadow: 0 -4px 24px #000a; }
 #paused.on { display: flex; }
@@ -68,10 +69,10 @@ button { cursor: pointer; } button:hover { border-color: #4a5468; } button.on { 
 <div id="grid"></div>
 <div id="doing">…</div>
 <div id="paused"><span id="pausedby">⏸ the worker is paused: no new clips</span><button id="unpause">▶ resume</button></div>
-<div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><canvas id="ptile"></canvas><pre id="pfx"></pre>
+<div id="player"><div id="pstage"><video id="pv" muted loop playsinline></video></div><canvas id="ptile"></canvas><div id="ptilehint">back, Esc or t for the controls</div><pre id="pfx"></pre>
 <div id="pbar"><button class="big" id="pprev" title="previous (←)">⏮</button><button class="big" id="pnext" title="next (→)">⏭</button>
 <span id="prate"></span><button id="pmore" title="three mutants of this, next batch (m)">🧬 more</button><button id="pbreed" title="pick this, then another to breed them (b)">⚭ breed</button><button id="plonger" title="this again from the same start, 4× as long, next batch (l)">⏩ longer</button>
-<a id="prule"><button title="this as an rdui rule: My rules → import">⤓ rule</button></a><button id="pfxb" title="the formula (f)">{ }</button><button id="ptileb" title="tiled over the whole screen, at its shorter side (t): the sims wrap round, so the tiles join">⊞ tile</button>
+<a id="prule"><button title="this as an rdui rule: My rules → import">⤓ rule</button></a><button id="pfxb" title="the formula (f)">{ }</button><button id="ptileb" title="tiled over the whole screen, at its shorter side, nothing else shown (t; back, Esc or t again for the controls): the sims wrap round, so the tiles join">⊞ tile</button>
 <input class="note" id="pnote" placeholder="note…"><label title="move on by itself after 3 loops"><input type="checkbox" id="pauto"> auto-next</label>
 <span id="pinfo"><span class="id" id="pid"></span> <span class="kind" id="pkind"></span><div class="sum" id="psum"></div><div class="blurb" id="pblurb"></div></span>
 <span id="pkeys">← → · 1 ❤️ 2 👍 5 🌗 6 🔁 3 👎 4 🙈 · m b f t · space pause · esc</span><button class="big" id="pclose" title="close (esc)">✕</button></div></div>
@@ -184,9 +185,10 @@ function openPlayer(startId) {
   document.querySelectorAll('#grid video').forEach((v) => v.pause());
   $('#player').classList.add('open');
   document.documentElement.requestFullscreen?.().catch(() => {});
-  show(); setTiled(tiled);
+  show();
 }
 function closePlayer() {
+  setTiled(false);
   $('#player').classList.remove('open'); pv.pause(); pv.removeAttribute('src'); pv.load();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (stale) { stale = false; render(); } else document.querySelectorAll('#grid video').forEach((v) => { if (!hover() && v.src) v.play().catch(() => {}); });
@@ -237,19 +239,25 @@ $('#pnote').onchange = () => { const e = plist[pi]; data.ratings[e.id] = { ...da
 $('#playall').onclick = () => openPlayer();
 function askNote() {
   const n = $('#pnote'); n.classList.add('ask'); n.placeholder = '🌗 what is good, and what is the problem? (Enter rates it)';
-  $('#player').classList.remove('calm'); n.focus();
+  setTiled(false); n.focus();
 }
 $('#pnote').addEventListener('keydown', (k) => {
   if (k.key === 'Enter' && $('#pnote').classList.contains('ask')) { k.preventDefault(); if ($('#pnote').value.trim()) { $('#pnote').blur(); prate(0.5); } }
 });
-// tiled: the clip drawn over the whole screen at its shorter side, a tile in the middle (Dan, 2026-12-05: full-fullscreen)
-let tiled = false;
-try { tiled = localStorage.getItem('fuzzTiled') === '1'; } catch {}
+// tiled: the clip drawn over the whole screen at its shorter side, a tile in the middle, and nothing else (Dan,
+// 2026-12-05: full-fullscreen, the rest of the UI back on a back action): a history step, so back (the phone's too)
+// pops it, as do Esc and t
+let tiled = false, tileHist = false, hintT = 0;
 function setTiled(on) {
+  if (on && !playerOpen()) return;
   tiled = on; $('#player').classList.toggle('tile', on); $('#ptileb').classList.toggle('on', on);
-  try { localStorage.setItem('fuzzTiled', on ? '1' : '0'); } catch {}
-  if (on) requestAnimationFrame(drawTiles);
+  if (on) {
+    if (!tileHist) { history.pushState({ tile: 1 }, ''); tileHist = true; }
+    $('#ptilehint').classList.add('on'); clearTimeout(hintT); hintT = setTimeout(() => $('#ptilehint').classList.remove('on'), 2000);
+    requestAnimationFrame(drawTiles);
+  } else if (tileHist) { tileHist = false; history.back(); }
 }
+window.addEventListener('popstate', () => { if (tileHist) { tileHist = false; setTiled(false); } });
 function drawTiles() {
   if (!tiled || !playerOpen()) return;
   const c = $('#ptile'), d = devicePixelRatio || 1, W = Math.round(innerWidth * d), H = Math.round(innerHeight * d);
@@ -262,17 +270,16 @@ function drawTiles() {
   requestAnimationFrame(drawTiles);
 }
 $('#ptileb').onclick = () => setTiled(!tiled);
-// (the bar hides while the mouse is still, tiled)
-let calmT = 0;
-$('#player').addEventListener('mousemove', () => { $('#player').classList.remove('calm'); clearTimeout(calmT); calmT = setTimeout(() => { if (document.activeElement !== $('#pnote')) $('#player').classList.add('calm'); }, 2500); });
+
 document.addEventListener('keydown', (k) => {
   if (!playerOpen() || k.target.tagName === 'INPUT') return;
-  const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: closePlayer, '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2), '5': () => prate(0.5), '6': () => prate(-0.5),
+  const a = { ArrowRight: () => step(1), ArrowLeft: () => step(-1), Escape: () => (tiled ? setTiled(false) : closePlayer()), '1': () => prate(2), '2': () => prate(1), '3': () => prate(-1), '4': () => prate(-2), '5': () => prate(0.5), '6': () => prate(-0.5),
     m: () => $('#pmore').click(), t: () => setTiled(!tiled), l: () => $('#plonger').click(), b: () => $('#pbreed').click(), f: () => $('#pfxb').click(), ' ': () => (pv.paused ? pv.play() : pv.pause()) }[k.key];
   if (a) { k.preventDefault(); a(); }
 });
 // leaving fullscreen (esc in the browser) closes the player too
-document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && playerOpen()) closePlayer(); });
+// (tiled, it just brings the controls back: Esc and the phone's back leave fullscreen first)
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && playerOpen()) { if (tiled) setTiled(false); else closePlayer(); } });
 $('#hoverplay').onchange = () => document.querySelectorAll('#grid video').forEach((v) => (hover() ? v.pause() : v.src && v.play().catch(() => {})));
 async function load(redraw = true) {
   data = await api('db'); primeAt = null;
