@@ -1,0 +1,189 @@
+// Snakes, two layers (Dan, 2026-12-06, for a demo: a pile of writhing snakes): two Gray-Scott worm fields that
+// don't see each other, and a composite reagent img made each step: the top layer wins where it has a worm, each
+// worm shaded as a tube (its b as a height, lit from the top left), and the top layer's blurred mask darkening the
+// layer below, so worms seem to slide under it.
+//   node lab/run.mjs snakes '{"sweep":true}'               stills over F, k
+//   node lab/run.mjs snakes '{"F":0.05,"k":0.065,"frames":240}'   a video's frames (comp/ and layers/)
+import type { RuleDef } from '../src/rule';
+import { makeLab, saveFrame, log } from './lab';
+
+// each layer carried by its own swirl: a few waves of a stream function (whole wave numbers on X, Y, still ramps 0 to 1
+// across the field, so it wraps), drifting at their own slow paces, so the flow is divergence-free and never repeats
+// (eight per layer, wave numbers 1-2.3 in every direction (Dan: broader, gentler swirls), paces ±0.5-1.5, from a fixed deal per layer)
+const deal = (seed: number) => {
+  let x = seed;
+  const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const out: [number, number, number, number][] = [];
+  while (out.length < 8) {
+    const m = Math.round(rnd() * 6 - 3), k = Math.round(rnd() * 6 - 3), h = Math.hypot(m, k);
+    if (h >= 1 && h <= 2.3) out.push([m, k, (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd()), rnd() * 6.2832]);
+  }
+  return out;
+};
+const MODES: Record<string, [number, number, number, number][]> = { '1': deal(7), '2': deal(19), lift: deal(31) };
+// curl noise: a stream function (the waves, each over its wave number squared, so the broadest move the most) held in P1, P2 scaled
+// down near the other layer's worms (its blurred mask for a distance, as Bridson's curl noise does around obstacles),
+// the velocity its curl: divergence-free, running along those worms rather than across them
+const PSI = (n: string) => `float psi${n} = swirl*0.35*cells*0.1592*(${MODES[n].map(([m, k, w, ph]) =>
+  `cos(6.2832*(${m}.0*X + ${k}.0*Y) + swirl_pace*${w.toFixed(4)}*time + ${ph.toFixed(4)})*${(1.5 / (m * m + k * k)).toFixed(4)}`).join(' + ')});`;
+// moving between layers: a slowly drifting field lift (more broad waves) sends worms up where it's over 0 and down where
+// it's under, each only into room (the other layer's blurred mask), b alone carried across (each layer's a refills
+// by itself); a worm crossing lift's 0 line lies in both, diving under or rising over what's there
+const HOP = `float lift = ${MODES.lift.map(([m, k, w, ph]) => `cos(6.2832*(${m}.0*X + ${k}.0*Y) + swirl_pace*${w.toFixed(4)}*time + ${ph.toFixed(4)})`).join(' + ')};
+float hopT = hop*(max(lift - lift_bias, 0.0)*b1*(1.0 - ao2) - max(lift_bias - lift, 0.0)*b2*(1.0 - ao1));`;
+const FLOW = (n: string) => `float vx${n} = 0.5*(north_P${n} - south_P${n}); float vy${n} = -0.5*(east_P${n} - west_P${n});`;
+// overcrowding (Dan): a ring of 16 samples a worm's width out: a body crosses it twice (at a corner too, if it's wider
+// than the ring), an end once, a junction three or more times; two worms merged side by side cover most of it. Only
+// junctions and merges are made to decay faster (k raised), so they break apart, and bends are left alone
+const CROWD = (n: string) => {
+  const s16 = Array.from({ length: 16 }, (_, i) => `float r${n}_${i} = smoothstep(ring_lo, ring_hi, sample_b${n}(ring_r*${Math.cos((i * Math.PI) / 8).toFixed(4)}, ring_r*${Math.sin((i * Math.PI) / 8).toFixed(4)}));`).join('\n');
+  const arcs = Array.from({ length: 16 }, (_, i) => `abs(r${n}_${i} - r${n}_${(i + 1) % 16})`).join(' + ');
+  const cov = Array.from({ length: 16 }, (_, i) => `r${n}_${i}`).join(' + ');
+  return `${s16}\nfloat arcs${n} = 0.5*(${arcs}); float cov${n} = (${cov})/16.0;
+float tip${n} = smoothstep(ring_lo, ring_hi, b${n})*(1.0 - smoothstep(0.8, 1.5, arcs${n}));
+float crowd${n} = smoothstep(m_lo, m_hi, b${n})*clamp(smoothstep(2.5, 3.0, arcs${n}) + smoothstep(cov_lo, cov_lo + 0.2, cov${n}), 0.0, 1.0);`;
+};
+const GS = (n: string) => `delta_a${n} = D_a*laplacian_a${n} - a${n}*b${n}*b${n} + F${n}*(1.0 - a${n}) + (advect_a${n}(vx${n}, vy${n}) - a${n})/timestep;
+delta_b${n} = D_b*laplacian_b${n} + a${n}*b${n}*b${n} - (F${n} + k${n} + smoothstep(1000.0, 4000.0, time)*(crowd_k*crowd${n} - tip_k*tip${n}))*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
+// a layer's worms as tubes: m its mask, its b's slope a surface normal, lit (diffuse plus a highlight)
+const TUBE = (n: string) => `float m${n} = smoothstep(m_lo, m_hi, b${n});
+float gx${n} = (east_b${n} - west_b${n})*slope; float gy${n} = (south_b${n} - north_b${n})*slope;
+float in${n} = 1.0/sqrt(gx${n}*gx${n} + gy${n}*gy${n} + 1.0);
+float dif${n} = max(0.0, (gx${n}*0.5 + gy${n}*0.5 + 0.7071)*in${n});
+float spe${n} = pow(max(0.0, (gx${n}*0.27 + gy${n}*0.27 + 0.924)*in${n}), 24.0);
+float sh${n} = 0.08 + 0.8*dif${n} + 0.5*spe${n};`;
+// a layer's mask blurred (two rings of samples, shifted away from the light): its shadow on what's below
+const BLUR = (n: string) => {
+  const ring = (r: number) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+    const a = (i * Math.PI) / 4;
+    return `smoothstep(m_lo, m_hi, sample_b${n}(${(r * Math.cos(a)).toFixed(2)} - shift, ${(r * Math.sin(a)).toFixed(2)} + shift))`;
+  }).join(' + ');
+  return `float ao${n} = clamp(0.4*m${n} + (0.6/16.0)*(${ring(3)} + ${ring(6)}), 0.0, 1.0);`;
+};
+
+export const SNAKES_2: RuleDef = {
+  name: 'Snakes (two layers)',
+  description: 'Two Gray-Scott worm fields stacked, composited as shaded tubes, the top one shadowing the one below.',
+  reagents: ['a1', 'b1', 'a2', 'b2', 'img', 'X', 'Y', 'P1', 'P2', 'arcs', 'cov'],
+  params: [
+    { name: 'timestep', value: 1, min: 0, max: 1.5 },
+    { name: 'D_a', value: 0.3, min: 0, max: 0.37 },
+    { name: 'D_b', value: 0.15, min: 0, max: 0.37 },
+    { name: 'F1', value: 0.058, min: 0, max: 0.1 },
+    { name: 'k1', value: 0.063, min: 0.03, max: 0.075 },
+    { name: 'F2', value: 0.058, min: 0, max: 0.1 },
+    { name: 'k2', value: 0.063, min: 0.03, max: 0.075 },
+    { name: 'm_lo', value: 0.08, min: 0, max: 0.4 },
+    { name: 'm_hi', value: 0.2, min: 0, max: 0.4 },
+    { name: 'slope', value: 8, min: 0, max: 30 },
+    { name: 'shift', value: 1.5, min: -4, max: 4 },
+    { name: 'shadow', value: 0.85, min: 0, max: 1 },
+    { name: 'swirl', value: 0.02, min: 0, max: 0.3 },
+    { name: 'swirl_pace', value: 0.001, min: 0, max: 0.01 },
+    { name: 'avoid', value: 0, min: 0, max: 1 },
+    { name: 'crowd_k', value: 0.01, min: 0, max: 0.05 },
+    { name: 'tip_k', value: 0, min: 0, max: 0.02 },
+    { name: 'ring_r', value: 6, min: 1, max: 12 },
+    { name: 'ring_lo', value: 0.2, min: 0, max: 0.5 },
+    { name: 'ring_hi', value: 0.3, min: 0, max: 0.5 },
+    { name: 'cov_lo', value: 0.55, min: 0, max: 1 },
+    { name: 'hop', value: 0, min: 0, max: 0.05 },
+    { name: 'lift_bias', value: 0, min: -3, max: 3 },
+    { name: 'cells', value: 192, min: 16, max: 2048 },
+  ],
+  paintable: [],
+  formula: [FLOW('1'), FLOW('2'), CROWD('1'), CROWD('2'), GS('1'), GS('2'), TUBE('1'), TUBE('2'), BLUR('1'), BLUR('2'), HOP, 'delta_b1 = delta_b1 - hopT;', 'delta_b2 = delta_b2 + hopT;',
+    'float ground = 0.05*(1.0 - shadow*ao1)*(1.0 - shadow*ao2);',
+    'float lower = mix(ground, sh1*(1.0 - shadow*ao2), m1);',
+    'delta_img = (mix(lower, sh2, m2) - img)/timestep;',
+    PSI('1'), PSI('2'),
+    'delta_P1 = (psi1*(1.0 - avoid*ao2) - P1)/timestep;',
+    'delta_P2 = (psi2*(1.0 - avoid*ao1) - P2)/timestep;',
+    '// (layer 1\'s ring counts, to look at)', 'delta_arcs = (arcs1 - arcs)/timestep;', 'delta_cov = (cov1 - cov)/timestep;'].join('\n'),
+  rest: [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+  seed: [0.5, 0.25, 0.5, 0.25, 0, 0, 0, 0, 0, 0, 0],
+  seedNoise: [0, 0.25, 0, 0.25, 0, 0, 0, 0, 0, 0, 0],
+  initial: [
+    { chem: 'X', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'x' }, shape: { type: 'everywhere' } },
+    { chem: 'Y', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'y' }, shape: { type: 'everywhere' } },
+    { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 24, minSize: 3, maxSize: 8, seed: 1 } },
+    { chem: 'b1', op: 'overwrite', fill: { type: 'white_noise', low: 0.25, high: 0.35 }, shape: { type: 'spots', count: 24, minSize: 3, maxSize: 8, seed: 1 } },
+    { chem: 'a2', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 24, minSize: 3, maxSize: 8, seed: 2 } },
+    { chem: 'b2', op: 'overwrite', fill: { type: 'white_noise', low: 0.25, high: 0.35 }, shape: { type: 'spots', count: 24, minSize: 3, maxSize: 8, seed: 2 } },
+  ],
+  view: { reagent: 'img', low: 0, high: 1, palette: 2, stepsPerFrame: 20 },
+};
+
+export default async function (cfg: { sweep?: boolean; ringSweep?: boolean; ringStats?: number; stats?: number; out?: string; scale?: number; F?: number; k?: number; F2?: number; k2?: number; N?: number; frames?: number; every?: number; warm?: number; g?: Record<string, number> }) {
+  const N = cfg.N ?? 256;
+  const L = (lab: Awaited<ReturnType<typeof makeLab>>) => ({ ib1: lab.layout.reagents.indexOf('b1'), ib2: lab.layout.reagents.indexOf('b2'), ii: lab.layout.reagents.indexOf('img') });
+  const comp = (lab: Awaited<ReturnType<typeof makeLab>>) => ({ ri: L(lab).ii, lo: 0, hi: 1, mix: [{ ri: L(lab).ii, lo: 0, hi: 1, color: [255, 250, 240] as [number, number, number] }] });
+  if (cfg.ringSweep) {
+    // one field grown without crowding, then the ring's view of it for each radius and core threshold
+    const lab = await makeLab(SNAKES_2, N, { cells: N, F1: cfg.F ?? 0.058, k1: cfg.k ?? 0.063, F2: cfg.F ?? 0.058, k2: cfg.k ?? 0.063, swirl: 0.04, ...cfg.g }, 'initial');
+    await lab.run(8000);
+    await saveFrame('ring/field.png', lab, { ri: L(lab).ib1, lo: 0, hi: 0.4, scale: 3, mix: [{ ri: L(lab).ib1, lo: 0, hi: 0.35, color: [240, 130, 40] }] });
+    const { state } = await lab.read(), S4 = lab.layout.S * 4, ib = L(lab).ib1;
+    const b = (x: number, y: number) => state[(((y % N) + N) % N * N + (((x % N) + N) % N)) * S4 + ib];
+    for (const rr of [5, 7, 9, 11]) for (const [lo, hi] of [[0.2, 0.3], [0.28, 0.36]]) {
+      const ha = new Array(7).fill(0), hc = new Array(10).fill(0);
+      let n = 0;
+      const ss = (v: number) => { const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        if (b(x, y) < 0.3) continue;
+        const v = Array.from({ length: 16 }, (_, i) => ss(b(Math.round(x + rr * Math.cos((i * Math.PI) / 8)), Math.round(y + rr * Math.sin((i * Math.PI) / 8)))));
+        const arcs = 0.5 * v.reduce((a, x, i) => a + Math.abs(x - v[(i + 1) % 16]), 0), cov = v.reduce((a, x) => a + x, 0) / 16;
+        n++; ha[Math.min(6, Math.round(arcs))]++; hc[Math.min(9, Math.floor(cov * 10))]++;
+      }
+      log(`r ${rr} core ${lo}-${hi}: cells ${n}  arcs 0-6: ${ha.map((x) => ((100 * x) / n).toFixed(0)).join(' ')}  cov by tenths: ${hc.map((x) => ((100 * x) / n).toFixed(0)).join(' ')}`);
+    }
+    return;
+  }
+  if (cfg.sweep) {
+    for (const F of [0.038, 0.042, 0.046, 0.05, 0.054, 0.058]) for (const k of [0.061, 0.063, 0.065]) {
+      const lab = await makeLab(SNAKES_2, N, { F1: F, k1: k, F2: F, k2: k, ...cfg.g }, 'initial');
+      await lab.run(cfg.warm ?? 10000);
+      const { state } = await lab.read(), S4 = lab.layout.S * 4;
+      let cov = 0;
+      for (let i = 0; i < N * N; i++) cov += state[i * S4 + L(lab).ib1] > 0.14 ? 1 : 0;
+      log(`F ${F} k ${k}: layer 1 covers ${((100 * cov) / N / N).toFixed(0)}%`);
+      await saveFrame(`sweep/F${F}_k${k}.png`, lab, { ...comp(lab), scale: 2, caption: `F ${F} k ${k}` });
+    }
+    return;
+  }
+  const def = (n: string) => SNAKES_2.params.find((p) => p.name === n)!.value;
+  const g: Record<string, number> = { cells: N, F1: cfg.F ?? def('F1'), k1: cfg.k ?? def('k1'), F2: cfg.F2 ?? cfg.F ?? def('F2'), k2: cfg.k2 ?? cfg.k ?? def('k2'), ...cfg.g };
+  const lab = await makeLab(SNAKES_2, N, g, 'initial');
+  const frames = cfg.frames ?? 240, every = cfg.every ?? 40, out = cfg.out ?? '', sc = cfg.scale ?? 3;
+  for (let f = 0; f < frames; f++) {
+    if (cfg.ringStats && f && f % cfg.ringStats === 0) {
+      // on layer 1's worm cells: how many arcs the ring sees and how much of it is covered, as histograms
+      const { state } = await lab.read(), S4 = lab.layout.S * 4, R = lab.layout.reagents;
+      const ib = R.indexOf('b1'), ia = R.indexOf('arcs'), ic = R.indexOf('cov');
+      const ha = new Array(7).fill(0), hc = new Array(10).fill(0);
+      let n = 0;
+      for (let i = 0; i < N * N; i++) if (state[i * S4 + ib] > 0.2) { n++; ha[Math.min(6, Math.round(state[i * S4 + ia]))]++; hc[Math.min(9, Math.floor(state[i * S4 + ic] * 10))]++; }
+      log(`f${f} worm cells ${n}  arcs 0-6: ${ha.map((x) => ((100 * x) / n).toFixed(0)).join(' ')}  cov by tenths: ${hc.map((x) => ((100 * x) / n).toFixed(0)).join(' ')}`);
+    }
+    if (f) await lab.run(every);
+    const t = f * every, cap = `t ${t}  F ${g.F1} k ${g.k1}  swirl ${g.swirl ?? def('swirl')}${g.hop ? `  hop ${g.hop}` : ''}`;
+    await saveFrame(`${out}comp/f${String(f).padStart(4, '0')}.png`, lab, { ...comp(lab), scale: sc, caption: cap });
+    if (cfg.stats && f % cfg.stats === 0) {
+      const { state } = await lab.read(), S4 = lab.layout.S * 4;
+      log(`f${f} ` + lab.layout.reagents.map((name, r) => {
+        let lo = Infinity, hi = -Infinity, bad = 0;
+        for (let i = 0; i < N * N; i++) { const x = state[i * S4 + r]; if (!Number.isFinite(x)) bad++; else { lo = Math.min(lo, x); hi = Math.max(hi, x); } }
+        return `${name} ${lo.toPrecision(3)}..${hi.toPrecision(3)}${bad ? ` (${bad} bad)` : ''}`;
+      }).join('  '));
+      // the wildest a2 cell, if any: where, and every reagent there
+      const ia = lab.layout.reagents.indexOf('a2');
+      let wi = -1, wv = 1.5;
+      for (let i = 0; i < N * N; i++) { const x = Math.abs(state[i * S4 + ia]); if (!(x <= wv)) { wv = x; wi = i; } }
+      if (wi >= 0) log(`  wild a2 at ${wi % N},${(wi / N) | 0}: ` + lab.layout.reagents.map((nm, r) => `${nm} ${state[wi * S4 + r].toPrecision(3)}`).join(' '));
+    }
+    await saveFrame(`${out}layers/f${String(f).padStart(4, '0')}.png`, lab, {
+      ri: L(lab).ib1, lo: 0, hi: 0.4, scale: sc, caption: `${cap}  (layer 1 orange, layer 2 blue)`,
+      mix: [{ ri: L(lab).ib1, lo: 0, hi: 0.35, color: [240, 130, 40] }, { ri: L(lab).ib2, lo: 0, hi: 0.35, color: [40, 140, 240] }],
+    });
+  }
+}
