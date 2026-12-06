@@ -256,10 +256,12 @@ export const SNAKES_4: RuleDef = {
 const NZ = 6;
 const ZS = Array.from({ length: NZ }, (_, i) => String(i + 1));
 const GSZ = (n: string) => {
-  const i = +n, up = i < NZ ? String(i + 1) : n, dn = i > 1 ? String(i - 1) : n, t = ((i - 1) / (NZ - 1)).toFixed(4);
+  // (past the top and bottom: closed (the slice itself, a mirror), or open (bare substrate, a 1 and b 0) as ends goes to 1)
+  const i = +n, t = ((i - 1) / (NZ - 1)).toFixed(4);
+  const nb = (r: string, j: number, bare: string) => j >= 1 && j <= NZ ? `${r}${j}` : `mix(${r}${n}, ${bare}, ends)`;
   return `float vx${n} = mix(vxA, vxB, ${t}); float vy${n} = mix(vyA, vyB, ${t});
-delta_a${n} = D_a*(laplacian_a${n} + zc*(a${up} + a${dn} - 2.0*a${n})) - a${n}*b${n}*b${n} + F*(1.0 - a${n}) + (advect_a${n}(vx${n}, vy${n}) - a${n})/timestep;
-delta_b${n} = D_b*(laplacian_b${n} + zc*(b${up} + b${dn} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k)*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
+delta_a${n} = D_a*(laplacian_a${n} + zc*(${nb('a', i + 1, '1.0')} + ${nb('a', i - 1, '1.0')} - 2.0*a${n})) - a${n}*b${n}*b${n} + F*(1.0 - a${n}) + (advect_a${n}(vx${n}, vy${n}) - a${n})/timestep;
+delta_b${n} = D_b*(laplacian_b${n} + zc*(${nb('b', i + 1, '0.0')} + ${nb('b', i - 1, '0.0')} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k)*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
 };
 const COMPZ = (() => {
   const lines = ['float col = 0.0; float tr = 1.0; float above = 0.0;'];
@@ -280,6 +282,7 @@ export const SNAKES_5: RuleDef = {
     { name: 'F', value: 0.058, min: 0, max: 0.1 },
     { name: 'k', value: 0.063, min: 0.03, max: 0.075 },
     { name: 'zc', value: 0.11, min: 0, max: 1 },
+    { name: 'ends', value: 0, min: 0, max: 1 },
     { name: 'm_lo', value: 0.08, min: 0, max: 0.4 },
     { name: 'm_hi', value: 0.2, min: 0, max: 0.4 },
     { name: 'slope', value: 8, min: 0, max: 30 },
