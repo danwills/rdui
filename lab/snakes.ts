@@ -56,9 +56,15 @@ const AHEAD = (() => {
   const arcs = Array.from({ length: 16 }, (_, i) => `abs(q_${i} - q_${(i + 1) % 16})`).join(' + ');
   return `${s16}\nfloat arcsW = 0.5*(${arcs});\nfloat meet = tip1*smoothstep(1.4, 2.0, arcsW);`;
 })();
+// stacked (Dan and Claude both): where the top layer's worm crosses its ring, is the bottom layer's worm there too? A
+// worm lying across another crosses over gaps; one lying along it lands on worm all round, and decays (the middle
+// counted too, so a bead sitting on a worm is stacked)
+const STACK = `float c12 = smoothstep(ring_lo, ring_hi, b1)*smoothstep(ring_lo, ring_hi, b2);
+float stackf = (2.0*c12 + ${Array.from({ length: 16 }, (_, i) => `r2_${i}*r1_${i}`).join(' + ')})/(${Array.from({ length: 16 }, (_, i) => `r2_${i}`).join(' + ')} + 2.0*smoothstep(ring_lo, ring_hi, b2) + 0.001);
+float stack2 = smoothstep(m_lo, m_hi, b2)*smoothstep(stack_lo, stack_lo + 0.3, stackf);`;
 const CK: Record<string, string> = { '1': 'crowd_k*crowd1_cut', '2': 'crowd_k' };
 const GS = (n: string) => `delta_a${n} = D_a*laplacian_a${n} - a${n}*b${n}*b${n} + F${n}*(1.0 - a${n}) + (advect_a${n}(vx${n}, vy${n}) - a${n})/timestep;
-delta_b${n} = D_b*laplacian_b${n} + a${n}*b${n}*b${n} - (F${n} + k${n} + smoothstep(1000.0, 4000.0, time)*(${CK[n]}*crowd${n} - tip_k*tip${n}))*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
+delta_b${n} = D_b*laplacian_b${n} + a${n}*b${n}*b${n} - (F${n} + k${n} + smoothstep(1000.0, 4000.0, time)*(${CK[n]}*crowd${n} - tip_k*tip${n}${n === '2' ? ' + stack_k*stack2' : ''}))*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
 // a layer's worms as tubes: m its mask, its b's slope a surface normal, lit (diffuse plus a highlight)
 const TUBE = (n: string) => `float m${n} = smoothstep(m_lo, m_hi, b${n});
 float gx${n} = (east_b${n} - west_b${n})*slope; float gy${n} = (south_b${n} - north_b${n})*slope;
@@ -107,6 +113,8 @@ export const SNAKES_2: RuleDef = {
     { name: 'up_set', value: 0.5, min: 0, max: 1 },
     { name: 'up_decay', value: 0.01, min: 0, max: 0.1 },
     { name: 'D_up', value: 0.2, min: 0, max: 0.25 },
+    { name: 'stack_k', value: 0, min: 0, max: 0.1 },
+    { name: 'stack_lo', value: 0.4, min: 0, max: 1 },
     { name: 'boost', value: 1, min: 1, max: 10 },
     { name: 'ring2_r', value: 11, min: 2, max: 24 },
     { name: 'fall', value: 0, min: 0, max: 0.02 },
@@ -116,7 +124,7 @@ export const SNAKES_2: RuleDef = {
     { name: 'cells', value: 192, min: 16, max: 2048 },
   ],
   paintable: [],
-  formula: [FLOW('1'), FLOW('2'), CROWD('1'), CROWD('2'), GS('1'), GS('2'), TUBE('1'), TUBE('2'), BLUR('1'), BLUR('2'), AHEAD, HOP, 'delta_b1 = delta_b1 - hopT - climbT;', 'delta_b2 = delta_b2 + hopT + boost*climbT;',
+  formula: [FLOW('1'), FLOW('2'), CROWD('1'), CROWD('2'), STACK, GS('1'), GS('2'), TUBE('1'), TUBE('2'), BLUR('1'), BLUR('2'), AHEAD, HOP, 'delta_b1 = delta_b1 - hopT - climbT;', 'delta_b2 = delta_b2 + hopT + boost*climbT;',
     '// (the climbing flag: set where a tip meets a worm, spread over its cap and lingering, so the whole cap goes up)',
     'delta_up = up_set*meet*(1.0 - up) - up_decay*up + D_up*laplacian_up;',
     'float ground = 0.05*(1.0 - shadow*ao1)*(1.0 - shadow*ao2);',
