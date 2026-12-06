@@ -261,7 +261,7 @@ const GSZ = (n: string) => {
   const nb = (r: string, j: number, bare: string) => j >= 1 && j <= NZ ? `${r}${j}` : `mix(${r}${n}, ${bare}, ends)`;
   return `float vx${n} = mix(vxA, vxB, ${t}); float vy${n} = mix(vyA, vyB, ${t});
 delta_a${n} = D_a*(laplacian_a${n} + zc*(${nb('a', i + 1, '1.0')} + ${nb('a', i - 1, '1.0')} - 2.0*a${n})) - a${n}*b${n}*b${n} + F*(1.0 - a${n}) + (advect_a${n}(vx${n}, vy${n}) - a${n})/timestep;
-delta_b${n} = D_b*(laplacian_b${n} + zc*(${nb('b', i + 1, '0.0')} + ${nb('b', i - 1, '0.0')} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k)*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
+delta_b${n} = D_b*(laplacian_b${n} + zc*(${nb('b', i + 1, '0.0')} + ${nb('b', i - 1, '0.0')} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k + smoothstep(1000.0, 4000.0, time)*crowd_k*crowd${n})*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
 };
 const COMPZ = (() => {
   const lines = ['float col = 0.0; float tr = 1.0; float above = 0.0;'];
@@ -283,6 +283,11 @@ export const SNAKES_5: RuleDef = {
     { name: 'k', value: 0.063, min: 0.03, max: 0.075 },
     { name: 'zc', value: 0.11, min: 0, max: 1 },
     { name: 'ends', value: 0, min: 0, max: 1 },
+    { name: 'crowd_k', value: 0.01, min: 0, max: 0.05 },
+    { name: 'ring_r', value: 6, min: 1, max: 12 },
+    { name: 'ring_lo', value: 0.2, min: 0, max: 0.5 },
+    { name: 'ring_hi', value: 0.3, min: 0, max: 0.5 },
+    { name: 'cov_lo', value: 0.55, min: 0, max: 1 },
     { name: 'm_lo', value: 0.08, min: 0, max: 0.4 },
     { name: 'm_hi', value: 0.2, min: 0, max: 0.4 },
     { name: 'slope', value: 8, min: 0, max: 30 },
@@ -295,7 +300,9 @@ export const SNAKES_5: RuleDef = {
     { name: 'cells', value: 192, min: 16, max: 2048 },
   ],
   paintable: [],
-  formula: [FLOW('A'), FLOW('B'), ...ZS.map(GSZ), ...ZS.map(TUBE), ...ZS.map(BLUR), COMPZ, PSI('A'), PSI('B'),
+  // (overcrowding in each slice (Dan): a sheet lying in the slab covers a slice's ring all round, a tube cut by it
+  // crosses it twice, so sheets (and merges, and junctions) decay and break up into tubes)
+  formula: [FLOW('A'), FLOW('B'), ...ZS.map(CROWD), ...ZS.map(GSZ), ...ZS.map(TUBE), ...ZS.map(BLUR), COMPZ, PSI('A'), PSI('B'),
     'delta_PA = (psiA - PA)/timestep;', 'delta_PB = (psiB - PB)/timestep;'].join('\n'),
   rest: [...ZS.map(() => 1), ...ZS.map(() => 0), 0, 0, 0, 0, 0],
   seed: [...ZS.map(() => 0.5), ...ZS.map(() => 0.25), 0, 0, 0, 0, 0],
