@@ -115,6 +115,7 @@ export const SNAKES_2: RuleDef = {
     { name: 'D_up', value: 0.2, min: 0, max: 0.25 },
     { name: 'stack_k', value: 0, min: 0, max: 0.1 },
     { name: 'stack_lo', value: 0.4, min: 0, max: 1 },
+    { name: 'sink', value: 0, min: 0, max: 0.2 },
     { name: 'boost', value: 1, min: 1, max: 10 },
     { name: 'ring2_r', value: 11, min: 2, max: 24 },
     { name: 'fall', value: 0, min: 0, max: 0.02 },
@@ -124,7 +125,11 @@ export const SNAKES_2: RuleDef = {
     { name: 'cells', value: 192, min: 16, max: 2048 },
   ],
   paintable: [],
-  formula: [FLOW('1'), FLOW('2'), CROWD('1'), CROWD('2'), STACK, GS('1'), GS('2'), TUBE('1'), TUBE('2'), BLUR('1'), BLUR('2'), AHEAD, HOP, 'delta_b1 = delta_b1 - hopT - climbT;', 'delta_b2 = delta_b2 + hopT + boost*climbT;',
+  formula: [FLOW('1'), FLOW('2'), CROWD('1'), CROWD('2'), STACK, GS('1'), GS('2'), TUBE('1'), TUBE('2'), BLUR('1'), BLUR('2'), AHEAD, HOP, 
+    '// (stacked top-layer worm pushed back down into the bottom one rather than decaying, so nothing is left to bead (Dan),',
+    '// though not a cap still climbing)',
+    'float sinkT = sink*stack2*(1.0 - up)*b2;',
+    'delta_b1 = delta_b1 - hopT - climbT + sinkT;', 'delta_b2 = delta_b2 + hopT + boost*climbT - sinkT;',
     '// (the climbing flag: set where a tip meets a worm, spread over its cap and lingering, so the whole cap goes up)',
     'delta_up = up_set*meet*(1.0 - up) - up_decay*up + D_up*laplacian_up;',
     'float ground = 0.05*(1.0 - shadow*ao1)*(1.0 - shadow*ao2);',
@@ -148,7 +153,69 @@ export const SNAKES_2: RuleDef = {
   view: { reagent: 'img', low: 0, high: 1, palette: 2, stepsPerFrame: 20 },
 };
 
-export default async function (cfg: { sweep?: boolean; one?: boolean; ringSweep?: boolean; ringStats?: number; stats?: number; out?: string; scale?: number; F?: number; k?: number; F2?: number; k2?: number; N?: number; frames?: number; every?: number; warm?: number; g?: Record<string, number> }) {
+// top-down (Dan: sinking's easier than rising): everything grows in the top layer. A top tip about to meet another
+// worm dives under it (a lingering flag dn over its cap, the cap moved down, boosted to take hold), and a bottom tip
+// clear of the top layer's shadow comes back up (flag up); a top worm lying along a bottom one sinks into it. Worms
+// joining across layers: a depth field lvl, held at 1 on the top layer and 0 below but left free where a cap is
+// changing layer, so it ramps along the worm there; lower worms are dimmed by it (and their shadow eased there), so a
+// worm seems to slope down into the one below rather than stop
+const AHEAD_ON = (n: string) => {
+  const s16 = Array.from({ length: 16 }, (_, i) => `float q${n}_${i} = smoothstep(ring_lo, ring_hi, sample_b${n}(ring2_r*${Math.cos((i * Math.PI) / 8).toFixed(4)}, ring2_r*${Math.sin((i * Math.PI) / 8).toFixed(4)}));`).join('\n');
+  const arcs = Array.from({ length: 16 }, (_, i) => `abs(q${n}_${i} - q${n}_${(i + 1) % 16})`).join(' + ');
+  return `${s16}\nfloat arcsW${n} = 0.5*(${arcs});\nfloat meet${n} = end${n}*smoothstep(1.4, 2.0, arcsW${n});`;
+};
+// (and the other way: a bottom worm lying along a top one, hidden and only a copy of it, decays fast; one crossing under
+// meets the top worm only in the middle, its ring crossings out in the open)
+const STACK1 = `float stackf1 = (2.0*c12 + ${Array.from({ length: 16 }, (_, i) => `r1_${i}*r2_${i}`).join(' + ')})/(${Array.from({ length: 16 }, (_, i) => `r1_${i}`).join(' + ')} + 2.0*smoothstep(ring_lo, ring_hi, b1) + 0.001);
+float stack1 = smoothstep(m_lo, m_hi, b1)*smoothstep(stack_lo, stack_lo + 0.3, stackf1);`;
+const P2 = SNAKES_2.params.filter((p) => !['hop', 'climb', 'tip_climb', 'fall', 'lift_bias', 'dbg', 'cells', 'boost', 'sink'].includes(p.name));
+export const SNAKES_3: RuleDef = {
+  ...SNAKES_2,
+  name: 'Snakes (two layers, top-down)',
+  description: 'Gray-Scott worms grown on top, diving under the worms they meet and resurfacing past them, composited as shaded tubes.',
+  reagents: ['a1', 'b1', 'a2', 'b2', 'img', 'X', 'Y', 'P1', 'P2', 'dn', 'up', 'lvl'],
+  params: [...P2,
+    { name: 'dive', value: 0.2, min: 0, max: 1 },
+    { name: 'crowd_dive', value: 0, min: 0, max: 1 },
+    { name: 'rise', value: 0.2, min: 0, max: 1 },
+    { name: 'clear', value: 0.1, min: 0, max: 1 },
+    { name: 'dn_decay', value: 0.003, min: 0, max: 0.1 },
+    { name: 'boost', value: 4, min: 1, max: 10 },
+    { name: 'sink', value: 0.02, min: 0, max: 0.2 },
+    { name: 'stack1_k', value: 0.05, min: 0, max: 0.2 },
+    { name: 'D_lvl', value: 0.2, min: 0, max: 0.25 },
+    { name: 'lvl_rate', value: 0.05, min: 0, max: 1 },
+    { name: 'deep', value: 0.55, min: 0, max: 1 },
+    { name: 'cells', value: 192, min: 16, max: 2048 },
+  ],
+  formula: [FLOW('1'), FLOW('2'), CROWD('1'), CROWD('2'), STACK, GS('1'), GS('2'), TUBE('1'), TUBE('2'), BLUR('1'), BLUR('2'), '// (a worm\'s end only, crossing its ring once: a spot, crossing it nowhere, neither dives nor comes up)',
+    'float end1 = tip1*smoothstep(0.4, 0.8, arcs1); float end2 = tip2*smoothstep(0.4, 0.8, arcs2);',
+    AHEAD_ON('2'), STACK1,
+    'delta_b1 = delta_b1 - stack1_k*stack1*(1.0 - dn)*b1;',
+    'float rmp = smoothstep(1000.0, 4000.0, time);',
+    'float emerge = end1*(1.0 - smoothstep(0.5*clear, clear, ao2))*(1.0 - smoothstep(0.1, 0.3, dn));',
+    'float diveT = rmp*(dive*dn + crowd_dive*crowd2)*b2*(1.0 - ao1);',
+    'float riseT = rmp*rise*up*b1*(1.0 - ao2);',
+    'float sinkT = sink*stack2*(1.0 - dn)*b2;',
+    'delta_b2 = delta_b2 - diveT + boost*riseT - sinkT;',
+    'delta_b1 = delta_b1 + boost*diveT - riseT + sinkT;',
+    'delta_dn = up_set*meet2*(1.0 - dn) - dn_decay*dn + D_up*laplacian_dn;',
+    'delta_up = up_set*emerge*(1.0 - up) - up_decay*up + D_up*laplacian_up;',
+    '// (depth: pinned to which layer shows, except over a cap changing layer, where it ramps)',
+    'float chg = clamp(2.0*(dn + up), 0.0, 1.0);',
+    'delta_lvl = D_lvl*laplacian_lvl + lvl_rate*(1.0 - chg)*(m2 - lvl);',
+    'float dim = mix(deep, 1.0, clamp(lvl, 0.0, 1.0));',
+    'float ground = 0.05*(1.0 - shadow*ao1)*(1.0 - shadow*ao2);',
+    'float lower = mix(ground, sh1*(1.0 - shadow*ao2*(1.0 - chg))*dim, m1);',
+    'delta_img = (mix(lower, sh2*dim, m2) - img)/timestep;',
+    PSI('1'), PSI('2'),
+    'delta_P1 = (psi1*(1.0 - avoid*ao2) - P1)/timestep;',
+    'delta_P2 = (psi2*(1.0 - avoid*ao1) - P2)/timestep;'].join('\n'),
+  rest: [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  initial: SNAKES_2.initial.filter((o) => !o.chem.endsWith('1')),
+};
+
+export default async function (cfg: { v?: number; sweep?: boolean; one?: boolean; ringSweep?: boolean; ringStats?: number; stats?: number; out?: string; scale?: number; F?: number; k?: number; F2?: number; k2?: number; N?: number; frames?: number; every?: number; warm?: number; g?: Record<string, number> }) {
   const N = cfg.N ?? 256;
   const L = (lab: Awaited<ReturnType<typeof makeLab>>) => ({ ib1: lab.layout.reagents.indexOf('b1'), ib2: lab.layout.reagents.indexOf('b2'), ii: lab.layout.reagents.indexOf('img') });
   const comp = (lab: Awaited<ReturnType<typeof makeLab>>) => ({ ri: L(lab).ii, lo: 0, hi: 1, mix: [{ ri: L(lab).ii, lo: 0, hi: 1, color: [255, 250, 240] as [number, number, number] }] });
@@ -185,9 +252,10 @@ export default async function (cfg: { sweep?: boolean; one?: boolean; ringSweep?
     }
     return;
   }
-  const def = (n: string) => SNAKES_2.params.find((p) => p.name === n)!.value;
-  const g: Record<string, number> = { cells: N, F1: cfg.F ?? def('F1'), k1: cfg.k ?? def('k1'), F2: cfg.F2 ?? cfg.F ?? def('F2'), k2: cfg.k2 ?? cfg.k ?? def('k2'), ...cfg.g };
-  const rule = cfg.one ? { ...SNAKES_2, initial: SNAKES_2.initial.filter((o) => !o.chem.endsWith('2')) } : SNAKES_2;
+  const R0 = cfg.v === 3 ? SNAKES_3 : SNAKES_2;
+  const def = (n: string) => R0.params.find((p) => p.name === n)!.value;
+  const g: Record<string, number> = { ...Object.fromEntries(R0.params.map((p) => [p.name, p.value])), cells: N, F1: cfg.F ?? def('F1'), k1: cfg.k ?? def('k1'), F2: cfg.F2 ?? cfg.F ?? def('F2'), k2: cfg.k2 ?? cfg.k ?? def('k2'), ...cfg.g };
+  const rule = cfg.one ? { ...R0, initial: R0.initial.filter((o) => !o.chem.endsWith('2')) } : R0;
   const lab = await makeLab(rule, N, g, 'initial');
   const frames = cfg.frames ?? 240, every = cfg.every ?? 40, out = cfg.out ?? '', sc = cfg.scale ?? 3;
   for (let f = 0; f < frames; f++) {
