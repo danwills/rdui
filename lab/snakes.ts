@@ -30,7 +30,13 @@ const PSI = (n: string) => `float psi${n} = swirl*0.35*cells*0.1592*(${MODES[n].
 // it's under, each only into room (the other layer's blurred mask), b alone carried across (each layer's a refills
 // by itself); a worm crossing lift's 0 line lies in both, diving under or rising over what's there
 const HOP = `float lift = ${MODES.lift.map(([m, k, w, ph]) => `cos(6.2832*(${m}.0*X + ${k}.0*Y) + swirl_pace*${w.toFixed(4)}*time + ${ph.toFixed(4)})`).join(' + ')};
-float hopT = hop*(max(lift - lift_bias, 0.0)*b1*(1.0 - ao2) - max(lift_bias - lift, 0.0)*b2*(1.0 - ao1));`;
+float hopT = hop*(max(lift - lift_bias, 0.0)*b1*(1.0 - ao2) - max(lift_bias - lift, 0.0)*b2*(1.0 - ao1))
+  - fall*b2*(1.0 - ao1);
+float climbT = smoothstep(1000.0, 4000.0, time)*(climb*crowd1 + tip_climb*up)*b1*(1.0 - ao2);`;
+// (what climbs arrives boosted (Dan): Gray-Scott only takes hold above a threshold (b ~0.12 with a full), which a
+// gradual transfer never reaches, the layer below regrowing what it loses)
+// (and as a pile does (Dan: growth from one layer): a worm crowded in the bottom layer climbs over rather than being
+// cut (crowd1 its share still cut), and the top layer falls back wherever there's room below)
 const FLOW = (n: string) => `float vx${n} = 0.5*(north_P${n} - south_P${n}); float vy${n} = -0.5*(east_P${n} - west_P${n});`;
 // overcrowding (Dan): a ring of 16 samples a worm's width out: a body crosses it twice (at a corner too, if it's wider
 // than the ring), an end once, a junction three or more times; two worms merged side by side cover most of it. Only
@@ -43,8 +49,16 @@ const CROWD = (n: string) => {
 float tip${n} = smoothstep(ring_lo, ring_hi, b${n})*(1.0 - smoothstep(0.8, 1.5, arcs${n}));
 float crowd${n} = smoothstep(m_lo, m_hi, b${n})*clamp(smoothstep(2.5, 3.0, arcs${n}) + smoothstep(cov_lo, cov_lo + 0.2, cov${n}), 0.0, 1.0);`;
 };
+// a tip about to meet another worm (Dan: the one approaching goes over): a tip on the small ring (one crossing) that
+// sees more than its own body on a wider ring ahead; its cap is lifted into the top layer, where it grows on over
+const AHEAD = (() => {
+  const s16 = Array.from({ length: 16 }, (_, i) => `float q_${i} = smoothstep(ring_lo, ring_hi, sample_b1(ring2_r*${Math.cos((i * Math.PI) / 8).toFixed(4)}, ring2_r*${Math.sin((i * Math.PI) / 8).toFixed(4)}));`).join('\n');
+  const arcs = Array.from({ length: 16 }, (_, i) => `abs(q_${i} - q_${(i + 1) % 16})`).join(' + ');
+  return `${s16}\nfloat arcsW = 0.5*(${arcs});\nfloat meet = tip1*smoothstep(1.4, 2.0, arcsW);`;
+})();
+const CK: Record<string, string> = { '1': 'crowd_k*crowd1_cut', '2': 'crowd_k' };
 const GS = (n: string) => `delta_a${n} = D_a*laplacian_a${n} - a${n}*b${n}*b${n} + F${n}*(1.0 - a${n}) + (advect_a${n}(vx${n}, vy${n}) - a${n})/timestep;
-delta_b${n} = D_b*laplacian_b${n} + a${n}*b${n}*b${n} - (F${n} + k${n} + smoothstep(1000.0, 4000.0, time)*(crowd_k*crowd${n} - tip_k*tip${n}))*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
+delta_b${n} = D_b*laplacian_b${n} + a${n}*b${n}*b${n} - (F${n} + k${n} + smoothstep(1000.0, 4000.0, time)*(${CK[n]}*crowd${n} - tip_k*tip${n}))*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
 // a layer's worms as tubes: m its mask, its b's slope a surface normal, lit (diffuse plus a highlight)
 const TUBE = (n: string) => `float m${n} = smoothstep(m_lo, m_hi, b${n});
 float gx${n} = (east_b${n} - west_b${n})*slope; float gy${n} = (south_b${n} - north_b${n})*slope;
@@ -64,7 +78,7 @@ const BLUR = (n: string) => {
 export const SNAKES_2: RuleDef = {
   name: 'Snakes (two layers)',
   description: 'Two Gray-Scott worm fields stacked, composited as shaded tubes, the top one shadowing the one below.',
-  reagents: ['a1', 'b1', 'a2', 'b2', 'img', 'X', 'Y', 'P1', 'P2', 'arcs', 'cov'],
+  reagents: ['a1', 'b1', 'a2', 'b2', 'img', 'X', 'Y', 'P1', 'P2', 'arcs', 'cov', 'up'],
   params: [
     { name: 'timestep', value: 1, min: 0, max: 1.5 },
     { name: 'D_a', value: 0.3, min: 0, max: 0.37 },
@@ -88,21 +102,33 @@ export const SNAKES_2: RuleDef = {
     { name: 'ring_hi', value: 0.3, min: 0, max: 0.5 },
     { name: 'cov_lo', value: 0.55, min: 0, max: 1 },
     { name: 'hop', value: 0, min: 0, max: 0.05 },
+    { name: 'climb', value: 0, min: 0, max: 1 },
+    { name: 'tip_climb', value: 0, min: 0, max: 1 },
+    { name: 'up_set', value: 0.5, min: 0, max: 1 },
+    { name: 'up_decay', value: 0.01, min: 0, max: 0.1 },
+    { name: 'D_up', value: 0.2, min: 0, max: 0.25 },
+    { name: 'boost', value: 1, min: 1, max: 10 },
+    { name: 'ring2_r', value: 11, min: 2, max: 24 },
+    { name: 'fall', value: 0, min: 0, max: 0.02 },
+    { name: 'crowd1_cut', value: 1, min: 0, max: 1 },
     { name: 'lift_bias', value: 0, min: -3, max: 3 },
+    { name: 'dbg', value: 0, min: 0, max: 1 },
     { name: 'cells', value: 192, min: 16, max: 2048 },
   ],
   paintable: [],
-  formula: [FLOW('1'), FLOW('2'), CROWD('1'), CROWD('2'), GS('1'), GS('2'), TUBE('1'), TUBE('2'), BLUR('1'), BLUR('2'), HOP, 'delta_b1 = delta_b1 - hopT;', 'delta_b2 = delta_b2 + hopT;',
+  formula: [FLOW('1'), FLOW('2'), CROWD('1'), CROWD('2'), GS('1'), GS('2'), TUBE('1'), TUBE('2'), BLUR('1'), BLUR('2'), AHEAD, HOP, 'delta_b1 = delta_b1 - hopT - climbT;', 'delta_b2 = delta_b2 + hopT + boost*climbT;',
+    '// (the climbing flag: set where a tip meets a worm, spread over its cap and lingering, so the whole cap goes up)',
+    'delta_up = up_set*meet*(1.0 - up) - up_decay*up + D_up*laplacian_up;',
     'float ground = 0.05*(1.0 - shadow*ao1)*(1.0 - shadow*ao2);',
     'float lower = mix(ground, sh1*(1.0 - shadow*ao2), m1);',
     'delta_img = (mix(lower, sh2, m2) - img)/timestep;',
     PSI('1'), PSI('2'),
     'delta_P1 = (psi1*(1.0 - avoid*ao2) - P1)/timestep;',
     'delta_P2 = (psi2*(1.0 - avoid*ao1) - P2)/timestep;',
-    '// (layer 1\'s ring counts, to look at)', 'delta_arcs = (arcs1 - arcs)/timestep;', 'delta_cov = (cov1 - cov)/timestep;'].join('\n'),
-  rest: [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
-  seed: [0.5, 0.25, 0.5, 0.25, 0, 0, 0, 0, 0, 0, 0],
-  seedNoise: [0, 0.25, 0, 0.25, 0, 0, 0, 0, 0, 0, 0],
+    '// (layer 1\'s ring counts, to look at)', 'delta_arcs = (mix(arcs1, arcsW, dbg) - arcs)/timestep;', 'delta_cov = (mix(cov1, tip1, dbg) - cov)/timestep;'].join('\n'),
+  rest: [1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  seed: [0.5, 0.25, 0.5, 0.25, 0, 0, 0, 0, 0, 0, 0, 0],
+  seedNoise: [0, 0.25, 0, 0.25, 0, 0, 0, 0, 0, 0, 0, 0],
   initial: [
     { chem: 'X', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'x' }, shape: { type: 'everywhere' } },
     { chem: 'Y', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'y' }, shape: { type: 'everywhere' } },
@@ -114,7 +140,7 @@ export const SNAKES_2: RuleDef = {
   view: { reagent: 'img', low: 0, high: 1, palette: 2, stepsPerFrame: 20 },
 };
 
-export default async function (cfg: { sweep?: boolean; ringSweep?: boolean; ringStats?: number; stats?: number; out?: string; scale?: number; F?: number; k?: number; F2?: number; k2?: number; N?: number; frames?: number; every?: number; warm?: number; g?: Record<string, number> }) {
+export default async function (cfg: { sweep?: boolean; one?: boolean; ringSweep?: boolean; ringStats?: number; stats?: number; out?: string; scale?: number; F?: number; k?: number; F2?: number; k2?: number; N?: number; frames?: number; every?: number; warm?: number; g?: Record<string, number> }) {
   const N = cfg.N ?? 256;
   const L = (lab: Awaited<ReturnType<typeof makeLab>>) => ({ ib1: lab.layout.reagents.indexOf('b1'), ib2: lab.layout.reagents.indexOf('b2'), ii: lab.layout.reagents.indexOf('img') });
   const comp = (lab: Awaited<ReturnType<typeof makeLab>>) => ({ ri: L(lab).ii, lo: 0, hi: 1, mix: [{ ri: L(lab).ii, lo: 0, hi: 1, color: [255, 250, 240] as [number, number, number] }] });
@@ -153,7 +179,8 @@ export default async function (cfg: { sweep?: boolean; ringSweep?: boolean; ring
   }
   const def = (n: string) => SNAKES_2.params.find((p) => p.name === n)!.value;
   const g: Record<string, number> = { cells: N, F1: cfg.F ?? def('F1'), k1: cfg.k ?? def('k1'), F2: cfg.F2 ?? cfg.F ?? def('F2'), k2: cfg.k2 ?? cfg.k ?? def('k2'), ...cfg.g };
-  const lab = await makeLab(SNAKES_2, N, g, 'initial');
+  const rule = cfg.one ? { ...SNAKES_2, initial: SNAKES_2.initial.filter((o) => !o.chem.endsWith('2')) } : SNAKES_2;
+  const lab = await makeLab(rule, N, g, 'initial');
   const frames = cfg.frames ?? 240, every = cfg.every ?? 40, out = cfg.out ?? '', sc = cfg.scale ?? 3;
   for (let f = 0; f < frames; f++) {
     if (cfg.ringStats && f && f % cfg.ringStats === 0) {
