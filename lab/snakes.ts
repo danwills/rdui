@@ -262,7 +262,7 @@ const slab = (NZ: number): RuleDef => {
     const nb = (r: string, j: number, bare: string) => j >= 1 && j <= NZ ? `${r}${j}` : `mix(${r}${n}, ${bare}, ends)`;
     return `float vx${n} = mix(vxA, vxB, ${t}) + shx*(${t} - 0.5); float vy${n} = mix(vyA, vyB, ${t}) + shy*(${t} - 0.5);
   delta_a${n} = D_a*(laplacian_a${n} + zc*zca*(${nb('a', i + 1, '1.0')} + ${nb('a', i - 1, '1.0')} - 2.0*a${n})) - a${n}*b${n}*b${n} + F*(1.0 - a${n}) + (advect_a${n}(vx${n}, vy${n}) - a${n})/timestep;
-  delta_b${n} = D_b*(laplacian_b${n} + zc*(${nb('b', i + 1, '0.0')} + ${nb('b', i - 1, '0.0')} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k + kgrad*(${t} - 0.5) + smoothstep(1000.0, 4000.0, time)*surf_k*(1.0 - max(exp(-(${i}.0 - hs1)*(${i}.0 - hs1)/(surf_w*surf_w)), exp(-(${i}.0 - hs2)*(${i}.0 - hs2)/(surf_w*surf_w)))) + smoothstep(1000.0, 4000.0, time)*(crowd_k*crowd${n} + align_k*smoothstep(0.25, 0.55, al${n})*smoothstep(m_lo, m_hi, b${n}) + zcrowd_k*${i - 2 >= 1 && i + 2 <= NZ ? `smoothstep(m_lo, m_hi, b${i - 2})*smoothstep(m_lo, m_hi, b${i + 2})` : '0.0'} + dens_k*dens*mix(smoothstep(m_lo, m_hi, b${n}), tip${n}, dens_tip)))*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
+  delta_b${n} = D_b*(laplacian_b${n} + zc*(${nb('b', i + 1, '0.0')} + ${nb('b', i - 1, '0.0')} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k + (kgrad + tilt*tiltf)*(${t} - 0.5) + smoothstep(1000.0, 4000.0, time)*surf_k*(1.0 - max(exp(-(${i}.0 - hs1)*(${i}.0 - hs1)/(surf_w*surf_w)), exp(-(${i}.0 - hs2)*(${i}.0 - hs2)/(surf_w*surf_w)))) + smoothstep(1000.0, 4000.0, time)*(crowd_k*crowd${n} + align_k*smoothstep(0.25, 0.55, al${n})*smoothstep(m_lo, m_hi, b${n}) + zcrowd_k*${i - 2 >= 1 && i + 2 <= NZ ? `smoothstep(m_lo, m_hi, b${i - 2})*smoothstep(m_lo, m_hi, b${i + 2})` : '0.0'} + dens_k*dens*mix(smoothstep(m_lo, m_hi, b${n}), tip${n}, dens_tip)))*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
   };
   // meeting over or under (Dan): a worm's end that's about to run into another worm (seen on the wide ring, in its own
   // slice) sets a lingering flag zf over its cap, and the flagged column drifts in z (b and a carried a slice at a time,
@@ -294,9 +294,11 @@ const slab = (NZ: number): RuleDef => {
     // (or as a heightfield (hf 1): ht the topmost tube's height (its slice, plus a bulge from its b), lit from ht's
     // slope a step late, and shadowed where ht towards the light stands higher than the sun's line, so a tube lying over
     // another stands up off it and shades it)
-    let h = `m1*(1.0 + bulge*smoothstep(0.1, 0.45, b1))`;
-    for (let i = 2; i <= NZ; i++) h = `max(${h}, m${i}*(${i}.0 + bulge*smoothstep(0.1, 0.45, b${i})))`;
-    lines.push(`float hnew = ${h};`, 'delta_ht = (hnew - ht)/timestep;',
+    // (smooth depth (Dan): the topmost tube's height its b-weighted mean slice over the slices it fills (from the top
+    // down until it ends), so a tube lying across two slices sits between them and one going down a slice slides)
+    lines.push('float zs = 0.0; float ws = 0.0; float inrun = 0.0; float past = 0.0; float bmax = 0.0;');
+    for (let i = NZ; i >= 1; i--) lines.push(`{ float w = m${i}*(1.0 - past); zs += w*b${i}*${i}.0; ws += w*b${i}; bmax = max(bmax, w*b${i}); inrun = max(inrun, m${i}); past = max(past, inrun*(1.0 - m${i})); }`);
+    lines.push(`float hnew = inrun*(zs/(ws + 0.0001) + bulge*smoothstep(0.1, 0.45, bmax));`, 'delta_ht = (hnew - ht)/timestep;',
       'float hx = (east_ht - west_ht)*hslope; float hy = (south_ht - north_ht)*hslope; float hn = 1.0/sqrt(hx*hx + hy*hy + 1.0);',
       'float hdif = max(0.0, (hx*0.5 + hy*0.5 + 0.7071)*hn); float hspe = pow(max(0.0, (hx*0.27 + hy*0.27 + 0.924)*hn), 24.0);',
       `float occ = max(${[1, 2, 3, 4, 6].map((d) => `smoothstep(0.1, 0.6, sample_ht(-${d}.0, ${d}.0) - ht - ${d}.0*sun)`).reduce((a, b) => `max(${a}, ${b})`)}, 0.0);`,
@@ -354,7 +356,11 @@ const slab = (NZ: number): RuleDef => {
       { name: 'dens_tip', value: 0, min: 0, max: 1 },
       // (overcrowding in z: worm two slices above and below too, a wall standing through the slab rather than a tube)
       { name: 'align_k', value: 0, min: 0, max: 0.05 },
+      { name: 'al_near', value: 1, min: 0, max: 1 },
+      { name: 'al_far', value: 0, min: 0, max: 1 },
       { name: 'zcrowd_k', value: 0, min: 0, max: 0.05 },
+      { name: 'tilt', value: 0, min: 0, max: 0.02 },
+      { name: 'tilt_pace', value: 0.0005, min: 0, max: 0.01 },
       { name: 'surf_k', value: 0, min: 0, max: 0.05 },
       { name: 'surf_amp', value: 0.7, min: 0, max: 1.5 },
       { name: 'surf_w', value: 1.5, min: 0.3, max: 5 },
@@ -373,14 +379,18 @@ const slab = (NZ: number): RuleDef => {
       `float dens = smoothstep(dens_lo, dens_lo + 0.15, (${[...Array.from({ length: 12 }, (_, i) => [1, i, 12]), ...Array.from({ length: 6 }, (_, i) => [0.5, i, 6])].map(([f, i, c]) => `sample_pm(dens_r*${(f * Math.cos((2 * Math.PI * i) / c)).toFixed(4)}, dens_r*${(f * Math.sin((2 * Math.PI * i) / c)).toFixed(4)})`).join(' + ')} + pm)/19.0);`,
       // (two surfaces for worms to live on (k raised away from both): broad slow waves, heights hs1, hs2 in slices,
       // crossing each other, so a worm following one dives under the other's worms where its surface dips below)
+      // (tilting (Dan: worms going smoothly between layers): k's rise up through the slab flipped by a slow broad
+      // field tiltf, so worms sink where it's over 0 and rise where it's under, one lying across its 0 line bending)
+      `float tiltf = clamp((${MODES.lift.map(([m, k, w, ph]) => `cos(6.2832*(${m}.0*X + ${k}.0*Y) + tilt_pace*${w.toFixed(4)}*time + ${ph.toFixed(4)})`).join(' + ')})/2.8, -1.0, 1.0);`,
       ...['1', '2'].map((j) => `float hs${j} = ${((NZ + 1) / 2).toFixed(1)} + surf_amp*${((NZ - 1) / 2).toFixed(1)}*clamp((${MODES[j].map(([m, k, w, ph]) => `cos(6.2832*(${m}.0*X + ${k}.0*Y) + surf_pace*${w.toFixed(4)}*time + ${ph.toFixed(4)})`).join(' + ')})/2.8, -1.0, 1.0);`),
       ...ZS.map(CROWD),
       // (lying along another worm two or three slices away (its ring arcs where this one's are) rather than crossing it
       // (meeting it at the middle only): al the share of this ring the other covers too)
       ...ZS.map((n) => {
-        const i = +n, J = [i - 3, i - 2, i + 2, i + 3].filter((j) => j >= 1 && j <= NZ);
+        // (al_near weighting the slices two away: 0 for tubes thick enough to fill them themselves, looking 3-4 away)
+        const i = +n, J = [i - 4, i - 3, i - 2, i + 2, i + 3, i + 4].filter((j) => j >= 1 && j <= NZ);
         const R16 = Array.from({ length: 16 }, (_, x) => x);
-        return J.length ? `float al${n} = (${R16.map((x) => `r${n}_${x}*${J.map((j) => `r${j}_${x}`).reduce((a, b) => `max(${a}, ${b})`)}`).join(' + ')})/(${R16.map((x) => `r${n}_${x}`).join(' + ')} + 0.5);` : `float al${n} = 0.0;`;
+        return J.length ? `float al${n} = (${R16.map((x) => `r${n}_${x}*${J.map((j) => Math.abs(j - i) === 2 ? `al_near*r${j}_${x}` : Math.abs(j - i) === 4 ? `al_far*r${j}_${x}` : `r${j}_${x}`).reduce((a, b) => `max(${a}, ${b})`)}`).join(' + ')})/(${R16.map((x) => `r${n}_${x}`).join(' + ')} + 0.5);` : `float al${n} = 0.0;`;
       }),
       ...ZS.map(GSZ), ZMOVE, ...ZS.map(TUBE), ...ZS.map(BLUR), COMPZ, PSI('A'), PSI('B'),
       'delta_PA = (psiA - PA)/timestep;', 'delta_PB = (psiB - PB)/timestep;'].join('\n'),
