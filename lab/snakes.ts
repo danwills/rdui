@@ -261,20 +261,31 @@ const GSZ = (n: string) => {
   const nb = (r: string, j: number, bare: string) => j >= 1 && j <= NZ ? `${r}${j}` : `mix(${r}${n}, ${bare}, ends)`;
   return `float vx${n} = mix(vxA, vxB, ${t}); float vy${n} = mix(vyA, vyB, ${t});
 delta_a${n} = D_a*(laplacian_a${n} + zc*(${nb('a', i + 1, '1.0')} + ${nb('a', i - 1, '1.0')} - 2.0*a${n})) - a${n}*b${n}*b${n} + F*(1.0 - a${n}) + (advect_a${n}(vx${n}, vy${n}) - a${n})/timestep;
-delta_b${n} = D_b*(laplacian_b${n} + zc*(${nb('b', i + 1, '0.0')} + ${nb('b', i - 1, '0.0')} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k + smoothstep(1000.0, 4000.0, time)*crowd_k*crowd${n})*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
+delta_b${n} = D_b*(laplacian_b${n} + zc*(${nb('b', i + 1, '0.0')} + ${nb('b', i - 1, '0.0')} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k + kgrad*(${t} - 0.5) + smoothstep(1000.0, 4000.0, time)*crowd_k*crowd${n})*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
 };
 const COMPZ = (() => {
   const lines = ['float col = 0.0; float tr = 1.0; float above = 0.0;'];
   for (let i = NZ; i >= 1; i--) {
     lines.push(`col += tr*m${i}*sh${i}*mix(deep, 1.0, ${((i - 1) / (NZ - 1)).toFixed(4)})*(1.0 - shadow*clamp(above, 0.0, 1.0)); tr *= 1.0 - m${i}; above += ao${i}*zshade;`);
   }
-  lines.push('col += tr*0.05*(1.0 - shadow*clamp(above, 0.0, 1.0));', 'delta_img = (col - img)/timestep;');
+  lines.push('col += tr*0.05*(1.0 - shadow*clamp(above, 0.0, 1.0));');
+  // (or as a heightfield (hf 1): ht the topmost tube's height (its slice, plus a bulge from its b), lit from ht's
+  // slope a step late, and shadowed where ht towards the light stands higher than the sun's line, so a tube lying over
+  // another stands up off it and shades it)
+  let h = `m1*(1.0 + bulge*smoothstep(0.1, 0.45, b1))`;
+  for (let i = 2; i <= NZ; i++) h = `max(${h}, m${i}*(${i}.0 + bulge*smoothstep(0.1, 0.45, b${i})))`;
+  lines.push(`float hnew = ${h};`, 'delta_ht = (hnew - ht)/timestep;',
+    'float hx = (east_ht - west_ht)*hslope; float hy = (south_ht - north_ht)*hslope; float hn = 1.0/sqrt(hx*hx + hy*hy + 1.0);',
+    'float hdif = max(0.0, (hx*0.5 + hy*0.5 + 0.7071)*hn); float hspe = pow(max(0.0, (hx*0.27 + hy*0.27 + 0.924)*hn), 24.0);',
+    `float occ = max(${[1, 2, 3, 4, 6].map((d) => `smoothstep(0.1, 0.6, sample_ht(-${d}.0, ${d}.0) - ht - ${d}.0*sun)`).reduce((a, b) => `max(${a}, ${b})`)}, 0.0);`,
+    `float hcol = mix(0.05*(1.0 - shadow*occ), (0.08 + 0.8*hdif + 0.5*hspe)*(1.0 - shadow*occ)*mix(deep, 1.0, clamp((ht - 1.0)/${NZ - 1}.0, 0.0, 1.0)), clamp(ht, 0.0, 1.0));`,
+    'delta_img = (mix(col, hcol, hf) - img)/timestep;');
   return lines.join('\n');
 })();
 export const SNAKES_5: RuleDef = {
   name: 'Snakes (slab)',
   description: 'Gray-Scott worms in a thin 3D slab of slices, tubes crossing over and under, composited top-down as shaded tubes.',
-  reagents: [...ZS.map((n) => `a${n}`), ...ZS.map((n) => `b${n}`), 'img', 'X', 'Y', 'PA', 'PB'],
+  reagents: [...ZS.map((n) => `a${n}`), ...ZS.map((n) => `b${n}`), 'img', 'X', 'Y', 'PA', 'PB', 'ht'],
   params: [
     { name: 'timestep', value: 1, min: 0, max: 1.5 },
     { name: 'D_a', value: 0.3, min: 0, max: 0.37 },
@@ -283,6 +294,12 @@ export const SNAKES_5: RuleDef = {
     { name: 'k', value: 0.063, min: 0.03, max: 0.075 },
     { name: 'zc', value: 0.11, min: 0, max: 1 },
     { name: 'ends', value: 0, min: 0, max: 1 },
+    // (k rising up through the slab: sparse worms on top, so those below show between them)
+    { name: 'kgrad', value: 0, min: -0.01, max: 0.01 },
+    { name: 'hf', value: 0, min: 0, max: 1 },
+    { name: 'bulge', value: 1.5, min: 0, max: 4 },
+    { name: 'hslope', value: 1.5, min: 0, max: 8 },
+    { name: 'sun', value: 0.3, min: 0, max: 2 },
     { name: 'crowd_k', value: 0.01, min: 0, max: 0.05 },
     { name: 'ring_r', value: 6, min: 1, max: 12 },
     { name: 'ring_lo', value: 0.2, min: 0, max: 0.5 },
@@ -304,9 +321,9 @@ export const SNAKES_5: RuleDef = {
   // crosses it twice, so sheets (and merges, and junctions) decay and break up into tubes)
   formula: [FLOW('A'), FLOW('B'), ...ZS.map(CROWD), ...ZS.map(GSZ), ...ZS.map(TUBE), ...ZS.map(BLUR), COMPZ, PSI('A'), PSI('B'),
     'delta_PA = (psiA - PA)/timestep;', 'delta_PB = (psiB - PB)/timestep;'].join('\n'),
-  rest: [...ZS.map(() => 1), ...ZS.map(() => 0), 0, 0, 0, 0, 0],
-  seed: [...ZS.map(() => 0.5), ...ZS.map(() => 0.25), 0, 0, 0, 0, 0],
-  seedNoise: [...ZS.map(() => 0), ...ZS.map(() => 0.25), 0, 0, 0, 0, 0],
+  rest: [...ZS.map(() => 1), ...ZS.map(() => 0), 0, 0, 0, 0, 0, 0],
+  seed: [...ZS.map(() => 0.5), ...ZS.map(() => 0.25), 0, 0, 0, 0, 0, 0],
+  seedNoise: [...ZS.map(() => 0), ...ZS.map(() => 0.25), 0, 0, 0, 0, 0, 0],
   initial: [
     { chem: 'X', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'x' }, shape: { type: 'everywhere' } },
     { chem: 'Y', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'y' }, shape: { type: 'everywhere' } },
@@ -319,7 +336,7 @@ export const SNAKES_5: RuleDef = {
   view: { reagent: 'img', low: 0, high: 1, palette: 2 },
 };
 
-export default async function (cfg: { v?: number; slice?: number; same?: boolean; sweep?: boolean; one?: boolean; ringSweep?: boolean; ringStats?: number; stats?: number; out?: string; scale?: number; F?: number; k?: number; F2?: number; k2?: number; N?: number; frames?: number; every?: number; warm?: number; g?: Record<string, number> }) {
+export default async function (cfg: { v?: number; slice?: number; zstats?: number; same?: boolean; sweep?: boolean; one?: boolean; ringSweep?: boolean; ringStats?: number; stats?: number; out?: string; scale?: number; F?: number; k?: number; F2?: number; k2?: number; N?: number; frames?: number; every?: number; warm?: number; g?: Record<string, number> }) {
   const N = cfg.N ?? 256;
   const L = (lab: Awaited<ReturnType<typeof makeLab>>) => ({ ib1: lab.layout.reagents.indexOf('b1'), ib2: lab.layout.reagents.indexOf('b2'), ii: lab.layout.reagents.indexOf('img') });
   const comp = (lab: Awaited<ReturnType<typeof makeLab>>) => ({ ri: L(lab).ii, lo: 0, hi: 1, mix: [{ ri: L(lab).ii, lo: 0, hi: 1, color: [255, 250, 240] as [number, number, number] }] });
@@ -379,6 +396,19 @@ export default async function (cfg: { v?: number; slice?: number; same?: boolean
       log(`f${f} worm cells ${n}  arcs 0-6: ${ha.map((x) => ((100 * x) / n).toFixed(0)).join(' ')}  cov by tenths: ${hc.map((x) => ((100 * x) / n).toFixed(0)).join(' ')}`);
     }
     if (f) await lab.run(every);
+    if (cfg.zstats && R0 === SNAKES_5 && f % cfg.zstats === 0) {
+      // the slab's columns: how many separate tubes each covered pixel has stacked in it (2+ is one over another), and
+      // which slice is topmost
+      const { state } = await lab.read(), S4 = lab.layout.S * 4, ib = ZS.map((n) => lab.layout.reagents.indexOf(`b${n}`));
+      const runs = [0, 0, 0, 0], top = new Array(NZ).fill(0);
+      let cov = 0;
+      for (let p = 0; p < N * N; p++) {
+        let r = 0, prev = false, t = -1;
+        for (let z = 0; z < NZ; z++) { const on = state[p * S4 + ib[z]] > 0.2; if (on && !prev) r++; if (on) t = z; prev = on; }
+        if (r) { cov++; runs[Math.min(3, r)]++; top[t]++; }
+      }
+      log(`f${f} covered ${((100 * cov) / N / N).toFixed(0)}%  stacked tubes 1/2/3+: ${runs.slice(1).map((x) => ((100 * x) / cov).toFixed(1)).join(' / ')}%  topmost slice 1-${NZ}: ${top.map((x) => ((100 * x) / cov).toFixed(0)).join(' ')}%`);
+    }
     const t = f * every, cap = `t ${t}  F ${g.F1} k ${g.k1}  swirl ${g.swirl ?? def('swirl')}${g.hop ? `  hop ${g.hop}` : ''}`;
     await saveFrame(`${out}comp/f${String(f).padStart(4, '0')}.png`, lab, { ...comp(lab), scale: sc, caption: cap });
     if (cfg.stats && f % cfg.stats === 0) {
