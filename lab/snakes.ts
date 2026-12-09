@@ -298,7 +298,13 @@ const slab = (NZ: number): RuleDef => {
     // down until it ends), so a tube lying across two slices sits between them and one going down a slice slides)
     lines.push('float zs = 0.0; float ws = 0.0; float inrun = 0.0; float past = 0.0; float bmax = 0.0;');
     for (let i = NZ; i >= 1; i--) lines.push(`{ float w = m${i}*(1.0 - past); zs += w*b${i}*${i}.0; ws += w*b${i}; bmax = max(bmax, w*b${i}); inrun = max(inrun, m${i}); past = max(past, inrun*(1.0 - m${i})); }`);
-    lines.push(`float hnew = inrun*(zs/(ws + 0.0001) + bulge*smoothstep(0.1, 0.45, bmax));`, 'delta_ht = (hnew - ht)/timestep;',
+    // (woven (Dan: the layers maxed, each its own worms): with weave over 0 each slice is drawn at its own height plus a
+    // slow broad wave of its own, so its worms rise over some layers and sink under others as they go, the highest
+    // tube at a pixel the one seen)
+    const WV = ZS.map((n) => `float wv${n} = ${n}.0 + weave*clamp((${deal(100 + +n).map(([m, k, w, ph]) => `cos(6.2832*(${m}.0*X + ${k}.0*Y) + weave_pace*${w.toFixed(4)}*time + ${ph.toFixed(4)})`).join(' + ')})/2.8, -1.0, 1.0);`);
+    let hw = `m1*(wv1 + bulge*smoothstep(0.1, 0.45, b1))`;
+    for (let i = 2; i <= NZ; i++) hw = `max(${hw}, m${i}*(wv${i} + bulge*smoothstep(0.1, 0.45, b${i})))`;
+    lines.push(...WV, `float hnew = mix(inrun*(zs/(ws + 0.0001) + bulge*smoothstep(0.1, 0.45, bmax)), ${hw}, step(0.0001, weave));`, 'delta_ht = (hnew - ht)/timestep;',
       'float hx = (east_ht - west_ht)*hslope; float hy = (south_ht - north_ht)*hslope; float hn = 1.0/sqrt(hx*hx + hy*hy + 1.0);',
       'float hdif = max(0.0, (hx*0.5 + hy*0.5 + 0.7071)*hn); float hspe = pow(max(0.0, (hx*0.27 + hy*0.27 + 0.924)*hn), 24.0);',
       `float occ = max(${[1, 2, 3, 4, 6].map((d) => `smoothstep(0.1, 0.6, sample_ht(-${d}.0, ${d}.0) - ht - ${d}.0*sun)`).reduce((a, b) => `max(${a}, ${b})`)}, 0.0);`,
@@ -361,6 +367,8 @@ const slab = (NZ: number): RuleDef => {
       { name: 'zcrowd_k', value: 0, min: 0, max: 0.05 },
       { name: 'tilt', value: 0, min: 0, max: 0.02 },
       { name: 'tilt_pace', value: 0.0005, min: 0, max: 0.01 },
+      { name: 'weave', value: 0, min: 0, max: 6 },
+      { name: 'weave_pace', value: 0.001, min: 0, max: 0.01 },
       { name: 'surf_k', value: 0, min: 0, max: 0.05 },
       { name: 'surf_amp', value: 0.7, min: 0, max: 1.5 },
       { name: 'surf_w', value: 1.5, min: 0.3, max: 5 },
@@ -415,6 +423,11 @@ export const SNAKES_6 = { ...slab(10), name: 'Snakes (deep slab)' };
 // stencil has its neighbours, so the slab is isotropic 3D and a worm can bend down as easily as sideways; eleven
 // slices, the most the reagents allow, with thin worms to fit)
 export const SNAKES_7 = { ...slab(11), name: 'Snakes (fine slab)' };
+// (Dan: the layers maxed, a bit smoother and slightly avoiding each other: eleven slices not coupled at all (zc 0),
+// each its own Gray-Scott worms, thinned together by the density from above, woven in the render)
+const WOVEN: Record<string, number> = { zc: 0, weave: 3, hf: 1, bulge: 1.2, hslope: 1.2, deep: 0.75, shadow: 0.7, sun: 0.6, crowd_k: 0.015, dens_k: 0.03, dens_r: 12, dens_tip: 0.5 };
+export const SNAKES_8 = { ...slab(11), name: 'Snakes (woven layers)' };
+SNAKES_8.params = SNAKES_8.params.map((p) => (p.name in WOVEN ? { ...p, value: WOVEN[p.name] } : p));
 
 // a depth map of the slab (Dan: can a worm be followed between layers?): each pixel's topmost tube at its b-weighted
 // mean slice (as the heightfield has it), on a ramp from red deep down through yellow, green and cyan to blue on top,
@@ -431,7 +444,8 @@ async function depthFrame(name: string, lab: Awaited<ReturnType<typeof makeLab>>
       const b = state[p * S4 + ib[i - 1]], m = ss(g.m_lo, g.m_hi, b), w = m * (1 - past);
       zs += w * b * i; ws += w * b; inrun = Math.max(inrun, m); past = Math.max(past, inrun * (1 - m));
     }
-    const d = Math.max(0, Math.min(1, (zs / (ws + 1e-4) - 1) / (NZ - 1))) * (RAMP.length - 1), j = Math.min(RAMP.length - 2, Math.floor(d)), f = d - j;
+    const zd = g.weave > 0 ? state[p * S4 + R.indexOf('ht')] - 0.6 * g.bulge : zs / (ws + 1e-4);
+    const d = Math.max(0, Math.min(1, (zd - 1) / (NZ - 1))) * (RAMP.length - 1), j = Math.min(RAMP.length - 2, Math.floor(d)), f = d - j;
     const lit = Math.max(0, Math.min(1.2, state[p * S4 + ii] * 1.3)) * inrun;
     img.data.set([0, 1, 2].map((c) => 10 + (RAMP[j][c] * (1 - f) + RAMP[j + 1][c] * f) * lit).concat(255), p * 4);
   }
@@ -488,8 +502,8 @@ export default async function (cfg: { v?: number; tint?: number; slice?: number;
     }
     return;
   }
-  const R0 = cfg.v === 7 ? SNAKES_7 : cfg.v === 6 ? SNAKES_6 : cfg.v === 5 ? SNAKES_5 : cfg.v === 4 ? SNAKES_4 : cfg.v === 3 ? SNAKES_3 : SNAKES_2;
-  const isSlab = R0 === SNAKES_5 || R0 === SNAKES_6 || R0 === SNAKES_7;
+  const R0 = cfg.v === 8 ? SNAKES_8 : cfg.v === 7 ? SNAKES_7 : cfg.v === 6 ? SNAKES_6 : cfg.v === 5 ? SNAKES_5 : cfg.v === 4 ? SNAKES_4 : cfg.v === 3 ? SNAKES_3 : SNAKES_2;
+  const isSlab = R0 === SNAKES_5 || R0 === SNAKES_6 || R0 === SNAKES_7 || R0 === SNAKES_8;
   const ZS = R0.reagents.filter((r) => /^b\d+$/.test(r)).map((r) => r.slice(1)), NZ = ZS.length;
   const def = (n: string) => R0.params.find((p) => p.name === n)!.value;
   const g: Record<string, number> = isSlab
