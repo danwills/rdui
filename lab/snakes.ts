@@ -412,6 +412,36 @@ const slab = (NZ: number): RuleDef => {
 export const SNAKES_5 = slab(6);
 export const SNAKES_6 = { ...slab(10), name: 'Snakes (deep slab)' };
 
+// a depth map of the slab (Dan: can a worm be followed between layers?): each pixel's topmost tube at its b-weighted
+// mean slice (as the heightfield has it), on a ramp from red deep down through yellow, green and cyan to blue on top,
+// times the lit render's brightness, so a worm diving shows as a gradient along it
+const RAMP: [number, number, number][] = [[200, 40, 30], [240, 200, 40], [60, 200, 80], [40, 200, 220], [60, 90, 255]];
+async function depthFrame(name: string, lab: Awaited<ReturnType<typeof makeLab>>, ZS: string[], g: Record<string, number>, sc: number, caption: string) {
+  const { state } = await lab.read(), N = lab.N, S4 = lab.layout.S * 4, R = lab.layout.reagents, NZ = ZS.length;
+  const ib = ZS.map((n) => R.indexOf(`b${n}`)), ii = R.indexOf('img');
+  const ss = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const img = new ImageData(N, N);
+  for (let p = 0; p < N * N; p++) {
+    let zs = 0, ws = 0, inrun = 0, past = 0;
+    for (let i = NZ; i >= 1; i--) {
+      const b = state[p * S4 + ib[i - 1]], m = ss(g.m_lo, g.m_hi, b), w = m * (1 - past);
+      zs += w * b * i; ws += w * b; inrun = Math.max(inrun, m); past = Math.max(past, inrun * (1 - m));
+    }
+    const d = Math.max(0, Math.min(1, (zs / (ws + 1e-4) - 1) / (NZ - 1))) * (RAMP.length - 1), j = Math.min(RAMP.length - 2, Math.floor(d)), f = d - j;
+    const lit = Math.max(0, Math.min(1.2, state[p * S4 + ii] * 1.3)) * inrun;
+    img.data.set([0, 1, 2].map((c) => 10 + (RAMP[j][c] * (1 - f) + RAMP[j + 1][c] * f) * lit).concat(255), p * 4);
+  }
+  const c = document.createElement('canvas'), bar = 22;
+  c.width = N * sc; c.height = N * sc + bar;
+  const x = c.getContext('2d')!, tmp = document.createElement('canvas');
+  tmp.width = tmp.height = N;
+  tmp.getContext('2d')!.putImageData(img, 0, 0);
+  x.fillStyle = '#0d0f14'; x.fillRect(0, 0, c.width, c.height);
+  x.imageSmoothingEnabled = true; x.drawImage(tmp, 0, bar, N * sc, N * sc);
+  x.font = '13px monospace'; x.fillStyle = '#ffcc66'; x.fillText(caption, 6, 15);
+  await window.__save(name, c.toDataURL('image/png'));
+}
+
 export default async function (cfg: { v?: number; tint?: number; slice?: number; zstats?: number; same?: boolean; sweep?: boolean; one?: boolean; ringSweep?: boolean; ringStats?: number; stats?: number; out?: string; scale?: number; F?: number; k?: number; F2?: number; k2?: number; N?: number; frames?: number; every?: number; warm?: number; g?: Record<string, number> }) {
   const N = cfg.N ?? 256;
   const L = (lab: Awaited<ReturnType<typeof makeLab>>) => ({ ib1: lab.layout.reagents.indexOf('b1'), ib2: lab.layout.reagents.indexOf('b2'), ii: lab.layout.reagents.indexOf('img') });
@@ -507,6 +537,7 @@ export default async function (cfg: { v?: number; tint?: number; slice?: number;
       for (let i = 0; i < N * N; i++) { const x = Math.abs(state[i * S4 + ia]); if (!(x <= wv)) { wv = x; wi = i; } }
       if (wi >= 0) log(`  wild a2 at ${wi % N},${(wi / N) | 0}: ` + lab.layout.reagents.map((nm, r) => `${nm} ${state[wi * S4 + r].toPrecision(3)}`).join(' '));
     }
+    if (isSlab) await depthFrame(`${out}depth/f${String(f).padStart(4, '0')}.png`, lab, ZS, g, sc, `${cap}  (top tube's depth: red deep, yellow, green, cyan, blue on top)`);
     await saveFrame(`${out}layers/f${String(f).padStart(4, '0')}.png`, lab, {
       ri: L(lab).ib1, lo: 0, hi: 0.4, scale: sc, caption: `${cap}  (layer 1 orange, layer 2 blue)`,
       mix: cfg.slice ? [{ ri: lab.layout.reagents.indexOf(`b${cfg.slice}`), lo: 0, hi: 0.45, color: [255, 255, 255] as [number, number, number] }]
