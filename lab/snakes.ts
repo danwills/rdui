@@ -260,9 +260,13 @@ const slab = (NZ: number): RuleDef => {
     // (past the top and bottom: closed (the slice itself, a mirror), or open (bare substrate, a 1 and b 0) as ends goes to 1)
     const i = +n, t = ((i - 1) / (NZ - 1)).toFixed(4);
     const nb = (r: string, j: number, bare: string) => j >= 1 && j <= NZ ? `${r}${j}` : `mix(${r}${n}, ${bare}, ends)`;
-    return `float vx${n} = mix(vxA, vxB, ${t}) + shx*(${t} - 0.5); float vy${n} = mix(vyA, vyB, ${t}) + shy*(${t} - 0.5);
+    // (pushed off the other slices' worms (push): down the slope of how many others have a worm here, so worms slide
+    // apart rather than dying back as raising k on them does)
+    const ow = (dx: number, dy: number) => `smoothstep(m_lo, m_hi, sample_b${n}(${dx}.0, ${dy}.0))`;
+    return `float pox${n} = 0.25*(sample_ms(2.0, 0.0) - sample_ms(-2.0, 0.0) - ${ow(2, 0)} + ${ow(-2, 0)}); float poy${n} = 0.25*(sample_ms(0.0, 2.0) - sample_ms(0.0, -2.0) - ${ow(0, 2)} + ${ow(0, -2)});
+  float vx${n} = mix(vxA, vxB, ${t}) + shx*(${t} - 0.5) - push*pox${n}; float vy${n} = mix(vyA, vyB, ${t}) + shy*(${t} - 0.5) - push*poy${n};
   delta_a${n} = D_a*(laplacian_a${n} + zc*zca*(${nb('a', i + 1, '1.0')} + ${nb('a', i - 1, '1.0')} - 2.0*a${n})) - a${n}*b${n}*b${n} + F*(1.0 - a${n}) + (advect_a${n}(vx${n}, vy${n}) - a${n})/timestep;
-  delta_b${n} = D_b*(laplacian_b${n} + zc*(${nb('b', i + 1, '0.0')} + ${nb('b', i - 1, '0.0')} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k + (kgrad + tilt*tiltf)*(${t} - 0.5) + smoothstep(1000.0, 4000.0, time)*surf_k*(1.0 - max(exp(-(${i}.0 - hs1)*(${i}.0 - hs1)/(surf_w*surf_w)), exp(-(${i}.0 - hs2)*(${i}.0 - hs2)/(surf_w*surf_w)))) + smoothstep(1000.0, 4000.0, time)*(crowd_k*crowd${n} + align_k*smoothstep(0.25, 0.55, al${n})*smoothstep(m_lo, m_hi, b${n}) + zcrowd_k*${i - 2 >= 1 && i + 2 <= NZ ? `smoothstep(m_lo, m_hi, b${i - 2})*smoothstep(m_lo, m_hi, b${i + 2})` : '0.0'} + dens_k*dens*mix(smoothstep(m_lo, m_hi, b${n}), tip${n}, dens_tip)))*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
+  delta_b${n} = D_b*(laplacian_b${n} + zc*(${nb('b', i + 1, '0.0')} + ${nb('b', i - 1, '0.0')} - 2.0*b${n})) + a${n}*b${n}*b${n} - (F + k + (kgrad + tilt*tiltf)*(${t} - 0.5) + smoothstep(1000.0, 4000.0, time)*surf_k*(1.0 - max(exp(-(${i}.0 - hs1)*(${i}.0 - hs1)/(surf_w*surf_w)), exp(-(${i}.0 - hs2)*(${i}.0 - hs2)/(surf_w*surf_w)))) + smoothstep(1000.0, 4000.0, time)*(crowd_k*crowd${n} + align_k*smoothstep(0.25, 0.55, al${n})*smoothstep(m_lo, m_hi, b${n}) + zcrowd_k*${i - 2 >= 1 && i + 2 <= NZ ? `smoothstep(m_lo, m_hi, b${i - 2})*smoothstep(m_lo, m_hi, b${i + 2})` : '0.0'} + avoid_k*smoothstep(m_lo, m_hi, b${n})*(msum - smoothstep(m_lo, m_hi, b${n})) + dens_k*dens*mix(smoothstep(m_lo, m_hi, b${n}), tip${n}, dens_tip)))*b${n} + (advect_b${n}(vx${n}, vy${n}) - b${n})/timestep;`;
   };
   // meeting over or under (Dan): a worm's end that's about to run into another worm (seen on the wide ring, in its own
   // slice) sets a lingering flag zf over its cap, and the flagged column drifts in z (b and a carried a slice at a time,
@@ -310,6 +314,7 @@ const slab = (NZ: number): RuleDef => {
       `float occ = max(${[1, 2, 3, 4, 6].map((d) => `smoothstep(0.1, 0.6, sample_ht(-${d}.0, ${d}.0) - ht - ${d}.0*sun)`).reduce((a, b) => `max(${a}, ${b})`)}, 0.0);`,
       `float hcol = mix(0.05*(1.0 - shadow*occ), (0.08 + 0.8*hdif + 0.5*hspe)*(1.0 - shadow*occ)*mix(deep, 1.0, clamp((ht - 1.0)/${NZ - 1}.0, 0.0, 1.0)), clamp(ht, 0.0, 1.0));`,
       'delta_img = (mix(col, hcol, hf) - img)/timestep;',
+      'delta_ms = (msum - ms)/timestep;',
       `delta_pm = (${ZS.map((n) => `m${n}`).reduce((a, b) => `max(${a}, ${b})`)} - pm)/timestep;`,
       `delta_imgd = (mix(cold, hcol*clamp((ht - 1.0)/${NZ - 1}.0, 0.0, 1.0), hf) - imgd)/timestep;`);
     return lines.join('\n');
@@ -317,7 +322,7 @@ const slab = (NZ: number): RuleDef => {
   return {
     name: 'Snakes (slab)',
     description: 'Gray-Scott worms in a thin 3D slab of slices, tubes crossing over and under, composited top-down as shaded tubes.',
-    reagents: [...ZS.map((n) => `a${n}`), ...ZS.map((n) => `b${n}`), 'img', 'X', 'Y', 'PA', 'PB', 'ht', 'zf', 'imgd', 'pm'],
+    reagents: [...ZS.map((n) => `a${n}`), ...ZS.map((n) => `b${n}`), 'img', 'X', 'Y', 'PA', 'PB', 'ht', 'zf', 'imgd', 'pm', 'ms'],
     params: [
       { name: 'timestep', value: 1, min: 0, max: 1.5 },
       { name: 'D_a', value: 0.3, min: 0, max: 0.37 },
@@ -367,6 +372,8 @@ const slab = (NZ: number): RuleDef => {
       { name: 'zcrowd_k', value: 0, min: 0, max: 0.05 },
       { name: 'tilt', value: 0, min: 0, max: 0.02 },
       { name: 'tilt_pace', value: 0.0005, min: 0, max: 0.01 },
+      { name: 'push', value: 0, min: 0, max: 1 },
+      { name: 'avoid_k', value: 0, min: 0, max: 0.05 },
       { name: 'weave', value: 0, min: 0, max: 6 },
       { name: 'weave_pace', value: 0.001, min: 0, max: 0.01 },
       { name: 'surf_k', value: 0, min: 0, max: 0.05 },
@@ -391,6 +398,9 @@ const slab = (NZ: number): RuleDef => {
       // field tiltf, so worms sink where it's over 0 and rise where it's under, one lying across its 0 line bending)
       `float tiltf = clamp((${MODES.lift.map(([m, k, w, ph]) => `cos(6.2832*(${m}.0*X + ${k}.0*Y) + tilt_pace*${w.toFixed(4)}*time + ${ph.toFixed(4)})`).join(' + ')})/2.8, -1.0, 1.0);`,
       ...['1', '2'].map((j) => `float hs${j} = ${((NZ + 1) / 2).toFixed(1)} + surf_amp*${((NZ - 1) / 2).toFixed(1)}*clamp((${MODES[j].map(([m, k, w, ph]) => `cos(6.2832*(${m}.0*X + ${k}.0*Y) + surf_pace*${w.toFixed(4)}*time + ${ph.toFixed(4)})`).join(' + ')})/2.8, -1.0, 1.0);`),
+      // (avoiding each other (Dan): msum how many slices have a worm here, each worm's k raised by the others it lies
+      // over or under, so a crossing (a worm's width of overlap) costs little and lying along another a lot)
+      `float msum = ${ZS.map((n) => `smoothstep(m_lo, m_hi, b${n})`).join(' + ')};`,
       ...ZS.map(CROWD),
       // (lying along another worm two or three slices away (its ring arcs where this one's are) rather than crossing it
       // (meeting it at the middle only): al the share of this ring the other covers too)
@@ -402,9 +412,9 @@ const slab = (NZ: number): RuleDef => {
       }),
       ...ZS.map(GSZ), ZMOVE, ...ZS.map(TUBE), ...ZS.map(BLUR), COMPZ, PSI('A'), PSI('B'),
       'delta_PA = (psiA - PA)/timestep;', 'delta_PB = (psiB - PB)/timestep;'].join('\n'),
-    rest: [...ZS.map(() => 1), ...ZS.map(() => 0), 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    seed: [...ZS.map(() => 0.5), ...ZS.map(() => 0.25), 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    seedNoise: [...ZS.map(() => 0), ...ZS.map(() => 0.25), 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    rest: [...ZS.map(() => 1), ...ZS.map(() => 0), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    seed: [...ZS.map(() => 0.5), ...ZS.map(() => 0.25), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    seedNoise: [...ZS.map(() => 0), ...ZS.map(() => 0.25), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     initial: [
       { chem: 'X', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'x' }, shape: { type: 'everywhere' } },
       { chem: 'Y', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'y' }, shape: { type: 'everywhere' } },
