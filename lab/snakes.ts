@@ -411,6 +411,10 @@ const slab = (NZ: number): RuleDef => {
 };
 export const SNAKES_5 = slab(6);
 export const SNAKES_6 = { ...slab(10), name: 'Snakes (deep slab)' };
+// (Dan: balance the coupling between slices with diffusion within them: zc 1 puts the slices a cell apart, as the
+// stencil has its neighbours, so the slab is isotropic 3D and a worm can bend down as easily as sideways; eleven
+// slices, the most the reagents allow, with thin worms to fit)
+export const SNAKES_7 = { ...slab(11), name: 'Snakes (fine slab)' };
 
 // a depth map of the slab (Dan: can a worm be followed between layers?): each pixel's topmost tube at its b-weighted
 // mean slice (as the heightfield has it), on a ramp from red deep down through yellow, green and cyan to blue on top,
@@ -484,8 +488,8 @@ export default async function (cfg: { v?: number; tint?: number; slice?: number;
     }
     return;
   }
-  const R0 = cfg.v === 6 ? SNAKES_6 : cfg.v === 5 ? SNAKES_5 : cfg.v === 4 ? SNAKES_4 : cfg.v === 3 ? SNAKES_3 : SNAKES_2;
-  const isSlab = R0 === SNAKES_5 || R0 === SNAKES_6;
+  const R0 = cfg.v === 7 ? SNAKES_7 : cfg.v === 6 ? SNAKES_6 : cfg.v === 5 ? SNAKES_5 : cfg.v === 4 ? SNAKES_4 : cfg.v === 3 ? SNAKES_3 : SNAKES_2;
+  const isSlab = R0 === SNAKES_5 || R0 === SNAKES_6 || R0 === SNAKES_7;
   const ZS = R0.reagents.filter((r) => /^b\d+$/.test(r)).map((r) => r.slice(1)), NZ = ZS.length;
   const def = (n: string) => R0.params.find((p) => p.name === n)!.value;
   const g: Record<string, number> = isSlab
