@@ -1783,7 +1783,9 @@ async function init() {
     if (field) await withField(c);
     push(undos, c);
     redos.length = 0;
-    ui.sync();
+    // (the undo buttons, after the change's own handlers: syncing at once, from inside the change's event, put the
+    // control back to its old value before its handler read it — every checkbox and menu in the panel stopped working)
+    setTimeout(() => ui.sync());
   }
   // any change made in the panel or the header: the state as the gesture began (a press, a key), taken at its first input
   let before: Checkpoint | null = null;
