@@ -557,6 +557,12 @@ async function init() {
     ui.sync();
   }
 
+  /** The field at size², started over (a scene set up again at that size). */
+  function resizeTo(size: number) {
+    return ruleId.startsWith('scene:') ? loadScene(ruleId, SCENES.find((x) => x.id === ruleId.slice(6))!.scene, { width: size, height: size })
+      : ruleId.startsWith('saved:') ? selectRule(ruleId) : applyRule(rule, { field: 'initial', size: { width: size, height: size }, keepView: true });
+  }
+
   /** Dan's Ready collection (collection.ts); the main sim pauses while it's open. */
   async function openCollectionPanel() {
     const wasRunning = s.running;
@@ -1018,7 +1024,7 @@ async function init() {
       sim.load(f.state, f.params);
     },
     // a scene is loaded again (its stamps, walls and probes too); anything else restarts from the rule's pattern
-    resize: (size) => (ruleId.startsWith('scene:') ? loadScene(ruleId, SCENES.find((x) => x.id === ruleId.slice(6))!.scene, { width: size, height: size }) : ruleId.startsWith('saved:') ? selectRule(ruleId) : applyRule(rule, { field: 'initial', size: { width: size, height: size }, keepView: true })),
+    resize: (size) => void resizeTo(size),
     stepOnce: () => {
       s.running = false;
       pendingSteps++;
@@ -1935,6 +1941,10 @@ async function init() {
   else await applyRule(rule, { field: 'initial', id: ruleId });
   // the same rule as last time: its view, colours, brush and parameters as they were (loading it set the rule's own)
   if (session && session.ruleId === ruleId) {
+    // the grid as it was set (Dan: 1024² before a reload came back running at the rule's own 512² with the menu saying
+    // 1024²), before the rest is put back over what setting it up resets
+    const size = session.settings?.gridSize;
+    if (typeof size === 'number' && full.width === full.height && size !== full.width && !ruleId.startsWith('saved:')) await resizeTo(size);
     const defs = defaultSettings();
     for (const [k, v] of Object.entries(session.settings ?? {})) if (k in defs && k !== 'running' && typeof v === typeof (defs as unknown as Record<string, unknown>)[k]) (s as unknown as Record<string, unknown>)[k] = v;
     s.reagent = Math.min(s.reagent, rule.reagents.length - 1);
