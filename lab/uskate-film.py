@@ -39,10 +39,12 @@ def splash(film, out, size=320, crop=0.62, every=2):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     for i, k in enumerate(range(0, j['frames'], every)):
-        g = Image.fromarray((np.flipud(v[k]) * 255).astype(np.uint8), 'L').resize((box * 3, box * 3), Image.BICUBIC)
+        # (in floats, straight to the final scale: 8-bit steps before scaling up left the glow's edge jagged)
+        big = round(size / crop)
+        g = Image.fromarray(np.flipud(v[k]).astype(np.float32), 'F').resize((big, big), Image.BICUBIC)
         g = g.rotate(turn, resample=Image.BICUBIC)
-        c, h = box * 3 / 2, box * 3 * crop / 2
-        a = np.asarray(g.crop((int(c - h), int(c - h), int(c + h), int(c + h))).resize((size, size), Image.LANCZOS), float) / 255
+        x0 = (big - size) // 2
+        a = np.clip(np.asarray(g.crop((x0, x0, x0 + size, x0 + size)), float), 0, 1)
         Image.fromarray(ramp(a), 'RGB').save(out / f'f{i:04d}.png')
     print(out, i + 1, 'frames')
 

@@ -18,6 +18,8 @@
       }
       #splash.gone { opacity: 0; pointer-events: none; }
       /* (its edge faded into the page, so the video's square never shows) */
+      /* (played even with reduced motion asked for: it's short, plays once and stops; Dan's KDE has animations off,
+         which Firefox passes on, and with it he only ever saw the end) */
       #splash .skate { width: 200px; height: 200px; display: block; background: #0b1020;
         -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent 100%); mask-image: radial-gradient(closest-side, #000 72%, transparent 100%); }
       #splash h1 { margin: 4px 0 0; font-size: 28px; letter-spacing: 0.04em; color: #ffd27a; font-weight: 700; }
@@ -28,14 +30,6 @@
   <body>
     <div id="splash">
       <video class="skate" src="/splash.mp4" poster="/splash-poster.webp" autoplay muted playsinline disablepictureinpicture aria-hidden="true"></video>
-      <script>
-        // (reduced motion: straight to its end, the three dots)
-        if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          const v = document.querySelector('#splash video');
-          v.removeAttribute('autoplay');
-          v.addEventListener('loadedmetadata', () => (v.currentTime = v.duration), { once: true });
-        }
-      </script>
       <h1>rdui</h1>
       <div class="sub">reaction-diffusion sandbox</div>
       <div class="msg">loading…</div>
