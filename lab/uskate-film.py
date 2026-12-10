@@ -2,6 +2,8 @@
 colours (holes glowing: navy → teal → amber → white), each turned so the way it travels is up.
 
     python3 lab/uskate-film.py IN_DIR OUT_DIR [size]
+    python3 lab/uskate-film.py --splash FILM.json OUT_DIR [size] [crop] [every]   (the app's splash: frames on the
+        page's navy, `crop` of the box across, every `every`th frame, as OUT_DIR/f0000.png… for ffmpeg)
 """
 import base64, json, math, sys
 from pathlib import Path
@@ -18,6 +20,33 @@ def ramp(v):
     return np.stack([np.interp(v, xs, cols[:, ch]) for ch in range(3)], -1).astype(np.uint8)
 
 
+def holes(j):
+    box, n = j['box'], j['frames']
+    b = np.frombuffer(base64.b64decode(j['b']), np.uint8).reshape(n, box, box).astype(float) / 255 * 0.45
+    bg = float(np.median(b))
+    return np.clip((bg - b) / (bg - b.min()), 0, 1) ** 0.8
+
+
+def turned(j):
+    tr = np.array(j['track'])
+    dx, dy = tr[-1] - tr[0]
+    return 90.0 - (math.degrees(math.atan2(dy, dx)) if math.hypot(dx, dy) > 3 else 90.0)
+
+
+def splash(film, out, size=320, crop=0.62, every=2):
+    j = json.loads(Path(film).read_text())
+    v, box, turn = holes(j), j['box'], turned(j)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    for i, k in enumerate(range(0, j['frames'], every)):
+        g = Image.fromarray((np.flipud(v[k]) * 255).astype(np.uint8), 'L').resize((box * 3, box * 3), Image.BICUBIC)
+        g = g.rotate(turn, resample=Image.BICUBIC)
+        c, h = box * 3 / 2, box * 3 * crop / 2
+        a = np.asarray(g.crop((int(c - h), int(c - h), int(c + h), int(c + h))).resize((size, size), Image.LANCZOS), float) / 255
+        Image.fromarray(ramp(a), 'RGB').save(out / f'f{i:04d}.png')
+    print(out, i + 1, 'frames')
+
+
 def main(src, dst, size=240):
     dst = Path(dst)
     dst.mkdir(parents=True, exist_ok=True)
@@ -25,10 +54,8 @@ def main(src, dst, size=240):
     for f in sorted(Path(src).glob('film-s*.json')):
         j = json.loads(f.read_text())
         box, n = j['box'], j['frames']
-        b = np.frombuffer(base64.b64decode(j['b']), np.uint8).reshape(n, box, box).astype(float) / 255 * 0.45
-        bg = float(np.median(b))
         # holes: b below the background, 0 at it, 1 at the deepest
-        v = np.clip((bg - b) / (bg - b.min()), 0, 1) ** 0.8
+        v = holes(j)
         tr = np.array(j['track'])
         dx, dy = tr[-1] - tr[0]
         dist = math.hypot(dx, dy)
@@ -52,4 +79,7 @@ def main(src, dst, size=240):
 
 
 if __name__ == '__main__':
+    if sys.argv[1] == '--splash':
+        splash(sys.argv[2], sys.argv[3], *(float(a) if '.' in a else int(a) for a in sys.argv[4:]))
+        sys.exit()
     main(sys.argv[1], sys.argv[2], *(int(a) for a in sys.argv[3:]))

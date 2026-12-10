@@ -15,7 +15,7 @@ function serviceWorker(icons: string[]): Plugin {
       // big files (Ready patterns with their running state, MBs each) stay out: cached when first opened
       const size = (f: (typeof bundle)[string]) => (f.type === 'chunk' ? f.code.length : f.source.length);
       const small = Object.keys(bundle).filter((k) => size(bundle[k]) <= 1_000_000);
-      const files = [...new Set(['./', 'manifest.webmanifest', 'splash.webp', ...icons, ...small])];
+      const files = [...new Set(['./', 'manifest.webmanifest', 'splash.mp4', 'splash-poster.webp', ...icons, ...small])];
       const source = `// Generated at build time (vite.config.ts): precache the whole app so it runs offline.
 const CACHE = 'rdui-${Date.now().toString(36)}';
 const FILES = ${JSON.stringify(files)};

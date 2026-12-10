@@ -2204,5 +2204,5 @@ init().catch((e) => {
   // (a failure while starting: said on the splash, rather than a splash gliding for ever)
   console.error(e);
   splash(`couldn't start: ${(e as Error)?.message ?? e} — try reloading`);
-  document.querySelector('#splash .skate')?.setAttribute('style', 'animation:none;opacity:.35');
+  document.querySelector('#splash .skate')?.setAttribute('style', 'opacity:.35');
 });

@@ -8,31 +8,34 @@
     <link rel="icon" href="/icon-192.png" />
     <title>rdui sandbox</title>
     <style>
-      /* the splash (Dan): a U-skate gliding, bright on dark, till the first frame; inline so it shows before the app's
-         code and styles have come down */
+      /* the splash (Dan): "hook and pair", a cluster found by lab/uskate-cluster.ts (seed 602), four U-skates dropped
+         in a tangle that comes apart into a hook and two dots and settles as three, bright on dark, played once till the
+         first frame; inline so it shows before the app's code and styles have come down */
       html, body { margin: 0; background: #0b1020; }
       #splash {
         position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center;
         gap: 6px; background: #0b1020; color: #cfd6e6; font: 14px system-ui, sans-serif; transition: opacity 0.6s;
       }
       #splash.gone { opacity: 0; pointer-events: none; }
-      #splash .skate { position: relative; width: 160px; height: 160px; animation: glide 3.2s ease-in-out infinite alternate; }
-      #splash .skate img { position: absolute; inset: 0; width: 100%; height: 100%; }
-      /* its wake: fainter copies behind (it heads left, open side trailing) */
-      #splash .skate img:nth-child(2) { transform: translateX(34px) scale(0.92); opacity: 0.22; filter: blur(2px); }
-      #splash .skate img:nth-child(3) { transform: translateX(66px) scale(0.84); opacity: 0.08; filter: blur(4px); }
-      #splash .skate img:first-child { animation: breathe 1.6s ease-in-out infinite alternate; z-index: 1; }
-      @keyframes glide { from { transform: translateX(30px); } to { transform: translateX(-30px); } }
-      @keyframes breathe { from { filter: brightness(0.9); } to { filter: brightness(1.25); } }
+      /* (its edge faded into the page, so the video's square never shows) */
+      #splash .skate { width: 200px; height: 200px; display: block; background: #0b1020;
+        -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent 100%); mask-image: radial-gradient(closest-side, #000 72%, transparent 100%); }
       #splash h1 { margin: 4px 0 0; font-size: 28px; letter-spacing: 0.04em; color: #ffd27a; font-weight: 700; }
       #splash .sub { color: #7f8aa3; }
       #splash .msg { margin-top: 10px; color: #19b3c4; min-height: 1.3em; text-align: center; max-width: 80vw; }
-      @media (prefers-reduced-motion: reduce) { #splash .skate, #splash .skate img { animation: none !important; } }
     </style>
   </head>
   <body>
     <div id="splash">
-      <div class="skate"><img src="/splash.webp" alt="" /><img src="/splash.webp" alt="" /><img src="/splash.webp" alt="" /></div>
+      <video class="skate" src="/splash.mp4" poster="/splash-poster.webp" autoplay muted playsinline disablepictureinpicture aria-hidden="true"></video>
+      <script>
+        // (reduced motion: straight to its end, the three dots)
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const v = document.querySelector('#splash video');
+          v.removeAttribute('autoplay');
+          v.addEventListener('loadedmetadata', () => (v.currentTime = v.duration), { once: true });
+        }
+      </script>
       <h1>rdui</h1>
       <div class="sub">reaction-diffusion sandbox</div>
       <div class="msg">loading…</div>
