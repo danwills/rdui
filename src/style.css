@@ -72,7 +72,7 @@ html, body {
 
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 6px; }
 /* the always-there buttons, a row to themselves under the title */
-.header-btns { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+.header-btns { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 3px; }
 h1.about-link { cursor: pointer; }
 h1 { font-size: 18px; margin: 0; letter-spacing: 0.04em; color: var(--accent); }
 .sub { color: var(--muted); }
@@ -241,8 +241,8 @@ footer { border-top: 1px solid var(--line); padding-top: 8px; }
 }
 #app.fill #viewport { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 0; }
 /* the header's icon buttons: a row of their own, roomy enough for a thumb */
-header button { padding: 2px 8px; font-size: 15px; }
-header button.narrow { padding: 2px 8px; }
+header button { padding: 1px 4px; font-size: 14px; min-width: 26px; }
+header button.narrow { padding: 1px 4px; min-width: 18px; }
 header button.narrow span { display: inline-block; transform: scaleX(0.5); margin: 0 -4px; }
 
 /* magnifier while dragging on the F/k pad (fkmap.ts) */
