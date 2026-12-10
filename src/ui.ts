@@ -1139,7 +1139,6 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   });
 
   const importBtn = button('Import…', actions.importRule, 'load a Ready formula pattern (.vti) or a saved rdui rule (.json)');
-  const browseBtn = button('🔍', () => actions.browse(), 'find a rule or scene: every one as thumbnails, with a find box (/)', true);
   // feature size: ¼–1 for any rule, up to 4 where the rule's diffusion is exact (stable at any size)
   // shown while a saved scene is loaded
   const deleteSceneBtn = button('Delete saved scene', actions.deleteSavedScene, 'remove the current ★ scene from this browser');
@@ -1149,9 +1148,11 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   ], actions.setFeatureSize);
 
   root.append(
-    el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, __BUILD__, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })), button('🎲', () => { s.palette = 7; actions.randomiseCustom(); }, 'new colours: randomise the custom palette (switching to it if another is showing)'), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
+    el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, __BUILD__, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
+      // (Dan: the always-there buttons on a row of their own, find among them)
+      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), button('🎲', () => { s.palette = 7; actions.randomiseCustom(); }, 'new colours: randomise the custom palette (switching to it if another is showing)'), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
       Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }),
-      button('◧', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns')),
+      button('◧', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns'))),
     section('Tool', toolRow, toolHint, wallBoxes,
       // past 80 by dragging on or typing: a brush bigger than the field covers all of it
       logSlider('radius', 'radius', 80, 1e6, () => defaultSettings().radius),
@@ -1160,7 +1161,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       select('shape', 'brushShape', () => [['free', 'freehand'], ['line', 'line (press, drag to the end)'], ['circle', 'circle (press the centre, drag out)']]).row,
       paintBody,
     ),
-    section('Rule', el('div', { class: 'rule-row' }, browseBtn, familySel, importBtn), el('div', { class: 'rule-row' }, ruleSel), el('div', { class: 'rule-row' }, sceneSel),
+    section('Rule', el('div', { class: 'rule-row' }, familySel, importBtn), el('div', { class: 'rule-row' }, ruleSel), el('div', { class: 'rule-row' }, sceneSel),
       checkbox('newest first', 'menuNewest', 'list each family\'s rules, and each rule\'s scenes, newest first (untick for oldest first)', fillRules), ruleBody),
     section('Simulation',
       el('div', { class: 'buttons' }, runBtn, button('Step', actions.stepOnce, '.'), button('Restart', actions.restart, 'start the rule or scene over from scratch: its own parameters, opening, paint and stamps (Reset keeps your parameters)'), button('Clear chem', actions.clearChemistry, 'C')),

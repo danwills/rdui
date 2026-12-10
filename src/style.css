@@ -68,7 +68,9 @@ html, body {
   padding: 12px 14px 20px;
 }
 
-header { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+/* the always-there buttons, a row to themselves under the title */
+.header-btns { flex: 1 0 100%; display: flex; gap: 4px; }
 h1.about-link { cursor: pointer; }
 h1 { font-size: 18px; margin: 0; letter-spacing: 0.04em; color: var(--accent); }
 .sub { color: var(--muted); }
@@ -214,9 +216,8 @@ footer { border-top: 1px solid var(--line); padding-top: 8px; }
   #app { flex-direction: column; }
   #stage { flex: 0 0 auto; height: min(100vw, 62vh); }
   #panel { width: 100%; flex: 1; min-height: 0; border-left: 0; border-top: 1px solid var(--line); }
-  /* the header on one line (the subtitle cut short rather than wrapping), the tabs spread along one row */
+  /* the tabs spread along one row */
   #panel header { align-items: center; }
-  #panel header .sub:not(.build) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
   #panel .tabs { flex-wrap: nowrap; }
   #panel .tabs button { flex: 1 1 auto; padding: 3px 4px; min-width: 0; }
 }
@@ -234,10 +235,9 @@ footer { border-top: 1px solid var(--line); padding-top: 8px; }
   #app.split #stage { grid-template-columns: 55% 45%; grid-template-rows: 100%; }
 }
 #app.fill #viewport { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 0; }
-/* the header's icon buttons sit close together: the header's gap before the first, 3px between the rest */
-header button { padding: 0 5px; font-size: 15px; }
-header button + button { margin-left: -5px; }
-header button.narrow { padding: 0 3px; }
+/* the header's icon buttons: a row of their own, roomy enough for a thumb */
+header button { padding: 2px 10px; font-size: 15px; }
+header button.narrow { padding: 2px 8px; }
 header button.narrow span { display: inline-block; transform: scaleX(0.5); margin: 0 -4px; }
 
 /* magnifier while dragging on the F/k pad (fkmap.ts) */
