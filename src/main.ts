@@ -1666,9 +1666,14 @@ async function init() {
         ax, ay, bx, by, mode: BrushMode.Sdf, radius: s.radius / cellScale, strength: 1, hardness: 1, paint: paintValues(),
         slot: names.indexOf(f), clear: up && f === 'reflect_d', base: up ? 1 : -1,
       });
-      // drawing adds the ticked kind of wall; cutting removes both kinds
+      // drawing adds the ticked kind of wall; cutting removes both kinds, and painted absorption too (Dan: Unwall did
+      // nothing to Soliton collisions' borders, which are gamma painted as sponges, not walls)
       if (up && field === 'trap_d') trapsDrawn = true;
-      return up ? [sdf(field)] : ['reflect_d', 'absorb_d', 'trap_d'].filter((f) => names.includes(f)).map(sdf);
+      const sponge: BrushStroke[] = !up && rule.paintable.includes('gamma') ? [{
+        ax, ay, bx, by, mode: BrushMode.Params, radius: s.radius / cellScale, strength: 1, hardness: s.hardness,
+        paint: rule.paintable.map((n) => (n === 'gamma' ? globals.gamma ?? 0 : -1e38)),
+      }] : [];
+      return up ? [sdf(field)] : [...['reflect_d', 'absorb_d', 'trap_d'].filter((f) => names.includes(f)).map(sdf), ...sponge];
     }
     // ordinary walls: sealed, or feeding (FFT rules' walls always feed: see isSealed in rule.ts)
     const fft = rule.laplacian === 'spectral' || rule.laplacian === 'spectral-exact';
@@ -1691,6 +1696,11 @@ async function init() {
   // (dev only, for lab/thumbs.mjs: the choice ids, and a still of the field as shown, as a WebP data URL)
   if (import.meta.env.DEV) Object.assign(window, {
     __rduiChoices: () => ruleChoices().map((c) => c.id),
+    // (a parameter's value at a cell, for lab checks of painting)
+    __rduiParamAt: async (name: string, x: number, y: number) => {
+      const slot = sim.layout.paramNames.indexOf(name), { params } = await sim.readRegion(x, y, 1, 1);
+      return slot < 0 ? null : params[slot];
+    },
     __rduiStill: async (size = 160) => {
       const b = await renderStill(device, sim, viewOptions(), size);
       return await new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.readAsDataURL(b); });
