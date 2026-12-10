@@ -26,7 +26,7 @@ import ADDED from './added.json';
 import { noGpuPage, softwareAdapter, softwareGpuNote } from './gpuhelp';
 import { startAnalysis } from './analysis';
 import { viewColour } from './palettes';
-import { STARTER_STAMPS, boostStamp, compositeOnto, stampBackground } from './stamps';
+import { STARTER_STAMPS, boostStamp, compositeOnto, stampBackground, makeSoliton, solitonSizes } from './stamps';
 
 /** An OKLCH colour (lightness 0-1, chroma, hue in turns) as sRGB 0-1, scaled down to fit if it's out of gamut. */
 function oklchToRgb(L: number, C: number, h: number): [number, number, number] {
@@ -1333,12 +1333,17 @@ async function init() {
 
   // --- stamp placement helpers: transform, then remap into the current layout by name
   let ghostCache: { key: string; stamp: Stamp; image: HTMLCanvasElement; state: Float32Array; params: Float32Array } | null = null;
+  // (the soliton maker's, when it's on and its solitons fit the rule: made to order, its heading its own turn)
+  const makerOn = () => s.solitonMaker && solitonSizes().some((z) => z.stamp.reagents.join() === rule.reagents.join());
   function placedStamp() {
-    const base = stamps.get(s.stampId);
-    if (!base) return null;
-    const key = `${base.id}:${s.stampRot}:${s.stampFlip}:${s.reagent}`;
+    const maker = makerOn();
+    const base = maker ? null : stamps.get(s.stampId);
+    if (!maker && !base) return null;
+    const key = maker ? `maker:${s.solSize}:${s.solSpeed}:${s.solPhase}:${s.solHeading}:${s.reagent}` : `${base!.id}:${s.stampRot}:${s.stampFlip}:${s.reagent}`;
     if (ghostCache?.key !== key) {
-      const stamp = transformStamp(base, { rot: s.stampRot, flip: s.stampFlip });
+      const made = maker ? makeSoliton(s.solSize, s.solSpeed, s.solPhase, s.solHeading) : null;
+      if (maker && !made) return null;
+      const stamp = made ?? transformStamp(base!, { rot: s.stampRot, flip: s.stampFlip });
       const f = remapField(stamp, stamp.w * stamp.h);
       ghostCache = { key, stamp, image: stampThumbnail(stamp, Math.max(stamp.w, stamp.h), rule.reagents[s.reagent]), ...f };
     }
@@ -1937,6 +1942,8 @@ async function init() {
     else if (e.key === 'c') sim.clearChemistry();
     else if (e.key === 'v') s.reagent = (s.reagent + 1) % n;
     else if (e.key === 't') s.tint = s.tint + 1 >= n ? -1 : s.tint + 1;
+    else if (e.key === 'q' && makerOn()) s.solHeading = (s.solHeading + 15) % 360;
+    else if (e.key === 'e' && makerOn()) s.solHeading = (s.solHeading + 345) % 360;
     else if (e.key === 'q') s.stampRot = (s.stampRot + 3) % 4;
     else if (e.key === 'e') s.stampRot = (s.stampRot + 1) % 4;
     else if (e.key === 'x') s.stampFlip = !s.stampFlip;

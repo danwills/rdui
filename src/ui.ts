@@ -6,6 +6,7 @@ import type { CustomChannel } from './sim';
 import { PALETTES, paletteCss } from './palettes';
 import { ladder, onLadderClaim } from './ladder';
 import { openColourPicker } from './colourpick';
+import { solitonSizes } from './stamps';
 
 export type Tool = 'seed' | 'erase' | 'params' | 'wall' | 'unwall' | 'smooth' | 'push' | 'capture' | 'stamp' | 'probe';
 
@@ -107,6 +108,13 @@ export interface Settings {
   placeChem: boolean;
   /** List stamps captured in other rules (other reagents) too. */
   showAllStamps: boolean;
+  /** The Stamp tool's soliton maker (stamps.ts makeSoliton), on rules the starter solitons fit: size (lightest 0),
+   * speed (k, radians of phase per cell), phase (in π) and heading (degrees, anticlockwise from east). */
+  solitonMaker: boolean;
+  solSize: number;
+  solSpeed: number;
+  solPhase: number;
+  solHeading: number;
 }
 
 export interface Actions {
@@ -259,6 +267,11 @@ export function defaultSettings(): Settings {
     stampId: null,
     stampRot: 0,
     stampFlip: false,
+    solitonMaker: false,
+    solSize: 4,
+    solSpeed: 0.15,
+    solPhase: 0,
+    solHeading: 0,
     placeParams: false, // stamps place chemistry only unless asked: no hidden painting
     placeChem: true,
     showAllStamps: false,
@@ -565,7 +578,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     return el('div', { class: 'steps-box' }, row, el('div', { class: 'buttons' }, afap, fps));
   }
 
-  function checkbox(label: string, key: 'ruleSpeed' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showParamMix' | 'showStats' | 'customWander' | 'customTrueColours' | 'autoBright', title: string, then?: () => void) {
+  function checkbox(label: string, key: 'ruleSpeed' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showParamMix' | 'showStats' | 'customWander' | 'customTrueColours' | 'autoBright' | 'solitonMaker', title: string, then?: () => void) {
     const input = el('input', { type: 'checkbox' });
     input.addEventListener('change', () => { s[key] = input.checked; then?.(); });
     syncers.push(() => (input.checked = s[key]));
@@ -1253,7 +1266,29 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     const sub = el('div', { class: 'subsection' }, el('h3', {}, part), ...sec.childNodes);
     if (part === 'Stamps') {
       toolHint.after(sub);
-      syncers.push(() => (sub.style.display = s.tool === 'stamp' || s.tool === 'capture' ? '' : 'none'));
+      // the soliton maker, over the stamps, with the Stamp tool on a rule its solitons fit (the stamps hide while it's on)
+      const sizes = solitonSizes();
+      const sizeSel = el('select', {}, ...sizes.map((z, i) => el('option', { value: String(i) }, z.label))) as HTMLSelectElement;
+      sizeSel.addEventListener('change', () => { s.solSize = Number(sizeSel.value); sync(); });
+      syncers.push(() => (sizeSel.value = String(Math.min(s.solSize, sizes.length - 1))));
+      const speedOut = el('span', { class: 'hint' });
+      syncers.push(() => (speedOut.textContent = `${(0.288 * s.solSpeed).toFixed(3)} cells/step at the default timestep`));
+      const maker = el('div', { class: 'subsection soliton-maker' },
+        checkbox('soliton maker', 'solitonMaker', 'stamp a soliton made to order: its size, speed, phase and heading set here (Q/E turn the heading 15°), rather than one of the fixed stamps'),
+        el('div', { class: 'maker-body' },
+          el('label', { class: 'row' }, el('span', {}, 'Size'), sizeSel),
+          slider('speed', 'solSpeed', 0, 1.2, 0.01, 2), speedOut,
+          slider('heading', 'solHeading', 0, 360, 1, 0),
+          slider('phase (π)', 'solPhase', 0, 2, 0.01, 2)));
+      const fitsRule = () => { const r = rc.rule().reagents.join(); return sizes.some((z) => z.stamp.reagents.join() === r); };
+      sub.before(maker);
+      syncers.push(() => {
+        const on = s.tool === 'stamp' && fitsRule();
+        maker.style.display = on ? '' : 'none';
+        (maker.querySelector('.maker-body') as HTMLElement).style.display = s.solitonMaker ? '' : 'none';
+        if (on && s.solitonMaker) sub.style.display = 'none';
+      });
+      syncers.push(() => (sub.style.display = (s.tool === 'stamp' && !(s.solitonMaker && fitsRule())) || s.tool === 'capture' ? '' : 'none'));
     } else host.append(sub);
     sec.remove();
   }

@@ -441,3 +441,28 @@ export class StampLibrary {
     this.onChange?.();
   }
 }
+
+// --- the soliton maker (Dan: the starters' speeds, sizes and phases are a big matrix: dial them instead): the Stamp tool's
+// soliton mode builds a starter soliton at any size, speed, phase and heading as it's placed
+
+let sizes: { label: string; stamp: Stamp; power: number }[] | null = null;
+/** The starter solitons' still phase-0 stamps, lightest first, with a label each. */
+export function solitonSizes() {
+  sizes ??= STARTER_STAMPS.filter((s) => /^nls-soliton(-\w+)?-0-still$/.test(s.id)).map((stamp) => {
+    const S4 = stamp.S * 4, p = stamp.reagents.indexOf('p'), q = stamp.reagents.indexOf('q');
+    let power = 0;
+    for (let i = 0; i < stamp.w * stamp.h; i++) power += stamp.state[i * S4 + p] ** 2 + stamp.state[i * S4 + q] ** 2;
+    const label = stamp.id.match(/^nls-soliton-(\w+)-0-still$/)?.[1] ?? 'standard';
+    return { label, stamp, power };
+  }).sort((a, b) => a.power - b.power);
+  return sizes;
+}
+/** A starter soliton (size: index into solitonSizes) kicked k radians of phase per cell towards `heading` degrees
+ * (0 east, 90 up the screen, anticlockwise), at `phase` (in π). */
+export function makeSoliton(size: number, k: number, phase: number, heading: number): Stamp | null {
+  const all = solitonSizes(), sz = all[Math.max(0, Math.min(all.length - 1, Math.round(size)))];
+  if (!sz) return null;
+  const a = (heading * Math.PI) / 180;
+  // (a stamp's rows run up the screen, so +y is up)
+  return boostStamp(sz.stamp, phase * Math.PI, k * Math.cos(a), k * Math.sin(a), 'soliton-maker', `${sz.label} soliton · k ${k.toFixed(2)} · ${heading.toFixed(0)}° · phase ${phase.toFixed(2)}π`);
+}
