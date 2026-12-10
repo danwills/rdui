@@ -132,6 +132,14 @@ export interface Actions {
   collection(): void;
   /** Every rule and scene as thumbnails, with a find box (picker.ts). */
   browse(query?: string): void;
+  /** Undo and redo (main.ts): the rule, its parameters and the view as they were before a change. */
+  undo(): void;
+  redo(): void;
+  canUndo(): [boolean, boolean];
+  /** Low and high (and the tint's) fitted to the shown reagent's spread in the field. */
+  fitView(): void;
+  /** 🎨: fit every custom channel's range, then new colours. */
+  customColours(): void;
   /** 🎲: roll what the dice's menu has ticked (new colours alone till it's changed); `menu`: ask first (dice.ts). */
   dice(menu?: boolean): void;
   /** The view now as the picker's thumbnail for the running rule or scene. */
@@ -1058,7 +1066,9 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     slider('hue shape', 'hueShape', 0.1, 4, 0.01, 2),
     slider('hue offset', 'hueOffset', 0, 1, 0.01, 2));
   // the shown reagent and its range: not for custom (each reagent has its own there)
-  const showRows = el('div', {}, viewReagent.row, rangeRow('low', 'low', [-1, 1]), rangeRow('high', 'high', [-1, 2]));
+  const showRows = el('div', {}, viewReagent.row, rangeRow('low', 'low', [-1, 1]), rangeRow('high', 'high', [-1, 2]),
+    // (Dan: a fit here too, as the custom palette has)
+    el('div', { class: 'buttons' }, button('Fit', () => actions.fitView(), 'low and high (and the tint\'s, if one\'s on) set to the field\'s own spread of the reagent shown: its 1st to 99th percentile')));
   syncers.push(() => {
     showRows.style.display = s.palette === 7 ? 'none' : '';
     const fleck = s.palette === 5 || s.palette === 6;
@@ -1090,7 +1100,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       slider('contrast', 'customContrast', 0.5, 3, 0.01, 2, undefined, () => rc.rule().view.customContrast ?? 1.2),
       slider('saturation', 'customSaturation', 0, 3, 0.01, 2, undefined, () => rc.rule().view.customSaturation ?? 1),
       slider('brightness', 'brightness', 0.05, 4, 0.01, 2, actions.brightnessChanged),
-      checkbox('auto brightness', 'autoBright', 'brighten each new rule or scene by itself, a few seconds in and as it grows, till its brightest parts are near full (never darker than 1; moving brightness stops it for that one)', actions.autoBrightChanged));
+      checkbox('auto brightness', 'autoBright', 'set each new rule or scene\'s brightness by itself, a few seconds in and as it grows: brightened till its brightest parts are near full, or dimmed (to 0.4 at most) when most of it is bright; moving brightness stops it for that one', actions.autoBrightChanged));
   let customKey = '';
   // (shown while any reagent is soloed)
   const soloOff = button('no solo', () => { s.custom.forEach((c) => delete c.solo); customRefresh(); }, 'untick every solo: back to all the reagents switched on');
@@ -1142,6 +1152,21 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     customRefresh();
   });
 
+  // 🎨 (Dan): new custom colours with the ranges fitted to the field, shown only while the custom palette is
+  function paintButton() {
+    const b = button('🎨', () => actions.customColours(), 'new custom colours, each reagent\'s range fitted to the field first (custom palette only)', true);
+    syncers.push(() => (b.style.display = s.palette === 7 ? '' : 'none'));
+    return b;
+  }
+  // ↶ ↷, after 🎲 (greyed when there's nothing to go back or forward to)
+  function undoButtons() {
+    const u = button('↶', () => actions.undo(), 'undo: the rule, its parameters and the view as they were before the last change (a roll, a rule picked, a slider…) · Ctrl+Z', true);
+    const r = button('↷', () => actions.redo(), 'redo · Ctrl+Shift+Z', true);
+    u.classList.add('undo-btns');
+    r.classList.add('undo-btns');
+    syncers.push(() => { const [a, b] = actions.canUndo(); u.disabled = !a; r.disabled = !b; });
+    return [u, r];
+  }
   // 🎲: a tap rolls; a double-click or long-press opens the menu of what to roll (Dan). (A tap waits out a double-click's
   // 250 ms, so a double doesn't roll twice first.)
   function diceButton() {
@@ -1173,7 +1198,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   root.append(
     el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, __BUILD__, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
       // (Dan: the always-there buttons on a row of their own, find among them)
-      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
+      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
       Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }),
       button('◧', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns'))),
     section('Tool', toolRow, toolHint, wallBoxes,

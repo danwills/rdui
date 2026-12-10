@@ -243,6 +243,13 @@ async function init() {
   // meet in phase must all start on the same step (one frame apart is ~30° of phase for a standard soliton)
   let settingUp = false;
 
+  // (undo's history, main.ts "undo and redo" below: here, as the panel asks after it while it's built)
+  interface Checkpoint { ruleId: string; settings: string; globals: Record<string, number>; field?: { state: Float32Array; params: Float32Array; width: number; height: number } }
+  const undos: Checkpoint[] = [], redos: Checkpoint[] = [];
+  const UNDO_MAX = 40, UNDO_FIELDS = 4;
+  // (not undone: whether it's running, and the tool in hand)
+  const NOT_UNDONE = new Set(['running', 'tool']);
+  let undoing = false;
   const userRules = new UserRules();
   const savedScenes = new SavedScenes();
   await savedScenes.load();
@@ -562,6 +569,7 @@ async function init() {
   /** The field at size², started over (a scene set up again at that size). */
   async function resizeTo(size: number) {
     if (ruleId.startsWith('saved:')) return selectRule(ruleId);
+    await checkpoint(true);
     const done = loading(`${size}²`);
     try {
       await (ruleId.startsWith('scene:') ? loadScene(ruleId, SCENES.find((x) => x.id === ruleId.slice(6))!.scene, { width: size, height: size })
@@ -910,6 +918,7 @@ async function init() {
     // a rule with just one scene opens as that scene (most only start properly as their scene sets them up)
     const only = id.startsWith('builtin:') ? SCENES.filter((x) => x.scene.rule === id) : [];
     if (only.length === 1) id = `scene:${only[0].id}`;
+    await checkpoint(true);
     const done = loading(ruleChoices().find((c) => c.id === id)?.label);
     try {
       if (id.startsWith('scene:')) {
@@ -1097,6 +1106,19 @@ async function init() {
     browse: (query) => openBrowse(query),
     brightnessChanged: () => { autoBrightRun++; },
     thumbnail: () => void makeThumb(),
+    fitView: () => void (async () => {
+      await checkpoint();
+      const v = await reagentSamples((r) => r === s.reagent || r === s.tint);
+      const pct = (x: Float32Array): [number, number] | null => x.length ? [x[Math.floor(x.length * 0.01)], x[Math.floor(x.length * 0.99)]] : null;
+      const a = pct(v[s.reagent]), t = s.tint >= 0 ? pct(v[s.tint]) : null;
+      if (a && a[1] - a[0] > 1e-9) [s.low, s.high] = a;
+      if (t && t[1] - t[0] > 1e-9) [s.tintLow, s.tintHigh] = t;
+      ui.sync();
+    })(),
+    customColours: () => void (async () => { await checkpoint(); await fitCustom(); await randomiseCustom(false); })(),
+    undo: () => undo(),
+    redo: () => redo(),
+    canUndo: () => [undos.length > 0, redos.length > 0],
     dice: (menu) => (menu ? openDiceMenu((o) => void rollDice(o)) : void rollDice(diceOptions())),
     autoBrightChanged: () => { if (s.autoBright) startAutoBright(); else autoBrightRun++; },
     fitFleckRange: () => void fitFleckRange(),
@@ -1677,14 +1699,17 @@ async function init() {
 
   // --- auto-brightness (Dan: things often come up too dark): a few seconds after a new rule or scene starts, and again as
   // it grows, the field is drawn small at brightness 1 and the brightness set so its brightest parts (the top 0.3%)
-  // come near full: never under 1, and not so far that the middle of the picture passes half (a few bright spots on a
+  // come near full: never under 1 (unless the middle of the picture is already bright, past 0.55: then down till it's
+  // 0.55, to 0.4 at the least), and not so far that the middle of the picture passes half (a few bright spots on a
   // dark ground stay on a dark ground). Moving the slider, or another rule, ends the run (autoBrightRun moves on).
   let autoBrightRun = 0, brightFade = 0;
   function startAutoBright() {
     const run = ++autoBrightRun;
     if (!s.autoBright) return;
     s.brightness = 1;
-    for (const ms of [2500, 6000, 12000]) setTimeout(() => void measureBright(run), ms);
+    // (on through the first minute: a pattern that grows from nearly nothing, as KSE's does, came up blown out when
+    // judged only while it was nearly empty)
+    for (const ms of [2500, 6000, 12000, 20000, 30000, 45000, 60000]) setTimeout(() => void measureBright(run), ms);
   }
   async function measureBright(run: number) {
     if (run !== autoBrightRun || !s.autoBright) return;
@@ -1699,7 +1724,11 @@ async function init() {
     for (let i = 0; i < px.data.length; i += 4) l.push((0.2126 * px.data[i] + 0.7152 * px.data[i + 1] + 0.0722 * px.data[i + 2]) / 255);
     l.sort((a, b) => a - b);
     const top = l[Math.floor(l.length * 0.997)], mid = l[Math.floor(l.length / 2)];
-    const b = Math.max(1, Math.min(4, 0.9 / Math.max(top, 0.01), mid > 0.01 ? 0.5 / mid : 4));
+    // (nothing much there yet: nothing to judge by)
+    if (top < 0.04) return;
+    // (and down, from 1 to 0.4, when the middle of the picture is bright: Dan, KSE plain came up far too bright)
+    const up = Math.max(1, Math.min(4, 0.9 / Math.max(top, 0.01), mid > 0.01 ? 0.5 / mid : 4));
+    const b = mid > 0.55 ? Math.max(0.4, 0.55 / mid) : up;
     // (Dan: faded over most of a second rather than snapped; moving the slider or another rule stops it where it is)
     const from = s.brightness, t0 = performance.now(), fade = ++brightFade;
     const tick = (now: number) => {
@@ -1712,8 +1741,82 @@ async function init() {
     requestAnimationFrame(tick);
   }
 
+  // --- undo and redo (Dan: undo a roll, and more generally): a checkpoint is the rule, its parameters and the view's
+  // settings, taken before a roll, a rule or scene picked, a resize, or any change made in the panel (a gesture's first
+  // input). Those that start the field over keep the field too, so undoing them brings back what was showing; only the
+  // newest few keep theirs (fields are big). Painting on the field isn't undone (yet).
+  const snapshot = (): Checkpoint => ({
+    ruleId, globals: { ...globals },
+    settings: JSON.stringify(Object.fromEntries(Object.entries(s).filter(([k]) => !NOT_UNDONE.has(k)))),
+  });
+  const same = (a: Checkpoint, b: Checkpoint) => a.ruleId === b.ruleId && a.settings === b.settings && JSON.stringify(a.globals) === JSON.stringify(b.globals);
+  async function withField(c: Checkpoint) {
+    const { state, params } = await sim.readRegion(0, 0, sim.width, sim.height);
+    c.field = { state, params, width: sim.width, height: sim.height };
+  }
+  function push(stack: Checkpoint[], c: Checkpoint) {
+    const top = stack[stack.length - 1];
+    // (the same as the last: just its field, if it hadn't one)
+    if (top && same(top, c)) { top.field ??= c.field; return; }
+    stack.push(c);
+    if (stack.length > UNDO_MAX) stack.shift();
+    stack.slice(0, -UNDO_FIELDS).forEach((x) => delete x.field);
+  }
+  /** Remember how things are, before a change (`field`: the field too, for a change that starts it over). */
+  async function checkpoint(field = false, c = snapshot()) {
+    if (undoing) return;
+    if (field) await withField(c);
+    push(undos, c);
+    redos.length = 0;
+    ui.sync();
+  }
+  // any change made in the panel or the header: the state as the gesture began (a press, a key), taken at its first input
+  let before: Checkpoint | null = null;
+  const inPanel = (t: EventTarget | null) => t instanceof Element && !!t.closest('#panel') && !t.closest('.undo-btns');
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, (e) => { if (inPanel(e.target)) before = snapshot(); }, true);
+  for (const type of ['input', 'change']) document.addEventListener(type, (e) => {
+    if (!before || !inPanel(e.target)) return;
+    const c = before;
+    before = null;
+    void checkpoint(false, c);
+  }, true);
+  async function stepHistory(from: Checkpoint[], to: Checkpoint[]) {
+    const now = snapshot();
+    // (skip any that are how things are now)
+    while (from.length && same(from[from.length - 1], now) && !from[from.length - 1].field) from.pop();
+    const c = from.pop();
+    if (!c || undoing) return;
+    undoing = true;
+    try {
+      // where we are, to come back to (with the field, if going there starts it over)
+      if (c.field || c.ruleId !== ruleId) await withField(now);
+      push(to, now);
+      const was = JSON.parse(c.settings) as Partial<Settings>;
+      if (c.ruleId !== ruleId) await selectRule(c.ruleId);
+      // (its size: the field's, else the grid it was set to)
+      const size = c.field ? (c.field.width === c.field.height ? c.field.width : 0) : was.gridSize ?? 0;
+      const resize = c.field ? c.field.width !== sim.width || c.field.height !== sim.height : size !== full.width;
+      if (size && resize) await resizeTo(size);
+      if (c.field && c.field.width === sim.width && c.field.height === sim.height) sim.load(c.field.state, c.field.params);
+      Object.assign(s, structuredClone(was));
+      globals = { ...c.globals };
+      for (const [k, v] of Object.entries(globals)) sim.setGlobal(k, v);
+      cellScale = 1 / s.featureSize;
+      sim.setCellScale(cellScale);
+      // (what loading the rule set going is undone too: its random colours, its fit, its brightness)
+      settle = null; fits = []; customAutoRandomise = false; autoBrightRun++;
+      ui.rebuildRule();
+      ui.sync();
+    } finally {
+      undoing = false;
+    }
+  }
+  const undo = () => void stepHistory(undos, redos);
+  const redo = () => void stepHistory(redos, undos);
+
   // --- 🎲: what the dice's menu ticks (dice.ts), in order: a rule or scene, its parameters, the palette, colours, grading
   async function rollDice(o: DiceOptions) {
+    await checkpoint(true);
     const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
     let fresh = false;
@@ -1738,6 +1841,17 @@ async function init() {
     if (o.grade) { s.customGamma = rnd(0.6, 2.6); s.customContrast = rnd(0.9, 1.6); s.customSaturation = rnd(0.7, 1.6); }
     if (o.colours) {
       if (!o.palette) s.palette = 7;
+      const style = o.style === 'either' ? pick(['soft', 'clip'] as const) : o.style;
+      if (style !== 'keep' && style !== s.customStyle) {
+        s.customStyle = style;
+        // (back to the rule's grading for soft, as the View tab's style menu does; clip sets its own)
+        if (style === 'soft') {
+          s.customContrast = rule.view.customContrast ?? 1.2;
+          s.customSaturation = rule.view.customSaturation ?? 1;
+          s.customGamma = rule.view.customGamma ?? 2;
+          s.customHeadroom = rule.view.customHeadroom ?? 0.25;
+        }
+      }
       if (s.palette === 7) await randomiseCustom();
     }
     if (o.restart && !fresh) restart();
@@ -1792,7 +1906,9 @@ async function init() {
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     if (e.ctrlKey || e.metaKey) {
-      if (e.key === 's') saveField();
+      if (e.key === 'z' && !e.shiftKey) undo();
+      else if (e.key === 'Z' || e.key === 'y' || (e.key === 'z' && e.shiftKey)) redo();
+      else if (e.key === 's') saveField();
       else if (e.key === 'o') loadField();
       else return;
       e.preventDefault();
@@ -2029,6 +2145,10 @@ async function init() {
     ui.rebuildRule();
     ui.sync();
   }
+  // (loading at startup isn't a change to undo)
+  undos.length = 0;
+  redos.length = 0;
+  ui.sync();
   requestAnimationFrame(frame);
 }
 
