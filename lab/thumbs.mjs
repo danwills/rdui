@@ -19,18 +19,21 @@ const thumbName = (id) => `${id.replace(/[^\w.-]+/g, '_')}.webp`;
 const server = await createServer({ root, logLevel: 'error', server: { port: 0, hmr: false, watch: null } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
-const browser = await puppeteer.launch({
+const launch = () => puppeteer.launch({
   executablePath: process.env.CHROME ?? '/usr/bin/google-chrome-stable',
   headless: 'new',
   protocolTimeout: 0,
   args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--disable-vulkan-surface'],
 });
+let browser = await launch();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 try {
   let page;
-  // a new tab (a lost GPU device can leave the last one waiting on the GPU for ever)
-  async function newPage() {
+  // a new tab (a lost GPU device can leave the last one waiting on the GPU for ever); after a failure, a new browser too
+  // (once its GPU process is gone, every tab after fails)
+  async function newPage(fresh = false) {
     await page?.close().catch(() => {});
+    if (fresh) { await browser.close().catch(() => {}); browser = await launch(); }
     page = await browser.newPage();
     // (a viewport, or the headless canvas loses its device at startup)
     await page.setViewport({ width: 1300, height: 950 });
@@ -62,7 +65,7 @@ try {
         console.log(`${i + 1}/${ids.length} ${id}  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
         break;
       } catch (e) {
-        await newPage();
+        await newPage(true);
         if (tries < 2) continue;
         failed++;
         console.log(`${i + 1}/${ids.length} ${id}  FAILED: ${e.message}`);
