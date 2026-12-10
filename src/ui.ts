@@ -132,6 +132,8 @@ export interface Actions {
   collection(): void;
   /** Every rule and scene as thumbnails, with a find box (picker.ts). */
   browse(query?: string): void;
+  /** 🎲: roll what the dice's menu has ticked (new colours alone till it's changed); `menu`: ask first (dice.ts). */
+  dice(menu?: boolean): void;
   /** The view now as the picker's thumbnail for the running rule or scene. */
   thumbnail(): void;
   /** The brightness slider moved by hand: auto-brightness leaves this rule alone. */
@@ -1140,6 +1142,24 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     customRefresh();
   });
 
+  // 🎲: a tap rolls; a double-click or long-press opens the menu of what to roll (Dan). (A tap waits out a double-click's
+  // 250 ms, so a double doesn't roll twice first.)
+  function diceButton() {
+    const b = el('button', { title: 'roll the dice: new colours, or whatever its menu has ticked · double-click or long-press: choose what to randomise' }, '🎲');
+    let tap = 0, press = 0, pressed = false;
+    b.addEventListener('pointerdown', () => {
+      pressed = false;
+      press = window.setTimeout(() => { pressed = true; clearTimeout(tap); tap = 0; actions.dice(true); }, 500);
+    });
+    for (const t of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(t, () => clearTimeout(press));
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      if (pressed) { pressed = false; return; }
+      if (tap) { clearTimeout(tap); tap = 0; actions.dice(true); return; }
+      tap = window.setTimeout(() => { tap = 0; actions.dice(); }, 250);
+    });
+    return b;
+  }
   const thumbBtn = button('📷', () => actions.thumbnail(), 'make this the picker\'s thumbnail for the rule or scene running: the view as it is now, kept in this browser and downloaded too (for public/thumbs, to ship with rdui)');
   const importBtn = button('Import…', actions.importRule, 'load a Ready formula pattern (.vti) or a saved rdui rule (.json)');
   // feature size: ¼–1 for any rule, up to 4 where the rule's diffusion is exact (stable at any size)
@@ -1153,7 +1173,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   root.append(
     el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, __BUILD__, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
       // (Dan: the always-there buttons on a row of their own, find among them)
-      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), button('🎲', () => { s.palette = 7; actions.randomiseCustom(); }, 'new colours: randomise the custom palette (switching to it if another is showing)'), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
+      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
       Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }),
       button('◧', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns'))),
     section('Tool', toolRow, toolHint, wallBoxes,

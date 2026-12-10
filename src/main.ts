@@ -20,6 +20,8 @@ import { SavedScenes } from './saved-scenes';
 import { openExplorerPanel } from './explorer';
 import { openCollection, presetImport } from './collection';
 import { openPicker, thumbName } from './picker';
+import { openDiceMenu, diceOptions, type DiceOptions } from './dice';
+import { PALETTES } from './palettes';
 import ADDED from './added.json';
 import { noGpuPage, softwareAdapter, softwareGpuNote } from './gpuhelp';
 import { startAnalysis } from './analysis';
@@ -1095,6 +1097,7 @@ async function init() {
     browse: (query) => openBrowse(query),
     brightnessChanged: () => { autoBrightRun++; },
     thumbnail: () => void makeThumb(),
+    dice: (menu) => (menu ? openDiceMenu((o) => void rollDice(o)) : void rollDice(diceOptions())),
     autoBrightChanged: () => { if (s.autoBright) startAutoBright(); else autoBrightRun++; },
     fitFleckRange: () => void fitFleckRange(),
     fitCustom: (only?: number) => void fitCustom(only),
@@ -1707,6 +1710,38 @@ async function init() {
       if (u < 1) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+  }
+
+  // --- 🎲: what the dice's menu ticks (dice.ts), in order: a rule or scene, its parameters, the palette, colours, grading
+  async function rollDice(o: DiceOptions) {
+    const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    let fresh = false;
+    if (o.rule) {
+      const all = ruleChoices().filter((c) => c.id !== 'collection' && c.id !== ruleId);
+      const fam = all.find((c) => c.id === ruleId)?.group ?? ruleChoices().find((c) => c.id === ruleId)?.group;
+      const pool = o.ruleScope === 'family' ? all.filter((c) => c.group === fam) : all;
+      const next = pick(pool.length ? pool : all);
+      if (next) { await selectRule(next.id); fresh = true; }
+    }
+    if (o.params) {
+      for (const p of rule.params) {
+        if (p.distance || p.name === 'timestep' || !(p.name in globals)) continue;
+        const v = Math.min(p.max, Math.max(p.min, globals[p.name] + (Math.random() * 2 - 1) * o.amount * (p.max - p.min)));
+        globals[p.name] = v;
+        sim.setGlobal(p.name, v);
+      }
+      ui.rebuildRule();
+    }
+    // (not the fleck palettes: they want three particular reagents)
+    if (o.palette) s.palette = pick(PALETTES.filter((p) => p.id !== 5 && p.id !== 6)).id;
+    if (o.grade) { s.customGamma = rnd(0.6, 2.6); s.customContrast = rnd(0.9, 1.6); s.customSaturation = rnd(0.7, 1.6); }
+    if (o.colours) {
+      if (!o.palette) s.palette = 7;
+      if (s.palette === 7) await randomiseCustom();
+    }
+    if (o.restart && !fresh) restart();
+    ui.sync();
   }
 
   // --- 📷: the view now as the picker's thumbnail for what's running (Dan: to make thumbs for some things), kept in this

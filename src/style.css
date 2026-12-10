@@ -434,3 +434,18 @@ dialog.about form { text-align: right; margin-top: 12px; }
 .loading-name { color: var(--text); font-size: 13px; text-align: center; }
 .loading-name:empty { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* the dice's menu (dice.ts) */
+dialog.dice h2 { margin: 0 0 10px; font-size: 16px; }
+.dice-opt { padding: 7px 0; border-top: 1px solid var(--line); }
+.dice-opt label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.dice-opt input[type='checkbox'] { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
+.dice-opt b { display: block; font-weight: 600; }
+.dice-opt small { color: var(--muted); }
+.dice-opt select, .dice-amount { margin: 6px 0 0 30px; }
+.dice-amount { display: flex; gap: 8px; align-items: center; }
+.dice-amount input { flex: 1; }
+.dice-amount output { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.dice-foot { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.dice-foot .hint { flex: 1; margin: 0; font-size: 12px; }
+.dice-go { font-size: 44px; line-height: 1; padding: 8px 14px; border-color: var(--accent); }
