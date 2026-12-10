@@ -17,10 +17,14 @@ export interface PickerEnv {
   select: (id: string) => void;
   /** Start with this typed in (the `/` key's character, say). */
   query?: string;
+  /** When a choice came into rdui (unix seconds: lab/added.mjs), for sorting newest or oldest first. */
+  added?: (id: string) => number;
   /** Choices only finding shows (fetched once, at the first letter typed), each with its own thumbnail (or none). */
   more?: () => Promise<(RuleChoice & { thumb: string | null; extra?: string; sub?: string })[]>;
 }
 
+type Sort = 'usual' | 'newest' | 'oldest' | 'az';
+const SORT_KEY = 'rdui-picker-sort';
 const THUMBS = `${import.meta.env.BASE_URL}thumbs/`;
 /** A choice id as a file name: "builtin:12" → "builtin_12", "scene:gs-worms" → "scene_gs-worms". */
 export const thumbName = (id: string) => `${id.replace(/[^\w.-]+/g, '_')}.webp`;
@@ -37,7 +41,11 @@ const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>
 export function openPicker(env: PickerEnv) {
   const all = env.choices();
   const byId = new Map(all.map((c) => [c.id, c]));
-  interface Item { c: RuleChoice; order: number; parent: string; desc: string; name: string; hay: string; thumb?: string | null }
+  interface Item { c: RuleChoice; order: number; parent: string; desc: string; name: string; hay: string; thumb?: string | null; when?: number }
+  const when = (i: Item) => (i.when ??= env.added?.(i.c.id) ?? 0);
+  const bySort = (a: Item, b: Item) => sort === 'newest' ? when(b) - when(a) || b.order - a.order
+    : sort === 'oldest' ? when(a) - when(b) || a.order - b.order
+    : a.c.label.localeCompare(b.c.label, undefined, { numeric: true, sensitivity: 'base' });
   const items: Item[] = all.map((c, order) => {
     const parent = c.rule ? byId.get(c.rule)?.label ?? '' : '';
     const desc = env.describe(c.id) ?? '';
@@ -57,9 +65,21 @@ export function openPicker(env: PickerEnv) {
 
   const input = el('input', { type: 'search', class: 'picker-find', placeholder: 'Find a rule or scene…', 'aria-label': 'find' }) as HTMLInputElement;
   const count = el('span', { class: 'hint' });
+  // (Dan: newest first and so on; kept for next time)
+  let sort: Sort = 'usual';
+  try { sort = (localStorage.getItem(SORT_KEY) as Sort | null) ?? 'usual'; } catch { /* no storage */ }
+  const sortSel = el('select', { class: 'picker-sort', title: 'the order: by family as the menus have it (when finding, best matches first), by when each came into rdui, or by name' },
+    ...([['usual', 'by family'], ['newest', 'newest first'], ['oldest', 'oldest first'], ['az', 'A–Z']] as const).map(([v, t]) => el('option', { value: v }, t))) as HTMLSelectElement;
+  sortSel.value = sort;
+  sortSel.addEventListener('change', () => {
+    sort = sortSel.value as Sort;
+    try { localStorage.setItem(SORT_KEY, sort); } catch { /* no storage */ }
+    render();
+    input.focus();
+  });
   const list = el('div', { class: 'picker-list' });
   const root = el('div', { class: 'picker' },
-    el('div', { class: 'explore-bar' }, el('strong', {}, 'Rules'), input, count, button('✕ Close', () => close(), 'close without changing anything (Esc or Back too)')),
+    el('div', { class: 'explore-bar' }, el('strong', {}, 'Rules'), input, sortSel, count, button('✕', () => close(), 'close without changing anything (Esc or Back too)')),
     list);
   document.body.append(root);
   history.pushState({ rduiPicker: true }, '');
@@ -83,7 +103,7 @@ export function openPicker(env: PickerEnv) {
   window.addEventListener('keydown', onKey, true);
 
   let shown: Item[] = [], cards: HTMLElement[] = [], hi = 0;
-  function card(it: Item) {
+  function card(it: Item, family = false) {
     const { c } = it;
     // (no still for it: a tile in its family's colour, with the name's first letters)
     const tile = el('div', { class: 'picker-thumb picker-tile', style: `--h: ${hue(c.group)}` }, c.label.split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean).slice(0, 2).join('').toUpperCase());
@@ -92,7 +112,7 @@ export function openPicker(env: PickerEnv) {
     img.addEventListener('error', () => img.replaceWith(tile), { once: true });
     const kind = c.rule ? (c.id.startsWith('saved:') ? 'saved scene' : 'scene') : '';
     const node = el('button', { class: `picker-card${c.id === env.current ? ' current' : ''}${c.rule ? ' scene' : ''}`, title: [c.label, it.parent && `scene of ${it.parent}`, it.desc].filter(Boolean).join('\n') },
-      img, el('span', { class: 'picker-name' }, c.label.replace(/([_-])(?=\w)/g, '$1\u200b')), ...(kind || it.parent ? [el('span', { class: 'picker-sub' }, [kind, it.parent].filter(Boolean).join(' · '))] : []));
+      img, el('span', { class: 'picker-name' }, c.label.replace(/([_-])(?=\w)/g, '$1\u200b')), ...(kind || it.parent || family ? [el('span', { class: 'picker-sub' }, [kind, it.parent || (family ? c.group : '')].filter(Boolean).join(' · '))] : []));
     node.addEventListener('click', () => pick(c.id));
     return node;
   }
@@ -100,7 +120,12 @@ export function openPicker(env: PickerEnv) {
   function render() {
     const words = fold(input.value).split(/\s+/).filter(Boolean);
     const nodes: HTMLElement[] = [];
-    if (!words.length) {
+    if (!words.length && sort !== 'usual') {
+      // everything in one long grid, each card saying its family
+      shown = [...items].sort(bySort);
+      nodes.push(el('div', { class: 'picker-grid' }, ...shown.map((i) => card(i, true))));
+      count.textContent = `${items.length} in all`;
+    } else if (!words.length) {
       // everything by family, each rule followed by its scenes, in the menus' order
       shown = [];
       const fams = [...new Set(items.map((i) => i.c.group))];
@@ -112,7 +137,7 @@ export function openPicker(env: PickerEnv) {
         ordered.push(...scenes.filter((s) => !ordered.includes(s)));
         shown.push(...ordered);
         nodes.push(el('h3', { class: 'picker-family' }, `${f} `, el('span', { class: 'hint' }, String(ordered.length))));
-        nodes.push(el('div', { class: 'picker-grid' }, ...ordered.map(card)));
+        nodes.push(el('div', { class: 'picker-grid' }, ...ordered.map((i) => card(i))));
       }
       count.textContent = `${items.length} in all`;
     } else {
@@ -121,16 +146,18 @@ export function openPicker(env: PickerEnv) {
       loadMore();
       const pool = [...items, ...more];
       // (at most 300 cards: a short word in 1880 names makes a long page)
-      const found = pool.filter((i) => words.every((w) => i.hay.includes(w))).sort((a, b) => score(a) - score(b) || a.order - b.order);
+      const found = pool.filter((i) => words.every((w) => i.hay.includes(w))).sort(sort === 'usual' ? (a, b) => score(a) - score(b) || a.order - b.order : bySort);
       shown = found.slice(0, 300);
-      nodes.push(el('div', { class: 'picker-grid' }, ...shown.map(card)));
+      nodes.push(el('div', { class: 'picker-grid' }, ...shown.map((i) => card(i, sort !== 'usual'))));
       if (!shown.length && moreState !== 'loading') nodes.push(el('p', { class: 'hint' }, 'Nothing matches.'));
       count.textContent = `${found.length > shown.length ? `first ${shown.length} of ${found.length}` : found.length} of ${pool.length}${moreState === 'loading' ? ' (fetching the collection…)' : ''}`;
     }
     list.replaceChildren(...nodes);
     cards = [...list.querySelectorAll<HTMLElement>('.picker-card')];
-    // the current one marked when browsing; the best match when finding
-    mark(words.length ? 0 : Math.max(0, shown.findIndex((i) => i.c.id === env.current)), !words.length);
+    // the current one marked when browsing by family; otherwise the first (the best match, the newest...), from the top
+    const browsing = !words.length && sort === 'usual';
+    if (!browsing) list.scrollTop = 0;
+    mark(browsing ? Math.max(0, shown.findIndex((i) => i.c.id === env.current)) : 0, browsing);
   }
   function mark(i: number, centre = false) {
     cards[hi]?.classList.remove('hi');

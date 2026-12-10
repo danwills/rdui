@@ -20,6 +20,7 @@ import { SavedScenes } from './saved-scenes';
 import { openExplorerPanel } from './explorer';
 import { openCollection, presetImport } from './collection';
 import { openPicker } from './picker';
+import ADDED from './added.json';
 import { noGpuPage, softwareAdapter, softwareGpuNote } from './gpuhelp';
 import { startAnalysis } from './analysis';
 import { viewColour } from './palettes';
@@ -1668,6 +1669,8 @@ async function init() {
   function openBrowse(query?: string) {
     openPicker({
       choices: ruleChoices, current: ruleId, query, select: (id) => void selectRule(id),
+      // (my rules and saved scenes, not in git, as newest; collection presets as oldest)
+      added: (id) => (ADDED as Record<string, number>)[id] ?? (/^(user|saved):/.test(id) ? Infinity : 0),
       describe: (id) => {
         const kind = id.slice(0, id.indexOf(':')), rest = id.slice(id.indexOf(':') + 1);
         if (kind === 'builtin') return BUILTIN_RULES[+rest]?.description;
