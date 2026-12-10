@@ -33,15 +33,33 @@ def turned(j):
     return 90.0 - (math.degrees(math.atan2(dy, dx)) if math.hypot(dx, dy) > 3 else 90.0)
 
 
-def splash(film, out, size=320, crop=0.62, every=2):
+def still_camera(j, v, frames):
+    """The films are cut round the cluster's middle, to the nearest cell, frame by frame: put each back where it was,
+    under one still camera (following it jerked a cell at a time), aimed at where it ends up (Dan: centred on the
+    three dots; the start may come in from the side)."""
+    box, tr = j['box'], np.array(j['track'])[frames]
+    origin = np.round(tr - box / 2).astype(int)
+    ref = np.round(tr[-max(1, len(tr) // 10):].mean(0) - box / 2).astype(int)
+    out = np.zeros((len(frames), box, box))
+    for n, (k, (ox, oy)) in enumerate(zip(frames, origin)):
+        # (outside the cut, the frame's own background: the background drifts a shade, and 0 there showed its edge)
+        out[n] = np.median(v[k])
+        dx, dy = ox - ref[0], oy - ref[1]
+        src = v[k][max(0, -dy):box - max(0, dy), max(0, -dx):box - max(0, dx)]
+        out[n, max(0, dy):max(0, dy) + src.shape[0], max(0, dx):max(0, dx) + src.shape[1]] = src
+    return out
+
+
+def splash(film, out, size=320, crop=0.62, every=2, count=100):
     j = json.loads(Path(film).read_text())
-    v, box, turn = holes(j), j['box'], turned(j)
+    frames = list(range(0, j['frames'], every))[:count]
+    v, box, turn = still_camera(j, holes(j), frames), j['box'], turned(j)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    for i, k in enumerate(range(0, j['frames'], every)):
+    for i in range(len(frames)):
         # (in floats, straight to the final scale: 8-bit steps before scaling up left the glow's edge jagged)
         big = round(size / crop)
-        g = Image.fromarray(np.flipud(v[k]).astype(np.float32), 'F').resize((big, big), Image.BICUBIC)
+        g = Image.fromarray(np.flipud(v[i]).astype(np.float32), 'F').resize((big, big), Image.BICUBIC)
         g = g.rotate(turn, resample=Image.BICUBIC)
         x0 = (big - size) // 2
         a = np.clip(np.asarray(g.crop((x0, x0, x0 + size, x0 + size)), float), 0, 1)
