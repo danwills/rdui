@@ -1708,8 +1708,8 @@ async function init() {
     if (!s.autoBright) return;
     s.brightness = 1;
     // (on through the first minute: a pattern that grows from nearly nothing, as KSE's does, came up blown out when
-    // judged only while it was nearly empty)
-    for (const ms of [2500, 6000, 12000, 20000, 30000, 45000, 60000]) setTimeout(() => void measureBright(run), ms);
+    // judged only while it was nearly empty; every 3 s, so it follows the growth)
+    for (let ms = 2500; ms <= 60000; ms += 3000) setTimeout(() => void measureBright(run), ms);
   }
   async function measureBright(run: number) {
     if (run !== autoBrightRun || !s.autoBright) return;
@@ -1727,7 +1727,7 @@ async function init() {
     // (nothing much there yet: nothing to judge by)
     if (top < 0.04) return;
     // (and down, from 1 to 0.4, when the middle of the picture is bright: Dan, KSE plain came up far too bright)
-    const up = Math.max(1, Math.min(4, 0.9 / Math.max(top, 0.01), mid > 0.01 ? 0.5 / mid : 4));
+    const up = Math.max(1, Math.min(3, 0.9 / Math.max(top, 0.01), mid > 0.01 ? 0.5 / mid : 3));
     const b = mid > 0.55 ? Math.max(0.4, 0.55 / mid) : up;
     // (Dan: faded over most of a second rather than snapped; moving the slider or another rule stops it where it is)
     const from = s.brightness, t0 = performance.now(), fade = ++brightFade;

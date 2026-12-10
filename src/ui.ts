@@ -1100,7 +1100,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       slider('contrast', 'customContrast', 0.5, 3, 0.01, 2, undefined, () => rc.rule().view.customContrast ?? 1.2),
       slider('saturation', 'customSaturation', 0, 3, 0.01, 2, undefined, () => rc.rule().view.customSaturation ?? 1),
       slider('brightness', 'brightness', 0.05, 4, 0.01, 2, actions.brightnessChanged),
-      checkbox('auto brightness', 'autoBright', 'set each new rule or scene\'s brightness by itself, a few seconds in and as it grows: brightened till its brightest parts are near full, or dimmed (to 0.4 at most) when most of it is bright; moving brightness stops it for that one', actions.autoBrightChanged));
+      checkbox('auto brightness', 'autoBright', 'set each new rule or scene\'s brightness by itself, a few seconds in and as it grows: brightened till its brightest parts are near full, or dimmed (to 0.4 at most) when most of it is bright, every 3 s through its first minute (3 at the most); moving brightness stops it for that one', actions.autoBrightChanged));
   let customKey = '';
   // (shown while any reagent is soloed)
   const soloOff = button('no solo', () => { s.custom.forEach((c) => delete c.solo); customRefresh(); }, 'untick every solo: back to all the reagents switched on');
