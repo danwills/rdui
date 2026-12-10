@@ -85,6 +85,19 @@ function install() {
     }
     if (pending && e.pointerId === pending.id && Math.hypot(e.clientX - pending.x, e.clientY - pending.y) > SLOP) cancelPending();
   }, true);
+  // (Dan) a double-tap or double-click on a row puts its default back too: two quick ups on the same row, near each
+  // other, not in its text box, and not the end of a ladder gesture
+  let lastUp: { row: Element; t: number; x: number; y: number } | null = null;
+  document.addEventListener('pointerup', (e) => {
+    const hit = find(e.target);
+    const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range';
+    if (!hit || typing || claimed !== -1 || e.button > 0) { lastUp = null; return; }
+    const now = performance.now();
+    if (lastUp && lastUp.row === hit[0] && now - lastUp.t < 350 && Math.hypot(e.clientX - lastUp.x, e.clientY - lastUp.y) < 24) {
+      lastUp = null;
+      hit[1].reset?.();
+    } else lastUp = { row: hit[0], t: now, x: e.clientX, y: e.clientY };
+  }, true);
   for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, (e) => {
     if (mousePending && (e as PointerEvent).pointerId === mousePending.id) {
       const m = mousePending;

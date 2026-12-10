@@ -297,7 +297,7 @@ export function fmt(v: number) {
  * typed value falls outside it.
  */
 /** Says in a row's tooltip that a middle click puts its default back. */
-const resetTip = (row: HTMLElement) => (row.title = row.title ? `${row.title} · middle-click: default` : 'middle-click: default');
+const resetTip = (row: HTMLElement) => (row.title = row.title ? `${row.title} · double-tap or middle-click: default` : 'double-tap or middle-click: default');
 
 /** Middle-click puts a row's value back to its default, for rows without a value ladder (which does this itself). */
 function middleReset(row: HTMLElement, reset: () => void) {

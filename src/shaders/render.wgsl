@@ -148,8 +148,14 @@ fn customColor(g: vec2<f32>) -> vec3<f32> {
     let m = view.paramMix[2u * k];
     c += norm(sampleParam(g, u32(m.x)), m.y, m.z) * view.paramMix[2u * k + 1u].rgb;
   }
+  // brightness under 1 as exposure, before the clip (Dan: dimmed, things went grey and washed out): where colours sum
+  // past white, turning the light down brings their hue back rather than dimming a clipped white to grey. (Taken to the
+  // gamma's root, and contrast pivoting on mid-grey dimmed as much, so what wasn't clipped comes out exactly as dimming
+  // the result did; above 1 it still scales the result.)
+  let dim = min(view.customGrade.w, 1.0);
+  c *= pow(dim, 1.0 / max(view.customGrade.z, 1e-3));
   c = pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(max(view.customGrade.z, 1e-3)));
-  c = (c - 0.5) * view.customGrade.x + 0.5;
+  c = (c - 0.5 * dim) * view.customGrade.x + 0.5 * dim;
   let luma = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
   c = mix(vec3<f32>(luma), c, view.customGrade.y);
   return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -341,7 +347,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     }
   }
 
-  col *= view.customGrade.w;
+  // (the custom palette has had brightness under 1 already, as exposure)
+  col *= select(view.customGrade.w, max(view.customGrade.w, 1.0), view.palette == 7u);
 
   // walls: coverage smoothed between cell centres (a cubic B-spline over the nearest 4x4 cells), its
   // 0.5 contour antialiased over a screen pixel, so a wall's edge is a smooth curve, not the cells' stairs
