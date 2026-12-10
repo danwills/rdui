@@ -246,7 +246,9 @@ async function init() {
   // (undo's history, main.ts "undo and redo" below: here, as the panel asks after it while it's built)
   interface Checkpoint { ruleId: string; settings: string; globals: Record<string, number>; field?: { state: Float32Array; params: Float32Array; width: number; height: number } }
   const undos: Checkpoint[] = [], redos: Checkpoint[] = [];
-  const UNDO_MAX = 40, UNDO_FIELDS = 4;
+  // (fields are big: a 1024² field of 8 reagents is 128 MB; kept to 64 MB each and 256 MB in all, as Firefox was
+  // crashing; past that a checkpoint keeps the rule and view without the field)
+  const UNDO_MAX = 40, UNDO_FIELDS = 4, UNDO_FIELD_MB = 64, UNDO_ALL_MB = 256;
   // (not undone: whether it's running, and the tool in hand)
   const NOT_UNDONE = new Set(['running', 'tool']);
   let undoing = false;
@@ -1766,8 +1768,14 @@ async function init() {
   });
   const same = (a: Checkpoint, b: Checkpoint) => a.ruleId === b.ruleId && a.settings === b.settings && JSON.stringify(a.globals) === JSON.stringify(b.globals);
   async function withField(c: Checkpoint) {
-    const { state, params } = await sim.readRegion(0, 0, sim.width, sim.height);
-    c.field = { state, params, width: sim.width, height: sim.height };
+    const mb = (sim.width * sim.height * (sim.layout.S + sim.layout.P) * 16) / 2 ** 20;
+    if (mb > UNDO_FIELD_MB) return;
+    try {
+      const { state, params } = await sim.readRegion(0, 0, sim.width, sim.height);
+      c.field = { state, params, width: sim.width, height: sim.height };
+    } catch {
+      // (the field went while it was read: a rule change)
+    }
   }
   function push(stack: Checkpoint[], c: Checkpoint) {
     const top = stack[stack.length - 1];
@@ -1776,6 +1784,13 @@ async function init() {
     stack.push(c);
     if (stack.length > UNDO_MAX) stack.shift();
     stack.slice(0, -UNDO_FIELDS).forEach((x) => delete x.field);
+    // (and no more than UNDO_ALL_MB of fields across both stacks, newest kept)
+    let total = 0;
+    for (const x of [...undos, ...redos].reverse()) {
+      if (!x.field) continue;
+      total += (x.field.state.byteLength + x.field.params.byteLength) / 2 ** 20;
+      if (total > UNDO_ALL_MB) delete x.field;
+    }
   }
   /** Remember how things are, before a change (`field`: the field too, for a change that starts it over). */
   async function checkpoint(field = false, c = snapshot()) {

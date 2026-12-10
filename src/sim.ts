@@ -766,10 +766,14 @@ export class Simulation {
       enc.copyBufferToBuffer(state, s.field * S * 16, staging, cells * P * 16 + s.region * S * 16, s.len * S * 16);
     }
     this.device.queue.submit([enc.finish()]);
-    await staging.mapAsync(GPUMapMode.READ);
-    const all = new Float32Array(staging.getMappedRange().slice(0));
-    staging.destroy();
-    return { params: all.slice(0, cells * P * 4), state: all.slice(cells * P * 4) };
+    try {
+      await staging.mapAsync(GPUMapMode.READ);
+      // (one copy, viewed as its two parts: a big field read back twice over took memory a browser could do without)
+      const all = new Float32Array(staging.getMappedRange().slice(0));
+      return { params: all.subarray(0, cells * P * 4), state: all.subarray(cells * P * 4) };
+    } finally {
+      staging.destroy();
+    }
   }
 
   /** Write params and/or state into a rectangle (either may be omitted). */
