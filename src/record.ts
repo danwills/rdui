@@ -269,6 +269,13 @@ export function recordSection(env: RecordEnv) {
  * recordVideo does (a WebGPU canvas can't be trusted headless).
  */
 export async function renderStill(device: GPUDevice, sim: Simulation, view: ViewOptions, size: number): Promise<Blob> {
+  const c = new OffscreenCanvas(size, size);
+  c.getContext('2d')!.putImageData(await stillPixels(device, sim, view, size), 0, 0);
+  return await c.convertToBlob({ type: 'image/webp', quality: 0.8 });
+}
+
+/** The field as the view shows it, `size` pixels square (renderStill's pixels; auto-brightness measures them too). */
+export async function stillPixels(device: GPUDevice, sim: Simulation, view: ViewOptions, size: number): Promise<ImageData> {
   const k = size / Math.min(sim.width, sim.height);
   const width = Math.max(1, Math.round(sim.width * k)), height = Math.max(1, Math.round(sim.height * k));
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -288,9 +295,7 @@ export async function renderStill(device: GPUDevice, sim: Simulation, view: View
       img.data[d] = src[s + (bgra ? 2 : 0)]; img.data[d + 1] = src[s + 1]; img.data[d + 2] = src[s + (bgra ? 0 : 2)]; img.data[d + 3] = 255;
     }
     readback.unmap();
-    const c = new OffscreenCanvas(size, size);
-    c.getContext('2d')!.putImageData(img, 0, 0);
-    return await c.convertToBlob({ type: 'image/webp', quality: 0.8 });
+    return img;
   } finally {
     target.destroy();
     readback.destroy();

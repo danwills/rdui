@@ -1,14 +1,14 @@
 // Thumbnails for the rule picker (src/picker.ts): every rule and scene in the Rules menu, run in the real app (headless,
 // on the GPU) for a few seconds and its field saved as public/thumbs/<id>.webp, as the view shows it.
-//   node lab/thumbs.mjs ['{"warm":8,"size":176,"only":"","force":false}']
-// warm: seconds each runs before its still; only: just the ids containing this; force: redo ones already there.
+//   node lab/thumbs.mjs ['{"warm":13,"size":176,"only":"","force":false}']
+// warm: seconds each runs before its still (13 lets auto-brightness make its last check, at 12 s); only: just the ids containing this; force: redo ones already there.
 // Starts its own vite server, like record-app.mjs. My rules and saved scenes live in a browser, so they're skipped.
 import puppeteer from 'puppeteer-core';
 import fs from 'fs';
 import path from 'path';
 import { createServer } from 'vite';
 
-const cfg = { warm: 8, size: 176, only: '', force: false, ...JSON.parse(process.argv[2] ?? '{}') };
+const cfg = { warm: 13, size: 176, only: '', force: false, ...JSON.parse(process.argv[2] ?? '{}') };
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const outDir = path.join(root, 'public', 'thumbs');
 fs.mkdirSync(outDir, { recursive: true });
@@ -41,18 +41,24 @@ try {
     const file = path.join(outDir, thumbName(id));
     if (!cfg.force && fs.existsSync(file)) { skipped++; continue; }
     const t0 = Date.now();
-    try {
-      // (a fresh page load each: a lost device or a heavy scene doesn't carry over)
-      await page.goto(`${base}?t=${i}#rule=${encodeURIComponent(id)}`, { waitUntil: 'load' });
-      await ready();
-      await sleep(cfg.warm * 1000);
-      const url = await page.evaluate((size) => window.__rduiStill(size), cfg.size);
-      fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
-      done++;
-      console.log(`${i + 1}/${ids.length} ${id}  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-    } catch (e) {
-      failed++;
-      console.log(`${i + 1}/${ids.length} ${id}  FAILED: ${e.message}`);
+    // (twice: the page before going away now and then takes the GPU device of the next with it)
+    for (let tries = 1; ; tries++) {
+      try {
+        // (a fresh page load each: a lost device or a heavy scene doesn't carry over)
+        await page.goto(`${base}?t=${i}.${tries}#rule=${encodeURIComponent(id)}`, { waitUntil: 'load' });
+        await ready();
+        await sleep(cfg.warm * 1000);
+        const url = await page.evaluate((size) => window.__rduiStill(size), cfg.size);
+        fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
+        done++;
+        console.log(`${i + 1}/${ids.length} ${id}  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+        break;
+      } catch (e) {
+        if (tries < 2) continue;
+        failed++;
+        console.log(`${i + 1}/${ids.length} ${id}  FAILED: ${e.message}`);
+        break;
+      }
     }
   }
   console.log(`done ${done}, already there ${skipped}, failed ${failed}`);

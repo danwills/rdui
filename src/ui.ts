@@ -57,6 +57,8 @@ export interface Settings {
   customWander: boolean;
   /** Custom palette: 🎲 picks colours as they'll show, undoing the exponent's push towards primaries. */
   customTrueColours: boolean;
+  /** Brightness set by itself for each new rule or scene, from how bright the field shows (main.ts autoBright). */
+  autoBright: boolean;
   /** Custom palette: how 🎲 colours. soft: OKLCH hues, powers from the field; clip: as the fuzzer's clips (pure hues evenly round the wheel, power 1, exponent 0.85, no headroom). */
   customStyle: 'soft' | 'clip';
   wanderEvery: number;
@@ -130,6 +132,9 @@ export interface Actions {
   collection(): void;
   /** Every rule and scene as thumbnails, with a find box (picker.ts). */
   browse(query?: string): void;
+  /** The brightness slider moved by hand: auto-brightness leaves this rule alone. */
+  brightnessChanged(): void;
+  autoBrightChanged(): void;
   setGlobal(name: string, value: number): void;
   togglePaintable(name: string): void;
   /** Set the rule's base values for paintable params and retune every cell still holding the old ones. */
@@ -210,6 +215,7 @@ export function defaultSettings(): Settings {
     colourBlend: 7,
     customWander: false,
     customTrueColours: false,
+    autoBright: true,
     customStyle: 'soft',
     wanderEvery: 30,
     brushShape: 'free',
@@ -547,7 +553,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     return el('div', { class: 'steps-box' }, row, el('div', { class: 'buttons' }, afap, fps));
   }
 
-  function checkbox(label: string, key: 'ruleSpeed' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showParamMix' | 'showStats' | 'customWander' | 'customTrueColours', title: string, then?: () => void) {
+  function checkbox(label: string, key: 'ruleSpeed' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showParamMix' | 'showStats' | 'customWander' | 'customTrueColours' | 'autoBright', title: string, then?: () => void) {
     const input = el('input', { type: 'checkbox' });
     input.addEventListener('change', () => { s[key] = input.checked; then?.(); });
     syncers.push(() => (input.checked = s[key]));
@@ -1079,7 +1085,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       select('fit', 'customFit', () => [[1, 'v1: follow the field'], [2, 'v2: + memory'], [3, 'v3: + memory, floors']]).row, slider('memory (s)', 'customMemory', 0, 120, 0.5, 1), slider('exponent', 'customGamma', 0.2, 4, 0.01, 2, undefined, () => rc.rule().view.customGamma ?? 2),
       slider('contrast', 'customContrast', 0.5, 3, 0.01, 2, undefined, () => rc.rule().view.customContrast ?? 1.2),
       slider('saturation', 'customSaturation', 0, 3, 0.01, 2, undefined, () => rc.rule().view.customSaturation ?? 1),
-      slider('brightness', 'brightness', 0.05, 2, 0.01, 2));
+      slider('brightness', 'brightness', 0.05, 4, 0.01, 2, actions.brightnessChanged),
+      checkbox('auto brightness', 'autoBright', 'brighten each new rule or scene by itself, a few seconds in and as it grows, till its brightest parts are near full (never darker than 1; moving brightness stops it for that one)', actions.autoBrightChanged));
   let customKey = '';
   // (shown while any reagent is soloed)
   const soloOff = button('no solo', () => { s.custom.forEach((c) => delete c.solo); customRefresh(); }, 'untick every solo: back to all the reagents switched on');

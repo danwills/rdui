@@ -1,5 +1,5 @@
 import './style.css';
-import { recordSection, renderStill } from './record';
+import { recordSection, renderStill, stillPixels } from './record';
 import { inPageTooltips, noteAt } from './tooltip';
 import { FUZZ_FINDS } from './fuzz-finds';
 import { Simulation, stableAtAnySpacing, BrushMode, type BrushStroke, type CustomChannel, type ViewOptions } from './sim';
@@ -760,6 +760,7 @@ async function init() {
         // (a rule's own colours stay: no random pick once the ranges are fitted, nor the fit of a settling still running
         // from the rule before, e.g. the default one loaded at startup)
         customAutoRandomise = !rule.view.custom;
+        startAutoBright();
         if (!rule.view.custom) startSettling();
         else { settle = null; fits = []; }
         s.customContrast = rule.view.customContrast ?? 1.2;
@@ -1045,6 +1046,8 @@ async function init() {
     explore: () => void openExplorer(),
     collection: () => void openCollectionPanel(),
     browse: (query) => openBrowse(query),
+    brightnessChanged: () => { autoBrightRun++; },
+    autoBrightChanged: () => { if (s.autoBright) startAutoBright(); else autoBrightRun++; },
     fitFleckRange: () => void fitFleckRange(),
     fitCustom: (only?: number) => void fitCustom(only),
     randomiseCustom: () => void randomiseCustom(),
@@ -1620,6 +1623,35 @@ async function init() {
       return await new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.readAsDataURL(b); });
     },
   });
+
+  // --- auto-brightness (Dan: things often come up too dark): a few seconds after a new rule or scene starts, and again as
+  // it grows, the field is drawn small at brightness 1 and the brightness set so its brightest parts (the top 0.3%)
+  // come near full: never under 1, and not so far that the middle of the picture passes half (a few bright spots on a
+  // dark ground stay on a dark ground). Moving the slider, or another rule, ends the run (autoBrightRun moves on).
+  let autoBrightRun = 0;
+  function startAutoBright() {
+    const run = ++autoBrightRun;
+    if (!s.autoBright) return;
+    s.brightness = 1;
+    for (const ms of [2500, 6000, 12000]) setTimeout(() => void measureBright(run), ms);
+  }
+  async function measureBright(run: number) {
+    if (run !== autoBrightRun || !s.autoBright) return;
+    let px: ImageData;
+    try {
+      px = await stillPixels(device, sim, { ...viewOptions(), brightness: 1 }, 96);
+    } catch {
+      return;
+    }
+    if (run !== autoBrightRun) return;
+    const l: number[] = [];
+    for (let i = 0; i < px.data.length; i += 4) l.push((0.2126 * px.data[i] + 0.7152 * px.data[i + 1] + 0.0722 * px.data[i + 2]) / 255);
+    l.sort((a, b) => a - b);
+    const top = l[Math.floor(l.length * 0.997)], mid = l[Math.floor(l.length / 2)];
+    const b = Math.max(1, Math.min(4, 0.9 / Math.max(top, 0.01), mid > 0.01 ? 0.5 / mid : 4));
+    s.brightness = Math.round(b * 100) / 100;
+    ui.sync();
+  }
 
   /** Every rule and scene as thumbnails, with a find box (picker.ts): the 🔍 button, or `/`. */
   function openBrowse(query?: string) {
