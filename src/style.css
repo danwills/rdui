@@ -60,7 +60,9 @@ html, body {
 }
 
 #panel {
-  width: 300px;
+  /* (Dan: in landscape, as wide as the square view on the left leaves; 300px at the least, 640px at the most, past
+     which the sliders only get long) */
+  width: clamp(300px, calc(100vw - 100vh), 640px);
   flex-shrink: 0;
   background: var(--panel);
   border-left: 1px solid var(--line);
