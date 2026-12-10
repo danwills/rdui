@@ -2,7 +2,8 @@
 // on the GPU) for a few seconds and its field saved as public/thumbs/<id>.webp, as the view shows it.
 //   node lab/thumbs.mjs ['{"warm":13,"size":176,"only":"","force":false}']
 // warm: seconds each runs before its still (13 lets auto-brightness make its last check, at 12 s); only: just the ids containing this; force: redo ones already there.
-// Starts its own vite server, like record-app.mjs. My rules and saved scenes live in a browser, so they're skipped.
+// Starts its own vite server, like record-app.mjs. My rules and saved scenes live in a browser, so they're skipped,
+// as is Collection… (its presets have their own thumbnails, public/vti/thumbs).
 import puppeteer from 'puppeteer-core';
 import fs from 'fs';
 import path from 'path';
@@ -34,7 +35,7 @@ try {
   await page.goto(base, { waitUntil: 'load' });
   await ready();
   const ids = (await page.evaluate(() => window.__rduiChoices()))
-    .filter((id) => !/^(user|saved):/.test(id) && id.includes(cfg.only));
+    .filter((id) => !/^(user|saved):/.test(id) && id !== 'collection' && id.includes(cfg.only));
   console.log(`${ids.length} choices`);
   let done = 0, skipped = 0, failed = 0;
   for (const [i, id] of ids.entries()) {

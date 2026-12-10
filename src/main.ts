@@ -260,6 +260,8 @@ async function init() {
     ...RULE_FAMILIES.flatMap(([fam, rs]) => rs.map((r) => ({ id: `builtin:${BUILTIN_RULES.indexOf(r)}`, label: r.name, group: fam }))),
     // (Dan's loved rules from the rule fuzzer, lab/fuzz-finds.mjs: by their fuzz id, so more never move another)
     ...FUZZ_FINDS.map((f) => ({ id: `find:${f.id}`, label: f.rule.name, group: 'Fuzzer finds' })),
+    // (Dan: the collection as a pretend rule among the Ready patterns, opening its browser)
+    { id: 'collection', label: 'Collection… (all your Ready files)', group: 'Ready patterns' },
     ...BUNDLED_PATTERNS.map((p) => ({ id: `pattern:${p.name}`, label: p.name, group: patternGroup(p.name) })),
     // a preset from the collection (its browser opens with Collection…): only the one running
     ...(ruleId.startsWith('vti:') ? [{ id: ruleId, label: rule.name, group: 'Ready collection' }] : []),
@@ -881,6 +883,12 @@ async function init() {
   }
 
   async function selectRule(id: string) {
+    if (id === 'collection') {
+      // (not a rule: the menus go back to the one running)
+      ui.rebuildRule();
+      void openCollectionPanel();
+      return;
+    }
     // a rule with just one scene opens as that scene (most only start properly as their scene sets them up)
     const only = id.startsWith('builtin:') ? SCENES.filter((x) => x.scene.rule === id) : [];
     if (only.length === 1) id = `scene:${only[0].id}`;
@@ -1663,7 +1671,16 @@ async function init() {
         if (kind === 'find') return FUZZ_FINDS.find((f) => f.id === rest)?.rule.description;
         if (kind === 'scene') return SCENES.find((x) => x.id === rest)?.scene.description;
         if (kind === 'user') return userRules.get(rest)?.rule.description;
+        if (id === 'collection') return 'Dan\'s whole Ready collection (163 families, 1551 presets) as a tree with live previews, drag to blend. Its presets turn up here too when you type';
         return undefined;
+      },
+      // the collection's presets (lab/vti-search.py), found by name, family or folder
+      more: async () => {
+        const rows: [string, string, string, string, number, string][] = await (await fetch(`${import.meta.env.BASE_URL}vti/search.json`)).json();
+        return rows.map(([fam, famName, name, md5, thumb, folder]) => ({
+          id: `vti:${fam}:${md5}`, label: name, group: 'Ready collection', sub: `collection · ${famName}`, extra: `${famName} ${folder}`,
+          thumb: thumb ? `${import.meta.env.BASE_URL}vti/thumbs/${md5}.webp` : null,
+        }));
       },
     });
   }
