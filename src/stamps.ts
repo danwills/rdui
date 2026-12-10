@@ -457,6 +457,35 @@ export function solitonSizes() {
   }).sort((a, b) => a.power - b.power);
   return sizes;
 }
+/**
+ * Schrödinger stamps added together, each at its offset (cells from the middle; +y up the screen) and amplitude scale:
+ * fields superpose, so two solitons in one stamp are the two together, beating where they overlap. The box is just big
+ * enough for all of them; the intensity n is made again from the sum.
+ */
+export function addStamps(parts: { stamp: Stamp; dx: number; dy: number; scale?: number }[], id: string, name: string): Stamp {
+  const s0 = parts[0].stamp, S4 = s0.S * 4, P4 = s0.P * 4;
+  const p = s0.reagents.indexOf('p'), q = s0.reagents.indexOf('q'), n = s0.reagents.indexOf('n');
+  const half = (f: (t: (typeof parts)[number]) => number) => Math.ceil(Math.max(...parts.map(f)));
+  const w = 2 * half((t) => Math.abs(Math.round(t.dx)) + t.stamp.w / 2), h = 2 * half((t) => Math.abs(Math.round(t.dy)) + t.stamp.h / 2);
+  const state = new Float32Array(w * h * S4), params = new Float32Array(w * h * P4);
+  // (the parameters, and any reagent besides the field, from the first stamp's corner: the background)
+  for (let i = 0; i < w * h; i++) {
+    state.set(s0.state.subarray(0, S4), i * S4);
+    params.set(s0.params.subarray(0, P4), i * P4);
+    state[i * S4 + p] = state[i * S4 + q] = 0;
+  }
+  for (const t of parts) {
+    const ox = Math.round(w / 2 + t.dx - t.stamp.w / 2), oy = Math.round(h / 2 + t.dy - t.stamp.h / 2), k = t.scale ?? 1;
+    for (let y = 0; y < t.stamp.h; y++) for (let x = 0; x < t.stamp.w; x++) {
+      const i = ((oy + y) * w + ox + x) * S4, j = (y * t.stamp.w + x) * S4;
+      state[i + p] += k * t.stamp.state[j + p];
+      state[i + q] += k * t.stamp.state[j + q];
+    }
+  }
+  if (n >= 0) for (let i = 0; i < w * h; i++) state[i * S4 + n] = state[i * S4 + p] ** 2 + state[i * S4 + q] ** 2;
+  return { ...s0, id, name, w, h, state, params };
+}
+
 /** A starter soliton (size: index into solitonSizes) kicked k radians of phase per cell towards `heading` degrees
  * (0 east, 90 up the screen, anticlockwise), at `phase` (in π). */
 export function makeSoliton(size: number, k: number, phase: number, heading: number): Stamp | null {
@@ -465,4 +494,46 @@ export function makeSoliton(size: number, k: number, phase: number, heading: num
   const a = (heading * Math.PI) / 180;
   // (a stamp's rows run up the screen, so +y is up)
   return boostStamp(sz.stamp, phase * Math.PI, k * Math.cos(a), k * Math.sin(a), 'soliton-maker', `${sz.label} soliton · k ${k.toFixed(2)} · ${heading.toFixed(0)}° · phase ${phase.toFixed(2)}π`);
+}
+
+/**
+ * A breather (Dan: a soliton that oscillates in shape, really two): the maker's soliton with a second starter of another
+ * size added on the same spot at `amount` of its amplitude, kicked and turned with it. The two beat, so the shape swells
+ * and shrinks. lab/nls-breather.ts: on the standard soliton it keeps breathing (with the faint one at full strength the
+ * peak swings by 90%, every ~340 steps, still after 12,000); lighter ones breathe slower but settle down.
+ */
+export function makeBreather(size: number, k: number, phase: number, heading: number, amount: number, withSize: number): Stamp | null {
+  const all = solitonSizes(), pick = (i: number) => all[Math.max(0, Math.min(all.length - 1, Math.round(i)))];
+  const sz = pick(size), other = pick(withSize);
+  if (!sz || !other) return null;
+  const a = (heading * Math.PI) / 180, kx = k * Math.cos(a), ky = k * Math.sin(a);
+  return addStamps([
+    { stamp: boostStamp(sz.stamp, phase * Math.PI, kx, ky, 'x', 'x'), dx: 0, dy: 0 },
+    { stamp: boostStamp(other.stamp, phase * Math.PI, kx, ky, 'x', 'x'), dx: 0, dy: 0, scale: amount },
+  ], 'soliton-breather', `${sz.label} + ${other.label} breather · ${amount.toFixed(2)} · k ${k.toFixed(2)} · ${heading.toFixed(0)}° · phase ${phase.toFixed(2)}π`);
+}
+
+export type PairMotion = 'still' | 'together' | 'headon' | 'spiral';
+/**
+ * Two of the maker's solitons (Dan: pairs in various configurations), `gap` cells apart, the second `dPhase` (in π)
+ * after the first: in phase they pull together, half a turn out they push apart, in between power flows from one to the
+ * other. Motion, at speed k: still or travelling together side by side across the heading; head-on, along the heading,
+ * each towards the other; spiral, side by side with opposite kicks along the heading, swinging round each other (here
+ * they spiral in and fuse, or with more kick fly apart: a lasting orbit is a knife edge, nls-pairs).
+ */
+export function makeSolitonPair(size: number, k: number, phase: number, heading: number, gap: number, dPhase: number, motion: PairMotion): Stamp | null {
+  const all = solitonSizes(), sz = all[Math.max(0, Math.min(all.length - 1, Math.round(size)))];
+  if (!sz) return null;
+  const a = (heading * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a);
+  // side by side: across the heading; head-on: along it
+  const [ax, ay] = motion === 'headon' ? [ux, uy] : [-uy, ux];
+  const kick = (sign: number): [number, number] =>
+    motion === 'still' ? [0, 0] : motion === 'together' ? [k * ux, k * uy] : motion === 'headon' ? [-sign * k * ux, -sign * k * uy] : [sign * k * ux, sign * k * uy];
+  const one = (sign: number, ph: number) => {
+    const [kx, ky] = kick(sign);
+    return { stamp: boostStamp(sz.stamp, ph * Math.PI, kx, ky, 'x', 'x'), dx: (sign * ax * gap) / 2, dy: (sign * ay * gap) / 2 };
+  };
+  const what = { still: 'still', together: 'travelling together', headon: 'head-on', spiral: 'spiralling' }[motion];
+  return addStamps([one(1, phase), one(-1, phase + dPhase)], 'soliton-pair',
+    `${sz.label} soliton pair · ${what} · gap ${gap.toFixed(0)} · Δphase ${dPhase.toFixed(2)}π · k ${k.toFixed(2)} · ${heading.toFixed(0)}°`);
 }

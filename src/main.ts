@@ -26,7 +26,7 @@ import ADDED from './added.json';
 import { noGpuPage, softwareAdapter, softwareGpuNote } from './gpuhelp';
 import { startAnalysis } from './analysis';
 import { viewColour } from './palettes';
-import { STARTER_STAMPS, boostStamp, compositeOnto, stampBackground, makeSoliton, solitonSizes } from './stamps';
+import { STARTER_STAMPS, boostStamp, compositeOnto, stampBackground, makeSoliton, makeSolitonPair, makeBreather, solitonSizes } from './stamps';
 
 /** An OKLCH colour (lightness 0-1, chroma, hue in turns) as sRGB 0-1, scaled down to fit if it's out of gamut. */
 function oklchToRgb(L: number, C: number, h: number): [number, number, number] {
@@ -1344,9 +1344,12 @@ async function init() {
     const maker = makerOn();
     const base = maker ? null : stamps.get(s.stampId);
     if (!maker && !base) return null;
-    const key = maker ? `maker:${s.solSize}:${s.solSpeed}:${s.solPhase}:${s.solHeading}:${s.reagent}` : `${base!.id}:${s.stampRot}:${s.stampFlip}:${s.reagent}`;
+    const key = maker ? `maker:${s.solKind}:${s.solSize}:${s.solSpeed}:${s.solPhase}:${s.solHeading}:${s.solBreathe}:${s.solBreatheWith}:${s.solGap}:${s.solPairPhase}:${s.solMotion}:${s.reagent}` : `${base!.id}:${s.stampRot}:${s.stampFlip}:${s.reagent}`;
     if (ghostCache?.key !== key) {
-      const made = maker ? makeSoliton(s.solSize, s.solSpeed, s.solPhase, s.solHeading) : null;
+      const made = !maker ? null
+        : s.solKind === 'pair' ? makeSolitonPair(s.solSize, s.solSpeed, s.solPhase, s.solHeading, s.solGap, s.solPairPhase, s.solMotion)
+        : s.solKind === 'breather' ? makeBreather(s.solSize, s.solSpeed, s.solPhase, s.solHeading, s.solBreathe, s.solBreatheWith)
+        : makeSoliton(s.solSize, s.solSpeed, s.solPhase, s.solHeading);
       if (maker && !made) return null;
       const stamp = made ?? transformStamp(base!, { rot: s.stampRot, flip: s.stampFlip });
       const f = remapField(stamp, stamp.w * stamp.h);

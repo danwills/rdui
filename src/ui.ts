@@ -115,6 +115,14 @@ export interface Settings {
   solSpeed: number;
   solPhase: number;
   solHeading: number;
+  /** what it makes (Dan): one soliton, a breather (a second soliton of another size on the same spot, `solBreathe` of
+   * its amplitude: the two beat, so its shape swells and shrinks), or a pair (stamps.ts makeSolitonPair) */
+  solKind: 'single' | 'breather' | 'pair';
+  solBreathe: number;
+  solBreatheWith: number;
+  solGap: number;
+  solPairPhase: number;
+  solMotion: 'still' | 'together' | 'headon' | 'spiral';
 }
 
 export interface Actions {
@@ -272,6 +280,12 @@ export function defaultSettings(): Settings {
     solSpeed: 0.15,
     solPhase: 0,
     solHeading: 0,
+    solKind: 'single',
+    solBreathe: 1,
+    solBreatheWith: 0,
+    solGap: 24,
+    solPairPhase: 0,
+    solMotion: 'together',
     placeParams: false, // stamps place chemistry only unless asked: no hidden painting
     placeChem: true,
     showAllStamps: false,
@@ -1286,13 +1300,30 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       headingRow.append(ticks);
       headingRow.querySelector('input')!.setAttribute('list', 'sol-heading-ticks');
       syncers.push(() => (speedOut.textContent = `${(0.288 * s.solSpeed).toFixed(3)} cells/step at the default timestep`));
+      // what it makes (Dan): one, a breather, or a pair, each with its own rows
+      const kind = select('make', 'solKind', () => [['single', 'one soliton'], ['breather', 'a breather (two on one spot)'], ['pair', 'a pair']]);
+      // (the second soliton: another of the sizes, faint by default; on the standard size it breathes for good)
+      const breatheWith = select('with', 'solBreatheWith', () => sizes.map((z, i) => [i, `${z.label}, on the same spot`] as [number, string]));
+      const breatherRows = el('div', {}, breatheWith.row, slider('breathing', 'solBreathe', 0.1, 1, 0.01, 2),
+        el('p', { class: 'hint' }, 'Two solitons of different sizes on one spot beat against each other. On the standard size it breathes for good, about every 340 steps; lighter ones breathe slower, then settle.'));
+      const motion = select('motion', 'solMotion', () => [['still', 'still, side by side'], ['together', 'travelling together'], ['headon', 'head-on'], ['spiral', 'spiralling round']]);
+      const pairRows = el('div', {}, motion.row,
+        slider('gap (cells)', 'solGap', 8, 80, 1, 0),
+        slider('phase apart (π)', 'solPairPhase', 0, 2, 0.01, 2),
+        el('p', { class: 'hint' }, 'In phase (0) they pull together; half a turn out (1) they push apart; in between, power flows from one to the other.'));
+      syncers.push(() => {
+        breatherRows.style.display = s.solKind === 'breather' ? '' : 'none';
+        pairRows.style.display = s.solKind === 'pair' ? '' : 'none';
+      });
       const maker = el('div', { class: 'subsection soliton-maker' },
         checkbox('soliton maker', 'solitonMaker', 'stamp a soliton made to order: its size, speed, phase and heading set here (Q/E turn the heading 15°), rather than one of the fixed stamps'),
         el('div', { class: 'maker-body' },
+          kind.row,
           el('label', { class: 'row' }, el('span', {}, 'Size'), sizeSel),
           speedRow.row, speedOut,
           headingRow,
-          slider('phase (π)', 'solPhase', 0, 2, 0.01, 2)));
+          slider('phase (π)', 'solPhase', 0, 2, 0.01, 2),
+          breatherRows, pairRows));
       const fitsRule = () => { const r = rc.rule().reagents.join(); return sizes.some((z) => z.stamp.reagents.join() === r); };
       sub.before(maker);
       syncers.push(() => {
