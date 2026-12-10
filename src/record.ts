@@ -262,3 +262,37 @@ export function recordSection(env: RecordEnv) {
       button('Old Recordings', () => void openRecordings(), 'watch, save again or delete the recordings kept in this browser, or play a video file from disk')), bar, status);
   return { node, update };
 }
+
+/**
+ * A still of the field as the view shows it, `size` pixels on its shorter side and cropped square from the middle, as a
+ * WebP: the rule picker's thumbnails (lab/thumbs.mjs calls it through the dev-only `__rduiStill`). Read back the way
+ * recordVideo does (a WebGPU canvas can't be trusted headless).
+ */
+export async function renderStill(device: GPUDevice, sim: Simulation, view: ViewOptions, size: number): Promise<Blob> {
+  const k = size / Math.min(sim.width, sim.height);
+  const width = Math.max(1, Math.round(sim.width * k)), height = Math.max(1, Math.round(sim.height * k));
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  const target = device.createTexture({ size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+  const stride = Math.ceil((width * 4) / 256) * 256;
+  const readback = device.createBuffer({ size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  try {
+    const enc = device.createCommandEncoder();
+    sim.render(enc, target.createView(), width, height, view);
+    enc.copyTextureToBuffer({ texture: target }, { buffer: readback, bytesPerRow: stride }, [width, height]);
+    device.queue.submit([enc.finish()]);
+    await readback.mapAsync(GPUMapMode.READ);
+    const src = new Uint8Array(readback.getMappedRange()), img = new ImageData(size, size);
+    const x0 = Math.floor((width - size) / 2), y0 = Math.floor((height - size) / 2), bgra = format === 'bgra8unorm';
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const s = (y + y0) * stride + (x + x0) * 4, d = (y * size + x) * 4;
+      img.data[d] = src[s + (bgra ? 2 : 0)]; img.data[d + 1] = src[s + 1]; img.data[d + 2] = src[s + (bgra ? 0 : 2)]; img.data[d + 3] = 255;
+    }
+    readback.unmap();
+    const c = new OffscreenCanvas(size, size);
+    c.getContext('2d')!.putImageData(img, 0, 0);
+    return await c.convertToBlob({ type: 'image/webp', quality: 0.8 });
+  } finally {
+    target.destroy();
+    readback.destroy();
+  }
+}

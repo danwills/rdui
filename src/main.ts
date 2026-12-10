@@ -1,5 +1,5 @@
 import './style.css';
-import { recordSection } from './record';
+import { recordSection, renderStill } from './record';
 import { inPageTooltips, noteAt } from './tooltip';
 import { FUZZ_FINDS } from './fuzz-finds';
 import { Simulation, stableAtAnySpacing, BrushMode, type BrushStroke, type CustomChannel, type ViewOptions } from './sim';
@@ -19,6 +19,7 @@ import { UserRules } from './userRules';
 import { SavedScenes } from './saved-scenes';
 import { openExplorerPanel } from './explorer';
 import { openCollection, presetImport } from './collection';
+import { openPicker } from './picker';
 import { noGpuPage, softwareAdapter, softwareGpuNote } from './gpuhelp';
 import { startAnalysis } from './analysis';
 import { viewColour } from './palettes';
@@ -1043,6 +1044,7 @@ async function init() {
     },
     explore: () => void openExplorer(),
     collection: () => void openCollectionPanel(),
+    browse: (query) => openBrowse(query),
     fitFleckRange: () => void fitFleckRange(),
     fitCustom: (only?: number) => void fitCustom(only),
     randomiseCustom: () => void randomiseCustom(),
@@ -1610,6 +1612,30 @@ async function init() {
     }];
   }
 
+  // (dev only, for lab/thumbs.mjs: the choice ids, and a still of the field as shown, as a WebP data URL)
+  if (import.meta.env.DEV) Object.assign(window, {
+    __rduiChoices: () => ruleChoices().map((c) => c.id),
+    __rduiStill: async (size = 160) => {
+      const b = await renderStill(device, sim, viewOptions(), size);
+      return await new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.readAsDataURL(b); });
+    },
+  });
+
+  /** Every rule and scene as thumbnails, with a find box (picker.ts): the 🔍 button, or `/`. */
+  function openBrowse(query?: string) {
+    openPicker({
+      choices: ruleChoices, current: ruleId, query, select: (id) => void selectRule(id),
+      describe: (id) => {
+        const kind = id.slice(0, id.indexOf(':')), rest = id.slice(id.indexOf(':') + 1);
+        if (kind === 'builtin') return BUILTIN_RULES[+rest]?.description;
+        if (kind === 'find') return FUZZ_FINDS.find((f) => f.id === rest)?.rule.description;
+        if (kind === 'scene') return SCENES.find((x) => x.id === rest)?.scene.description;
+        if (kind === 'user') return userRules.get(rest)?.rule.description;
+        return undefined;
+      },
+    });
+  }
+
   // --- keyboard
   // A menu keeps focus after a choice, which would swallow the tool and view keys: let it go.
   document.addEventListener('change', (e) => { if (e.target instanceof HTMLSelectElement) e.target.blur(); });
@@ -1639,6 +1665,7 @@ async function init() {
     else if (e.key === 'e') s.stampRot = (s.stampRot + 1) % 4;
     else if (e.key === 'x') s.stampFlip = !s.stampFlip;
     else if (e.key === 'h') toggleUI();
+    else if (e.key === '/') { e.preventDefault(); openBrowse(); return; }
     else if (e.key === 'Escape') { drag = null; rectDrag = null; }
     else return;
     ui.sync();

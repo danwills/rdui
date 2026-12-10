@@ -128,6 +128,8 @@ export interface Actions {
   explore(): void;
   /** Dan's Ready collection: a tree of presets to browse and blend. */
   collection(): void;
+  /** Every rule and scene as thumbnails, with a find box (picker.ts). */
+  browse(query?: string): void;
   setGlobal(name: string, value: number): void;
   togglePaintable(name: string): void;
   /** Set the rule's base values for paintable params and retune every cell still holding the old ones. */
@@ -1130,6 +1132,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   });
 
   const importBtn = button('Import…', actions.importRule, 'load a Ready formula pattern (.vti) or a saved rdui rule (.json)');
+  const browseBtn = button('🔍', () => actions.browse(), 'find a rule or scene: every one as thumbnails, with a find box (/)', true);
   // feature size: ¼–1 for any rule, up to 4 where the rule's diffusion is exact (stable at any size)
   // shown while a saved scene is loaded
   const deleteSceneBtn = button('Delete saved scene', actions.deleteSavedScene, 'remove the current ★ scene from this browser');
@@ -1150,7 +1153,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       select('shape', 'brushShape', () => [['free', 'freehand'], ['line', 'line (press, drag to the end)'], ['circle', 'circle (press the centre, drag out)']]).row,
       paintBody,
     ),
-    section('Rule', el('div', { class: 'rule-row' }, familySel, importBtn), el('div', { class: 'rule-row' }, ruleSel), el('div', { class: 'rule-row' }, sceneSel),
+    section('Rule', el('div', { class: 'rule-row' }, browseBtn, familySel, importBtn), el('div', { class: 'rule-row' }, ruleSel), el('div', { class: 'rule-row' }, sceneSel),
       checkbox('newest first', 'menuNewest', 'list each family\'s rules, and each rule\'s scenes, newest first (untick for oldest first)', fillRules), ruleBody),
     section('Simulation',
       el('div', { class: 'buttons' }, runBtn, button('Step', actions.stepOnce, '.'), button('Restart', actions.restart, 'start the rule or scene over from scratch: its own parameters, opening, paint and stamps (Reset keeps your parameters)'), button('Clear chem', actions.clearChemistry, 'C')),
