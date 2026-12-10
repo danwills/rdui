@@ -132,6 +132,8 @@ export interface Actions {
   collection(): void;
   /** Every rule and scene as thumbnails, with a find box (picker.ts). */
   browse(query?: string): void;
+  /** The view now as the picker's thumbnail for the running rule or scene. */
+  thumbnail(): void;
   /** The brightness slider moved by hand: auto-brightness leaves this rule alone. */
   brightnessChanged(): void;
   autoBrightChanged(): void;
@@ -1138,6 +1140,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     customRefresh();
   });
 
+  const thumbBtn = button('📷', () => actions.thumbnail(), 'make this the picker\'s thumbnail for the rule or scene running: the view as it is now, kept in this browser and downloaded too (for public/thumbs, to ship with rdui)');
   const importBtn = button('Import…', actions.importRule, 'load a Ready formula pattern (.vti) or a saved rdui rule (.json)');
   // feature size: ¼–1 for any rule, up to 4 where the rule's diffusion is exact (stable at any size)
   // shown while a saved scene is loaded
@@ -1161,7 +1164,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       select('shape', 'brushShape', () => [['free', 'freehand'], ['line', 'line (press, drag to the end)'], ['circle', 'circle (press the centre, drag out)']]).row,
       paintBody,
     ),
-    section('Rule', el('div', { class: 'rule-row' }, familySel, importBtn), el('div', { class: 'rule-row' }, ruleSel), el('div', { class: 'rule-row' }, sceneSel),
+    section('Rule', el('div', { class: 'rule-row' }, familySel, thumbBtn, importBtn), el('div', { class: 'rule-row' }, ruleSel), el('div', { class: 'rule-row' }, sceneSel),
       checkbox('newest first', 'menuNewest', 'list each family\'s rules, and each rule\'s scenes, newest first (untick for oldest first)', fillRules), ruleBody),
     section('Simulation',
       el('div', { class: 'buttons' }, runBtn, button('Step', actions.stepOnce, '.'), button('Restart', actions.restart, 'start the rule or scene over from scratch: its own parameters, opening, paint and stamps (Reset keeps your parameters)'), button('Clear chem', actions.clearChemistry, 'C')),

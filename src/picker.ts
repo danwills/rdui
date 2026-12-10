@@ -19,6 +19,8 @@ export interface PickerEnv {
   query?: string;
   /** When a choice came into rdui (unix seconds: lab/added.mjs), for sorting newest or oldest first. */
   added?: (id: string) => number;
+  /** A thumbnail made in this browser (📷), over the bundled one. */
+  localThumb?: (id: string) => string | undefined;
   /** Choices only finding shows (fetched once, at the first letter typed), each with its own thumbnail (or none). */
   more?: () => Promise<(RuleChoice & { thumb: string | null; extra?: string; sub?: string })[]>;
 }
@@ -107,7 +109,7 @@ export function openPicker(env: PickerEnv) {
     const { c } = it;
     // (no still for it: a tile in its family's colour, with the name's first letters)
     const tile = el('div', { class: 'picker-thumb picker-tile', style: `--h: ${hue(c.group)}` }, c.label.split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean).slice(0, 2).join('').toUpperCase());
-    const src = it.thumb === undefined ? THUMBS + thumbName(c.id) : it.thumb;
+    const src = env.localThumb?.(c.id) ?? (it.thumb === undefined ? THUMBS + thumbName(c.id) : it.thumb);
     const img = src ? el('img', { class: 'picker-thumb', loading: 'lazy', alt: '', src }) as HTMLImageElement : tile;
     img.addEventListener('error', () => img.replaceWith(tile), { once: true });
     const kind = c.rule ? (c.id.startsWith('saved:') ? 'saved scene' : 'scene') : '';

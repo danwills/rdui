@@ -19,7 +19,7 @@ import { UserRules } from './userRules';
 import { SavedScenes } from './saved-scenes';
 import { openExplorerPanel } from './explorer';
 import { openCollection, presetImport } from './collection';
-import { openPicker } from './picker';
+import { openPicker, thumbName } from './picker';
 import ADDED from './added.json';
 import { noGpuPage, softwareAdapter, softwareGpuNote } from './gpuhelp';
 import { startAnalysis } from './analysis';
@@ -1059,6 +1059,7 @@ async function init() {
     collection: () => void openCollectionPanel(),
     browse: (query) => openBrowse(query),
     brightnessChanged: () => { autoBrightRun++; },
+    thumbnail: () => void makeThumb(),
     autoBrightChanged: () => { if (s.autoBright) startAutoBright(); else autoBrightRun++; },
     fitFleckRange: () => void fitFleckRange(),
     fitCustom: (only?: number) => void fitCustom(only),
@@ -1640,7 +1641,7 @@ async function init() {
   // it grows, the field is drawn small at brightness 1 and the brightness set so its brightest parts (the top 0.3%)
   // come near full: never under 1, and not so far that the middle of the picture passes half (a few bright spots on a
   // dark ground stay on a dark ground). Moving the slider, or another rule, ends the run (autoBrightRun moves on).
-  let autoBrightRun = 0;
+  let autoBrightRun = 0, brightFade = 0;
   function startAutoBright() {
     const run = ++autoBrightRun;
     if (!s.autoBright) return;
@@ -1661,8 +1662,31 @@ async function init() {
     l.sort((a, b) => a - b);
     const top = l[Math.floor(l.length * 0.997)], mid = l[Math.floor(l.length / 2)];
     const b = Math.max(1, Math.min(4, 0.9 / Math.max(top, 0.01), mid > 0.01 ? 0.5 / mid : 4));
-    s.brightness = Math.round(b * 100) / 100;
-    ui.sync();
+    // (Dan: faded over most of a second rather than snapped; moving the slider or another rule stops it where it is)
+    const from = s.brightness, t0 = performance.now(), fade = ++brightFade;
+    const tick = (now: number) => {
+      if (run !== autoBrightRun || fade !== brightFade) return;
+      const u = Math.min(1, (now - t0) / 800), e = u * u * (3 - 2 * u);
+      s.brightness = Math.round((from + (b - from) * e) * 100) / 100;
+      ui.sync();
+      if (u < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  // --- 📷: the view now as the picker's thumbnail for what's running (Dan: to make thumbs for some things), kept in this
+  // browser (the picker shows it over the bundled one) and downloaded, named for public/thumbs
+  const THUMB_KEY = 'rdui-thumb:';
+  async function makeThumb() {
+    const id = ruleId;
+    try {
+      const blob = await renderStill(device, sim, viewOptions(), 176);
+      const url = await new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.readAsDataURL(blob); });
+      try { localStorage.setItem(THUMB_KEY + id, url); } catch { /* full, or no storage: the download still has it */ }
+      download(blob, thumbName(id));
+    } catch (e) {
+      alert(`Couldn't make the thumbnail: ${(e as Error).message}`);
+    }
   }
 
   /** Every rule and scene as thumbnails, with a find box (picker.ts): the 🔍 button, or `/`. */
@@ -1670,6 +1694,7 @@ async function init() {
     openPicker({
       choices: ruleChoices, current: ruleId, query, select: (id) => void selectRule(id),
       // (my rules and saved scenes, not in git, as newest; collection presets as oldest)
+      localThumb: (id) => { try { return localStorage.getItem(THUMB_KEY + id) ?? undefined; } catch { return undefined; } },
       added: (id) => (ADDED as Record<string, number>)[id] ?? (/^(user|saved):/.test(id) ? Infinity : 0),
       describe: (id) => {
         const kind = id.slice(0, id.indexOf(':')), rest = id.slice(id.indexOf(':') + 1);
