@@ -710,6 +710,7 @@ async function init() {
     sim.destroy();
     rule = next;
     compiled = nextCompiled;
+    const otherRule = !!o.id && o.id !== ruleId;
     if (o.id) ruleId = o.id;
     warnings = o.warnings ?? [];
     if (!o.keepView) note = '';
@@ -779,8 +780,10 @@ async function init() {
     customFor = ruleId;
     if (full.width === full.height) s.gridSize = full.width;
 
-    // Probe rects stay valid on the same grid; their histories restart either way.
-    if (sizeChanged) probes.clear();
+    // Probe rects stay valid on the same grid (a reset, a resize back); another rule starting afresh has none of the last
+    // one's (Dan: they stayed up after picking a rule without any); a scene or saved field loads its own after this.
+    // Their histories restart either way.
+    if (sizeChanged || (otherRule && o.field === 'initial')) probes.clear();
     else probes.load(probes.toJSON());
     ghostCache = null;
     probePanel.render();

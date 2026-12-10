@@ -27,10 +27,17 @@ const browser = await puppeteer.launch({
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 try {
-  const page = await browser.newPage();
-  // (a viewport, or the headless canvas loses its device at startup)
-  await page.setViewport({ width: 1300, height: 950 });
-  page.on('pageerror', (e) => console.log('  pageerror:', e.message));
+  let page;
+  // a new tab (a lost GPU device can leave the last one waiting on the GPU for ever)
+  async function newPage() {
+    await page?.close().catch(() => {});
+    page = await browser.newPage();
+    // (a viewport, or the headless canvas loses its device at startup)
+    await page.setViewport({ width: 1300, height: 950 });
+    page.on('pageerror', (e) => console.log('  pageerror:', e.message));
+  }
+  await newPage();
+  const within = (p, s, what) => Promise.race([p, sleep(s * 1000).then(() => { throw new Error(`${what}: no answer in ${s} s`); })]);
   const ready = () => page.waitForFunction(() => typeof window.__rduiStill === 'function', { timeout: 60000 });
   await page.goto(base, { waitUntil: 'load' });
   await ready();
@@ -46,15 +53,16 @@ try {
     for (let tries = 1; ; tries++) {
       try {
         // (a fresh page load each: a lost device or a heavy scene doesn't carry over)
-        await page.goto(`${base}?t=${i}.${tries}#rule=${encodeURIComponent(id)}`, { waitUntil: 'load' });
+        await within(page.goto(`${base}?t=${i}.${tries}#rule=${encodeURIComponent(id)}`, { waitUntil: 'load' }), 60, 'load');
         await ready();
         await sleep(cfg.warm * 1000);
-        const url = await page.evaluate((size) => window.__rduiStill(size), cfg.size);
+        const url = await within(page.evaluate((size) => window.__rduiStill(size), cfg.size), 30, 'still');
         fs.writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
         done++;
         console.log(`${i + 1}/${ids.length} ${id}  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
         break;
       } catch (e) {
+        await newPage();
         if (tries < 2) continue;
         failed++;
         console.log(`${i + 1}/${ids.length} ${id}  FAILED: ${e.message}`);
