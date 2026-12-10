@@ -1243,14 +1243,18 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       '1–7 tools · [ ] radius · space run/pause · . step · F fill · R reset · C clear · V cycle reagent · T cycle tint · H hide panel · right-click alt action · Esc cancel · hold the middle button on a slider (or long-press it) for a value ladder: up/down picks the step, left/right drags')),
   );
 
-  // the stamps at the end of the Rule tab (they go with a rule's reagents), the probes at the end of the Tool tab
-  // (drawn with the Probe tool, read while using any)
+  // the stamps in the Tool tab under the tools, shown with the Stamp and Capture tools (Dan: there when the Stamp tool's
+  // picked); the probes at the end of the Tool tab (drawn with the Probe tool, read while using any)
   const byTitle = (t: string) => [...root.querySelectorAll<HTMLElement>(':scope > section')].find((sec) => sec.querySelector(':scope > h2')?.textContent === t);
-  for (const [part, into] of [['Stamps', 'Rule'], ['Probes', 'Tool']]) {
-    const sec = byTitle(part), host = byTitle(into);
+  for (const part of ['Stamps', 'Probes']) {
+    const sec = byTitle(part), host = byTitle('Tool');
     if (!sec || !host) continue;
     sec.querySelector(':scope > h2')!.remove();
-    host.append(el('div', { class: 'subsection' }, el('h3', {}, part), ...sec.childNodes));
+    const sub = el('div', { class: 'subsection' }, el('h3', {}, part), ...sec.childNodes);
+    if (part === 'Stamps') {
+      toolHint.after(sub);
+      syncers.push(() => (sub.style.display = s.tool === 'stamp' || s.tool === 'capture' ? '' : 'none'));
+    } else host.append(sub);
     sec.remove();
   }
 
