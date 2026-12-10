@@ -29,7 +29,26 @@
   </head>
   <body>
     <div id="splash">
-      <video class="skate" src="/splash.mp4" poster="/splash-poster.webp" autoplay muted playsinline disablepictureinpicture aria-hidden="true"></video>
+      <!-- (WebM first: Firefox on Linux plays H.264 only through the system's FFmpeg, and without it showed the still
+           first frame, Dan's tangle "of two images"; the MP4 for Safari) -->
+      <video class="skate" poster="/splash-poster.webp" autoplay muted playsinline disablepictureinpicture aria-hidden="true">
+        <source src="/splash.webm" type="video/webm" />
+        <source src="/splash.mp4" type="video/mp4" />
+      </video>
+      <script>
+        // (autoplay refused, muted or not, as Dan's Firefox is set to: the same clip as an animated image, which isn't
+        // held back, fetched only then)
+        {
+          const v = document.querySelector('#splash video');
+          v.play()?.catch(() => {
+            const img = new Image();
+            img.className = 'skate';
+            img.alt = '';
+            img.onload = () => v.replaceWith(img);
+            img.src = '/splash-anim.webp';
+          });
+        }
+      </script>
       <h1>rdui</h1>
       <div class="sub">reaction-diffusion sandbox</div>
       <div class="msg">loading…</div>
