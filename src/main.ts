@@ -558,9 +558,15 @@ async function init() {
   }
 
   /** The field at size², started over (a scene set up again at that size). */
-  function resizeTo(size: number) {
-    return ruleId.startsWith('scene:') ? loadScene(ruleId, SCENES.find((x) => x.id === ruleId.slice(6))!.scene, { width: size, height: size })
-      : ruleId.startsWith('saved:') ? selectRule(ruleId) : applyRule(rule, { field: 'initial', size: { width: size, height: size }, keepView: true });
+  async function resizeTo(size: number) {
+    if (ruleId.startsWith('saved:')) return selectRule(ruleId);
+    const done = loading(`${size}²`);
+    try {
+      await (ruleId.startsWith('scene:') ? loadScene(ruleId, SCENES.find((x) => x.id === ruleId.slice(6))!.scene, { width: size, height: size })
+      : applyRule(rule, { field: 'initial', size: { width: size, height: size }, keepView: true }));
+    } finally {
+      done();
+    }
   }
 
   /** Dan's Ready collection (collection.ts); the main sim pauses while it's open. */
@@ -902,6 +908,7 @@ async function init() {
     // a rule with just one scene opens as that scene (most only start properly as their scene sets them up)
     const only = id.startsWith('builtin:') ? SCENES.filter((x) => x.scene.rule === id) : [];
     if (only.length === 1) id = `scene:${only[0].id}`;
+    const done = loading(ruleChoices().find((c) => c.id === id)?.label);
     try {
       if (id.startsWith('scene:')) {
         const sc = SCENES.find((x) => x.id === id.slice(6));
@@ -931,9 +938,31 @@ async function init() {
         // storage blocked: the app just opens on the default next time
       }
     } catch (e) {
+      done();
       alert(`Couldn't load ${id}: ${(e as Error).message}`);
       ui.rebuildRule();
+    } finally {
+      done();
     }
+  }
+
+  // a spinner over the view from picking a rule till it shows (Dan: wondering what's happening meanwhile): after 120 ms,
+  // so a quick one doesn't flash it, and gone once the new field has been drawn (two frames on)
+  const spinner = el('div', { class: 'loading' }, el('div', { class: 'spin' }), el('div', { class: 'loading-name' }));
+  let loads = 0;
+  function loading(name?: string) {
+    const n = ++loads;
+    const show = setTimeout(() => {
+      spinner.lastElementChild!.textContent = name ? `${name}…` : '';
+      stage.append(spinner);
+    }, 120);
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(show);
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (n === loads) spinner.remove(); }));
+    };
   }
 
   // --- side panel
