@@ -94,15 +94,18 @@ async function init() {
 
   // (no WebGPU: help getting it, for this system; gpuhelp.ts)
   let gotAdapter: GPUAdapter | null = null, gotDevice: GPUDevice | null = null, why = '';
+  splash('asking for the GPU…');
   try {
     gotAdapter = (await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })) ?? null;
     if (gotAdapter) gotDevice = await gotAdapter.requestDevice();
   } catch (e) { why = (e as Error).message; }
   if (!gotAdapter || !gotDevice) {
     stage.replaceChildren(noGpuPage(why || (!navigator.gpu ? 'it has no WebGPU, or it\'s switched off' : 'it found no graphics adapter to use')));
+    splash(null);
     return;
   }
   const adapter = gotAdapter, device = gotDevice;
+  splash('starting the simulation…');
   device.lost.then((info) => {
     console.error(`GPU device lost (${info.reason}):`, info.message);
     readout.textContent = 'GPU device lost — reload the page';
@@ -2184,6 +2187,22 @@ async function init() {
   redos.length = 0;
   ui.sync();
   requestAnimationFrame(frame);
+  // (gone once the first frames are up)
+  requestAnimationFrame(() => requestAnimationFrame(() => splash(null)));
 }
 
-init();
+/** The splash's message (index.html), or the splash faded away (`null`). */
+function splash(msg: string | null) {
+  const el = document.getElementById('splash');
+  if (!el) return;
+  if (msg !== null) { el.querySelector('.msg')!.textContent = msg; return; }
+  el.classList.add('gone');
+  setTimeout(() => el.remove(), 700);
+}
+
+init().catch((e) => {
+  // (a failure while starting: said on the splash, rather than a splash gliding for ever)
+  console.error(e);
+  splash(`couldn't start: ${(e as Error)?.message ?? e} — try reloading`);
+  document.querySelector('#splash .skate')?.setAttribute('style', 'animation:none;opacity:.35');
+});

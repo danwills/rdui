@@ -7,8 +7,36 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon-192.png" />
     <title>rdui sandbox</title>
+    <style>
+      /* the splash (Dan): a U-skate gliding, bright on dark, till the first frame; inline so it shows before the app's
+         code and styles have come down */
+      html, body { margin: 0; background: #0b1020; }
+      #splash {
+        position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 6px; background: #0b1020; color: #cfd6e6; font: 14px system-ui, sans-serif; transition: opacity 0.6s;
+      }
+      #splash.gone { opacity: 0; pointer-events: none; }
+      #splash .skate { position: relative; width: 160px; height: 160px; animation: glide 3.2s ease-in-out infinite alternate; }
+      #splash .skate img { position: absolute; inset: 0; width: 100%; height: 100%; }
+      /* its wake: fainter copies behind (it heads left, open side trailing) */
+      #splash .skate img:nth-child(2) { transform: translateX(34px) scale(0.92); opacity: 0.22; filter: blur(2px); }
+      #splash .skate img:nth-child(3) { transform: translateX(66px) scale(0.84); opacity: 0.08; filter: blur(4px); }
+      #splash .skate img:first-child { animation: breathe 1.6s ease-in-out infinite alternate; z-index: 1; }
+      @keyframes glide { from { transform: translateX(30px); } to { transform: translateX(-30px); } }
+      @keyframes breathe { from { filter: brightness(0.9); } to { filter: brightness(1.25); } }
+      #splash h1 { margin: 4px 0 0; font-size: 28px; letter-spacing: 0.04em; color: #ffd27a; font-weight: 700; }
+      #splash .sub { color: #7f8aa3; }
+      #splash .msg { margin-top: 10px; color: #19b3c4; min-height: 1.3em; text-align: center; max-width: 80vw; }
+      @media (prefers-reduced-motion: reduce) { #splash .skate, #splash .skate img { animation: none !important; } }
+    </style>
   </head>
   <body>
+    <div id="splash">
+      <div class="skate"><img src="/splash.webp" alt="" /><img src="/splash.webp" alt="" /><img src="/splash.webp" alt="" /></div>
+      <h1>rdui</h1>
+      <div class="sub">reaction-diffusion sandbox</div>
+      <div class="msg">loading…</div>
+    </div>
     <div id="app">
       <main id="stage">
         <div id="viewport">
