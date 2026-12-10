@@ -90,8 +90,9 @@ function install() {
   let lastUp: { row: Element; t: number; x: number; y: number } | null = null;
   document.addEventListener('pointerup', (e) => {
     const hit = find(e.target);
-    const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range';
-    if (!hit || typing || claimed !== -1 || e.button > 0) { lastUp = null; return; }
+    // (on the row's name or value: not its text box, nor the slider itself, where two quick moves would read as one)
+    const onInput = e.target instanceof HTMLInputElement;
+    if (!hit || onInput || claimed !== -1 || e.button > 0) { lastUp = null; return; }
     const now = performance.now();
     if (lastUp && lastUp.row === hit[0] && now - lastUp.t < 350 && Math.hypot(e.clientX - lastUp.x, e.clientY - lastUp.y) < 24) {
       lastUp = null;

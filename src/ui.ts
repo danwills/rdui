@@ -1272,13 +1272,26 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       sizeSel.addEventListener('change', () => { s.solSize = Number(sizeSel.value); sync(); });
       syncers.push(() => (sizeSel.value = String(Math.min(s.solSize, sizes.length - 1))));
       const speedOut = el('span', { class: 'hint' });
+      // speed: a soft limit (Dan): the slider to 1.2, more by typing or the ladder, to 2.5 (lab/nls-speeds.ts: whole to 2.5;
+      // at 3, near the grid's limit of π, its peak falls to a third)
+      const speedRow = valueRow('Speed', () => s.solSpeed, (v) => { s.solSpeed = Math.min(2.5, Math.max(0, v)); sync(); }, [0, 1.2], undefined,
+        'how fast: the kick, in radians of phase per cell (the slider goes to 1.2; type more, or use the ladder, up to 2.5)', () => 0.15);
+      syncers.push(speedRow.refresh);
+      // heading: snaps to every 45° within 5° of it (Dan: easy to get 45, 90, 180), ticks marking them
+      const headingRow = slider('heading', 'solHeading', 0, 360, 1, 0, () => {
+        const snap = Math.round(s.solHeading / 45) * 45;
+        if (Math.abs(s.solHeading - snap) <= 5) s.solHeading = snap % 360;
+      });
+      const ticks = el('datalist', { id: 'sol-heading-ticks' }, ...[0, 45, 90, 135, 180, 225, 270, 315, 360].map((v) => el('option', { value: String(v) })));
+      headingRow.append(ticks);
+      headingRow.querySelector('input')!.setAttribute('list', 'sol-heading-ticks');
       syncers.push(() => (speedOut.textContent = `${(0.288 * s.solSpeed).toFixed(3)} cells/step at the default timestep`));
       const maker = el('div', { class: 'subsection soliton-maker' },
         checkbox('soliton maker', 'solitonMaker', 'stamp a soliton made to order: its size, speed, phase and heading set here (Q/E turn the heading 15°), rather than one of the fixed stamps'),
         el('div', { class: 'maker-body' },
           el('label', { class: 'row' }, el('span', {}, 'Size'), sizeSel),
-          slider('speed', 'solSpeed', 0, 1.2, 0.01, 2), speedOut,
-          slider('heading', 'solHeading', 0, 360, 1, 0),
+          speedRow.row, speedOut,
+          headingRow,
           slider('phase (π)', 'solPhase', 0, 2, 0.01, 2)));
       const fitsRule = () => { const r = rc.rule().reagents.join(); return sizes.some((z) => z.stamp.reagents.join() === r); };
       sub.before(maker);
