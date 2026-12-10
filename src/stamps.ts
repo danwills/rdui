@@ -305,12 +305,14 @@ export function boostStamp(s: Stamp, phase: number, kx: number, ky: number, id: 
 }
 
 /**
- * A still soliton (phase 0) as named stamps: phase 0, π/2 and π, each still, slow and fast, heading
- * east (rotate to aim). A labelled set (weak, faint…) gets the label in its names and no fast ones.
+ * A still soliton (phase 0) as named stamps: phase 0, π/2 and π, each still, slow, fast, faster and fastest, heading
+ * east (rotate to aim). A labelled set (weak, faint…) gets the label in its names.
  */
 function solitonVariants(base: Stamp, prefix?: string): Stamp[] {
   const PHASES: [number, string][] = [[0, '0'], [Math.PI / 2, 'π/2'], [Math.PI, 'π']];
-  const speeds = ([['still', 0], ['slow', 0.05], ['fast', 0.15]] as const).filter(([sp]) => !prefix || sp !== 'fast');
+  // (Dan: faster ones too. The rule's dispersion is an exact FFT step, so a boosted soliton is the same soliton moving:
+  // lab/nls-speeds.ts measured 0.288·k cells/step with power and shape kept, every size, to k 1)
+  const speeds = [['still', 0], ['slow', 0.05], ['fast', 0.15], ['faster', 0.35], ['fastest', 0.7]] as const;
   const out: Stamp[] = [];
   for (const [ph, label] of PHASES) {
     const id = `${base.id}-${label.replace('/', '_')}`;
