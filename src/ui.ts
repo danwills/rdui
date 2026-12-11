@@ -1308,7 +1308,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
         el('p', { class: 'hint' }, 'Two solitons of different sizes on one spot beat against each other. On the standard size it breathes for good, about every 340 steps; lighter ones breathe slower, then settle.'));
       const motion = select('motion', 'solMotion', () => [['still', 'still, side by side'], ['together', 'travelling together'], ['headon', 'head-on'], ['spiral', 'spiralling round']]);
       const pairRows = el('div', {}, motion.row,
-        slider('gap (cells)', 'solGap', 8, 80, 1, 0),
+        slider('gap (cells)', 'solGap', 8, 120, 1, 0),
         slider('phase apart (π)', 'solPairPhase', 0, 2, 0.01, 2),
         el('p', { class: 'hint' }, 'In phase (0) they pull together; half a turn out (1) they push apart; in between, power flows from one to the other.'));
       syncers.push(() => {
