@@ -12,6 +12,8 @@ export type Tool = 'seed' | 'erase' | 'params' | 'wall' | 'unwall' | 'smooth' | 
 
 /** Fleck palettes' default hue shape and offset (Dan's picks), the offset per palette: HSV fleck (5), OKLCH fleck (6). */
 export const HUE_DEFAULTS = { shape: 1.2, offset: 0.6, offsets: { 5: 0.48, 6: 0.6 } as Record<number, number> };
+/** The custom palette's headroom above the field's peaks, unless a rule sets its own (Dan: 0.25 left things dim). */
+export const HEADROOM = 0.12;
 export const hueOffsetFor = (palette: number) => HUE_DEFAULTS.offsets[palette] ?? HUE_DEFAULTS.offset;
 
 export interface Settings {
@@ -292,7 +294,7 @@ export function defaultSettings(): Settings {
     customSaturation: 1,
     brightness: 1,
     customGamma: 2,
-    customHeadroom: 0.25,
+    customHeadroom: HEADROOM,
     customFit: 3,
     customMemory: 20,
     custom: [],
@@ -492,7 +494,7 @@ const SETTING_HINTS: Partial<Record<keyof Settings, string>> = {
   wanderEvery: 'custom palette: seconds between wander\'s randomises',
   customFit: 'custom palette: how ranges that follow the field (Auto, settling) do it. v1: each range is the field\'s now (eased over a second or so). v2: with memory, so fields that come and go in cycles keep steady colours. v3: also never zoomed in narrower than the rule says a reagent\'s values span (its fit floor, where it gives one), so near-flat noise isn\'t stretched to full colour',
   customMemory: 'custom palette: how long a range that follows the field (Auto, settling) remembers its extremes: it widens at once for anything brighter or darker, but shrinks back only over this many seconds, so fields that come and go in cycles (weather, seasons, pulses) keep steady colours instead of pulsing; 0 follows the field as it is now (fit v2 and v3)',
-  customHeadroom: 'custom palette: room left above each reagent\'s brightest values when its range is fitted (Auto, settling, Fit, 🎲), as a share of its range: 0.25 shows the brightest 1% at 80%, so overlapping reagents don\'t burn out to white; takes effect at the next fit; back to the rule\'s own (0.25 unless it says) with each new rule, as the exponent is',
+  customHeadroom: 'custom palette: room left above each reagent\'s brightest values when its range is fitted (Auto, settling, Fit, 🎲), as a share of its range: 0.12 shows the brightest 1% at 89% (more is dimmer but keeps overlapping reagents from burning out to white); takes effect at the next fit; back to the rule\'s own (0.12 unless it says) with each new rule, as the exponent is',
   customGamma: 'custom palette: the summed colour raised to this power first (above 1 darkens the mid-tones)',
   customContrast: 'custom palette: contrast about mid-grey (1 = as is)',
   customSaturation: 'custom palette: colourfulness (0 grey, 1 as is, above 1 more vivid)',
@@ -1191,7 +1193,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     el('div', { class: 'checks' }, checkbox('wander', 'customWander', 'randomise the colours by themselves every so often (each blending in over blend)'),
       checkbox('true colours', 'customTrueColours', '🎲 picks colours as they\'ll show: the exponent pushes colours towards primaries (light blue comes out plain blue), and this undoes that for the colours 🎲 picks, so they come out lighter and softer (at each 🎲, for the exponent then)')),
     select('🎲 style', 'customStyle', () => [['soft', 'soft: hues and powers to suit'], ['clip', 'clip: as the fuzzer\'s clips']], actions.customStyleChanged).row,
-    slider('every (s)', 'wanderEvery', 1, 60, 0.5, 1), slider('headroom', 'customHeadroom', 0, 2, 0.01, 2, undefined, () => rc.rule().view.customHeadroom ?? 0.25),
+    slider('every (s)', 'wanderEvery', 1, 60, 0.5, 1), slider('headroom', 'customHeadroom', 0, 2, 0.01, 2, undefined, () => rc.rule().view.customHeadroom ?? HEADROOM),
       select('fit', 'customFit', () => [[1, 'v1: follow the field'], [2, 'v2: + memory'], [3, 'v3: + memory, floors']]).row, slider('memory (s)', 'customMemory', 0, 120, 0.5, 1), slider('exponent', 'customGamma', 0.2, 4, 0.01, 2, undefined, () => rc.rule().view.customGamma ?? 2),
       slider('contrast', 'customContrast', 0.5, 3, 0.01, 2, undefined, () => rc.rule().view.customContrast ?? 1.2),
       slider('saturation', 'customSaturation', 0, 3, 0.01, 2, undefined, () => rc.rule().view.customSaturation ?? 1),

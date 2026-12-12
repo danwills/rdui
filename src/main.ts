@@ -3,7 +3,7 @@ import { recordSection, renderStill, stillPixels } from './record';
 import { inPageTooltips } from './tooltip';
 import { FUZZ_FINDS } from './fuzz-finds';
 import { Simulation, stableAtAnySpacing, BrushMode, type BrushStroke, type CustomChannel, type ViewOptions } from './sim';
-import { buildPanel, defaultSettings, el, fmt, HUE_DEFAULTS, hueOffsetFor, menuTitle, TOOLS, type RuleChoice, type Settings } from './ui';
+import { buildPanel, defaultSettings, el, fmt, HEADROOM, HUE_DEFAULTS, hueOffsetFor, menuTitle, TOOLS, type RuleChoice, type Settings } from './ui';
 import { ProbeSet, type Rect } from './probes';
 import { StampLibrary, newStampId, stampThumbnail, transformStamp, type Stamp } from './stamps';
 import { Overlay, type Ghost } from './overlay';
@@ -584,7 +584,8 @@ async function init() {
       const v = samples[r];
       // the field's range as it is now (a flat one keeps the range it had): taken at once if never fitted, else eased to
       const fitted = refit || (c.low === 0 && c.high === 1) ? fitRange(v) : null, range = fitted && floored(r, fitted);
-      if (range && c.low === 0 && c.high === 1) writeRange(r, ...range);
+      // (a roll's fit goes in at once, before its colours blend in, rather than easing in after and muting them (Dan))
+      if (range && (refit || (c.low === 0 && c.high === 1))) { writeRange(r, ...range); if (fits[r]) fits[r].target = undefined; }
       else if (range) (fits[r] ??= {}).target = range;
       const [low, high] = fits[r]?.target ?? [c.low, c.high];
       if (clip) { c.color = hueRgb((h0 + i / n) % 1); c.power = 1; return; }
@@ -838,7 +839,7 @@ async function init() {
         s.customContrast = rule.view.customContrast ?? 1.2;
         s.customSaturation = rule.view.customSaturation ?? 1;
         s.customGamma = rule.view.customGamma ?? 2;
-        s.customHeadroom = rule.view.customHeadroom ?? 0.25;
+        s.customHeadroom = rule.view.customHeadroom ?? HEADROOM;
         if (rule.view.customStyle) s.customStyle = rule.view.customStyle;
       }
       s.viewMode = rule.view.mode ?? 'reagent';
@@ -1193,7 +1194,7 @@ async function init() {
         s.customContrast = rule.view.customContrast ?? 1.2;
         s.customSaturation = rule.view.customSaturation ?? 1;
         s.customGamma = rule.view.customGamma ?? 2;
-        s.customHeadroom = rule.view.customHeadroom ?? 0.25;
+        s.customHeadroom = rule.view.customHeadroom ?? HEADROOM;
       }
       if (s.palette === 7) void randomiseCustom();
     },
@@ -1978,7 +1979,7 @@ async function init() {
           s.customContrast = rule.view.customContrast ?? 1.2;
           s.customSaturation = rule.view.customSaturation ?? 1;
           s.customGamma = rule.view.customGamma ?? 2;
-          s.customHeadroom = rule.view.customHeadroom ?? 0.25;
+          s.customHeadroom = rule.view.customHeadroom ?? HEADROOM;
         }
       }
       if (s.palette === 7) await randomiseCustom();
