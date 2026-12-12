@@ -73,6 +73,9 @@ export async function presetImport(famId: string, md5: string, params?: Record<s
   if (p.view.reagent && rule.reagents.includes(p.view.reagent)) rule.view.reagent = p.view.reagent;
   if (p.view.low !== undefined) rule.view.low = p.view.low;
   if (p.view.high !== undefined) rule.view.high = p.view.high;
+  // (Ginzburg–Landau: signed fields, half of each below its middle, so the custom palette's usual exponent of 2 leaves
+  // much of it black (Dan))
+  if (/ginzburg|ginsburg/i.test(fam.name)) rule.view.customGamma ??= 1.3;
   if (p.view.stepsPerFrame) rule.view.stepsPerFrame = Math.min(200, Math.max(1, Math.round(p.view.stepsPerFrame)));
   if (p.grid) rule.size = { width: Math.min(1024, p.grid[0]), height: Math.min(1024, p.grid[1]) };
   if (size) rule.size = size;
