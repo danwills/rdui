@@ -433,6 +433,11 @@ dialog.about form { text-align: right; margin-top: 12px; }
 @media (max-width: 520px) { .picker-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; } .picker-tile { font-size: 22px; } }
 
 /* the spinner over the view while a rule or scene loads (main.ts loading) */
+/* the note by the cursor while colours blend in or fit (main.ts showEasing) */
+.ease-tip { position: absolute; z-index: 4; pointer-events: none; padding: 2px 7px 3px; border-radius: 9px; font-size: 11px; color: #e8e8f0; background: rgba(10, 12, 18, 0.66); white-space: nowrap; }
+.ease-tip::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+@media (prefers-reduced-motion: no-preference) { .ease-tip::before { animation: ease-pulse 0.9s ease-in-out infinite alternate; } }
+@keyframes ease-pulse { from { opacity: 0.35; } to { opacity: 1; } }
 .loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 20px; border-radius: 10px; background: rgba(10, 12, 18, 0.72); pointer-events: none; max-width: 80%; }
 .loading .spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.18); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
 .loading-name { color: var(--text); font-size: 13px; text-align: center; }

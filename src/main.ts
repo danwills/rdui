@@ -167,6 +167,7 @@ async function init() {
   // the custom palette as shown: eases toward s.custom over about s.colourBlend seconds
   let shownCustom: CustomChannel[] = structuredClone(s.custom);
   let shownGrade = [s.customContrast, s.customSaturation, s.customGamma];
+  let colourEasing = false;
   let blendT = performance.now();
   let wanderT = performance.now(); // when wander last randomised
   // and once first fitted, one randomise (new colours and powers): the default look
@@ -1392,6 +1393,24 @@ async function init() {
   document.addEventListener('fullscreenchange', () => !document.fullscreenElement && app.classList.contains('ui-hidden') && toggleUI());
 
   // --- stamp placement helpers: transform, then remap into the current layout by name
+  // A small note by the cursor while the colours blend in or their ranges ease to a new fit (Dan: hard to tell what's
+  // going on otherwise): by the pointer while it's over the field, else in the view's lower left corner. It stays a
+  // moment after, so a blend that stops and starts doesn't flicker it.
+  const easeTip = el('div', { class: 'ease-tip' });
+  let pointerAt: [number, number] | null = null, easeSeen = 0;
+  function showEasing(now: number) {
+    const fitting = s.palette === 7 && fits.some((f) => f?.target);
+    const blending = s.palette === 7 && colourEasing;
+    if (blending || fitting) easeSeen = now;
+    if (now - easeSeen > 300) { easeTip.remove(); return; }
+    if (blending || fitting) easeTip.textContent = blending && fitting ? 'blending colours · fitting' : blending ? 'blending colours' : 'fitting colours to the field';
+    if (!easeTip.isConnected) stage.append(easeTip);
+    const box = stage.getBoundingClientRect();
+    const [x, y] = hover && pointerAt ? [pointerAt[0] - box.left + 16, pointerAt[1] - box.top + 18] : [10, box.height - 30];
+    easeTip.style.left = `${Math.min(x, box.width - easeTip.offsetWidth - 6)}px`;
+    easeTip.style.top = `${Math.min(y, box.height - easeTip.offsetHeight - 6)}px`;
+  }
+
   let ghostCache: { key: string; stamp: Stamp; image: HTMLCanvasElement; state: Float32Array; params: Float32Array } | null = null;
   // (the soliton maker's, when it's on and its solitons fit the rule: made to order, its heading its own turn)
   const makerOn = () => s.solitonMaker && solitonSizes().some((z) => z.stamp.reagents.join() === rule.reagents.join());
@@ -1610,6 +1629,7 @@ async function init() {
     strokes.push(...toBrush(x, y, x, y, alt));
   });
   canvas.addEventListener('pointermove', (e) => {
+    pointerAt = [e.clientX, e.clientY];
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (touchPan) {
       if (touches.size) panTo(centroid());
@@ -2087,6 +2107,10 @@ async function init() {
       return { on: c.on || to.on, low: to.low, high: to.high, power: ease(c.power, to.power), color: c.color.map((x, i) => ease(c.on ? x : 0, col[i])) as [number, number, number] };
     }).map((c, r) => (!s.custom[r].on && Math.max(...c.color) < 1e-3 ? { ...c, on: false } : c));
     shownGrade = [s.customContrast, s.customSaturation, s.customGamma].map((x, i) => ease(shownGrade[i], x));
+    // (still on its way: for the note by the cursor)
+    const grade = [s.customContrast, s.customSaturation, s.customGamma];
+    colourEasing = shownCustom.some((c, r) => { const to = s.custom[r]; return Math.abs(c.power - to.power) > 1e-3 || c.color.some((x, i) => Math.abs(x - (to.on ? to.color[i] : 0)) > 2e-3); })
+      || shownGrade.some((g, i) => Math.abs(g - grade[i]) > 1e-3);
     // solo: only the soloed channels, at once and at their own colours (switched on or not); the blend carries on beneath
     const solo = s.custom.some((c) => c.solo);
     const custom = solo ? shownCustom.map((c, r) => { const to = s.custom[r]; return to.solo ? { on: true, low: to.low, high: to.high, power: to.power, color: to.color } : { ...c, on: false }; }) : shownCustom;
@@ -2194,6 +2218,7 @@ async function init() {
       easeRanges();
       if (now - fitT > FIT_EVERY && ((settle && !settle.end) || s.custom.some((c) => c.auto))) { fitT = now; void fitTick(); }
     }
+    showEasing(now);
     readout.hidden = !s.showStats;
     if (hover && frameNo % 4 === 0) {
       sim.probe(Math.floor(hover[0]), Math.floor(hover[1])).then((c) => {
