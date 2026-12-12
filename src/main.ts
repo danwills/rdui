@@ -23,6 +23,7 @@ import { openPicker, thumbName } from './picker';
 import { openDiceMenu, diceOptions, type DiceOptions } from './dice';
 import { PALETTES } from './palettes';
 import ADDED from './added.json';
+import { FAMILY_PICKS } from './family-picks';
 import { noGpuPage, softwareAdapter, softwareGpuNote, gpuSpeedTest } from './gpuhelp';
 import { startAnalysis } from './analysis';
 import { viewColour } from './palettes';
@@ -270,7 +271,7 @@ async function init() {
   const familyOf = (ruleId: string) => {
     if (ruleId.startsWith('user:')) return 'My rules';
     if (ruleId.startsWith('pattern:')) return patternGroup(ruleId.slice(8));
-    if (ruleId.startsWith('vti:')) return 'Ready collection';
+    if (ruleId.startsWith('vti:')) return FAMILY_PICKS.find((p) => p.id === ruleId)?.group ?? 'Ready collection';
     if (ruleId.startsWith('find:')) return 'Fuzzer finds';
     if (!ruleId.startsWith('builtin:')) return 'My rules';
     const r = BUILTIN_RULES[Number(ruleId.slice(8))];
@@ -280,13 +281,15 @@ async function init() {
   const ruleChoices = (): RuleChoice[] => [
     ...userRules.rules.map((u) => ({ id: `user:${u.id}`, label: u.rule.name, group: 'My rules' })),
     ...RULE_FAMILIES.flatMap(([fam, rs]) => rs.map((r) => ({ id: `builtin:${BUILTIN_RULES.indexOf(r)}`, label: r.name, group: fam }))),
+    // (presets from the collection in a family too, family-picks.ts)
+    ...FAMILY_PICKS.map((p) => ({ id: p.id, label: p.label, group: p.group })),
     // (Dan's loved rules from the rule fuzzer, lab/fuzz-finds.mjs: by their fuzz id, so more never move another)
     ...FUZZ_FINDS.map((f) => ({ id: `find:${f.id}`, label: f.rule.name, group: 'Fuzzer finds' })),
     // (Dan: the collection as a pretend rule among the Ready patterns, opening its browser)
     { id: 'collection', label: 'Collection… (all your Ready files)', group: 'Ready patterns' },
     ...BUNDLED_PATTERNS.map((p) => ({ id: `pattern:${p.name}`, label: p.name, group: patternGroup(p.name) })),
     // a preset from the collection (its browser opens with Collection…): only the one running
-    ...(ruleId.startsWith('vti:') ? [{ id: ruleId, label: rule.name, group: 'Ready collection' }] : []),
+    ...(ruleId.startsWith('vti:') && !FAMILY_PICKS.some((p) => p.id === ruleId) ? [{ id: ruleId, label: rule.name, group: 'Ready collection' }] : []),
     ...SCENES.map((sc) => ({ id: `scene:${sc.id}`, label: sc.scene.name, group: familyOf(sc.scene.rule), rule: sc.scene.rule })),
     ...savedScenes.scenes.map((sc) => ({ id: `saved:${sc.id}`, label: `★ ${sc.name}`, group: familyOf(sc.base), rule: sc.base })),
   ];
@@ -952,6 +955,8 @@ async function init() {
       } else if (id.startsWith('vti:')) {
         const [, fam, md5] = id.split(':');
         const imp = await presetImport(fam, md5);
+        const pickSize = FAMILY_PICKS.find((p) => p.id === id)?.size;
+        if (pickSize && !imp.image) imp.rule.size = { width: pickSize, height: pickSize };
         await applyRule(imp.rule, { field: 'initial', id, globals: defaultGlobals(imp.rule), size: imp.rule.size, image: imp.image, warnings: imp.warnings });
       } else if (id.startsWith('pattern:')) {
         const imp = await loadBundled(id.slice(8));
@@ -1954,6 +1959,7 @@ async function init() {
         if (kind === 'find') return FUZZ_FINDS.find((f) => f.id === rest)?.rule.description;
         if (kind === 'scene') return SCENES.find((x) => x.id === rest)?.scene.description;
         if (kind === 'user') return userRules.get(rest)?.rule.description;
+        if (kind === 'vti') return FAMILY_PICKS.find((p) => p.id === id)?.note;
         if (id === 'collection') return 'Dan\'s whole Ready collection (163 families, 1551 presets) as a tree with live previews, drag to blend. Its presets turn up here too when you type';
         return undefined;
       },
