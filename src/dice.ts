@@ -26,7 +26,8 @@ export interface DiceOptions {
 }
 
 const KEY = 'rdui-dice';
-export const DICE_DEFAULTS: DiceOptions = { rule: false, ruleScope: 'family', params: false, amount: 0.15, palette: false, colours: true, style: 'keep', grade: false, restart: false };
+// (Dan: a rule ticked, from everything, by default)
+export const DICE_DEFAULTS: DiceOptions = { rule: true, ruleScope: 'all', params: false, amount: 0.15, palette: false, colours: true, style: 'keep', grade: false, restart: false };
 
 export function diceOptions(): DiceOptions {
   try {
