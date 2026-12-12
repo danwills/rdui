@@ -39,6 +39,8 @@ export interface Settings {
   gpuShare: number;
   /** The frame rate AFAP aims for. */
   afapFps: number;
+  /** AFAP run by itself for each new rule, scene or size (kept in this browser). */
+  autoAfap: boolean;
   /** Whether loading a rule or scene sets steps/frame (untick to keep your own). */
   ruleSpeed: boolean;
   /** a rule or Collection preset opens at its own grid size (else the field keeps the size it has) */
@@ -251,6 +253,7 @@ export function defaultSettings(): Settings {
     stepsPerFrame: 10,
     gpuShare: onPhone() ? 1 : 0.75, // (a phone's GPU is the sim's: held back it's slow)
     afapFps: 12,
+    autoAfap: false,
     ruleSpeed: true,
     ruleSize: true,
     menuNewest: true,
@@ -625,10 +628,15 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     const fps = el('select', { class: 'afap-fps', title: 'the frame rate AFAP aims for' }, ...[6, 12, 24, 30, 60].map((f) => el('option', { value: String(f) }, `${f} fps`)));
     fps.addEventListener('change', () => (s.afapFps = Number(fps.value)));
     syncers.push(() => (fps.value = String(s.afapFps)));
-    return el('div', { class: 'steps-box' }, row, el('div', { class: 'buttons' }, afap, fps));
+    // (Dan)
+    const auto = checkbox('auto AFAP', 'autoAfap', 'run AFAP by itself for each new rule, scene or grid size, once it has started (and now, ticking it); kept in this browser', () => {
+      try { localStorage.setItem('rdui.autoAfap', s.autoAfap ? '1' : ''); } catch { /* just this time */ }
+      if (s.autoAfap) afap.click();
+    });
+    return el('div', { class: 'steps-box' }, row, el('div', { class: 'buttons' }, afap, fps, auto));
   }
 
-  function checkbox(label: string, key: 'ruleSpeed' | 'ruleSize' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showParamMix' | 'showStats' | 'customWander' | 'customTrueColours' | 'autoBright' | 'solitonMaker', title: string, then?: () => void) {
+  function checkbox(label: string, key: 'ruleSpeed' | 'ruleSize' | 'autoAfap' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showParamMix' | 'showStats' | 'customWander' | 'customTrueColours' | 'autoBright' | 'solitonMaker', title: string, then?: () => void) {
     const input = el('input', { type: 'checkbox' });
     input.addEventListener('change', () => { s[key] = input.checked; then?.(); });
     syncers.push(() => (input.checked = s[key]));

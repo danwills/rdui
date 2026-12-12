@@ -252,6 +252,19 @@ async function init() {
     ui.sync();
     return s.stepsPerFrame;
   }
+  // Auto AFAP (Dan): ticked, AFAP times each new rule, scene or size by itself, once it's set up and running (not
+  // while the startup's GPU check runs, nor paused: it waits for those)
+  let autoAfapRun = 0;
+  function queueAutoAfap() {
+    const run = ++autoAfapRun;
+    if (!s.autoAfap) return;
+    const go = () => {
+      if (run !== autoAfapRun || !s.autoAfap) return;
+      if (settingUp || timingGpu || !s.running) { setTimeout(go, 500); return; }
+      void afap();
+    };
+    setTimeout(go, 800);
+  }
   // no steps while a scene is being set up: its stamps go down one GPU read at a time, and solitons meant to
   // meet in phase must all start on the same step (one frame apart is ~30° of phase for a standard soliton)
   let settingUp = false;
@@ -846,6 +859,7 @@ async function init() {
     stampPanel.render();
     ui.rebuildRule();
     fit();
+    queueAutoAfap();
     return true;
   }
 
@@ -2249,6 +2263,7 @@ async function init() {
   // the address's rule, else the one picked last time (the installed app always opens at its start address)
   let last = '';
   try {
+    s.autoAfap = localStorage.getItem('rdui.autoAfap') === '1';
     last = localStorage.getItem(LAST_RULE_KEY) ?? '';
   } catch {
     // storage blocked
