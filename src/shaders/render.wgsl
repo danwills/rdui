@@ -69,6 +69,21 @@ fn sampleReagent(g: vec2<f32>, r: u32) -> f32 {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// A cyclic reagent's ramp (0 at low, the wrap, to 1 halfway round), its four cells blended as angles, round the circle:
+// blending the values, +π and −π across the wrap had made 0 between them, a dark line along it (Dan)
+fn sampleCyclic(g: vec2<f32>, r: u32, low: f32, high: f32) -> f32 {
+  let p = g - 0.5;
+  let base = vec2<i32>(floor(p));
+  let f = fract(p);
+  let k = 6.2831853 / max(high - low, 1e-6);
+  let a = (reagentAt(cellIdx(base), r) - low) * k;
+  let b = (reagentAt(cellIdx(base + vec2<i32>(1, 0)), r) - low) * k;
+  let c = (reagentAt(cellIdx(base + vec2<i32>(0, 1)), r) - low) * k;
+  let d = (reagentAt(cellIdx(base + vec2<i32>(1, 1)), r) - low) * k;
+  let v = mix(mix(vec2(cos(a), sin(a)), vec2(cos(b), sin(b)), f.x), mix(vec2(cos(c), sin(c)), vec2(cos(d), sin(d)), f.x), f.y);
+  return 0.5 - 0.5 * v.x / max(length(v), 1e-6);
+}
+
 fn paramAt(cell: u32, slot: u32) -> f32 {
   return params[cell * P + (slot >> 2u)][slot & 3u];
 }
@@ -141,8 +156,8 @@ fn customColor(g: vec2<f32>) -> vec3<f32> {
     if (a.w > 0.5) {
       let col = view.custom[2u * r + 1u];
       // (w 2: cyclic, an angle: low to high one full turn, the ramp going round and back, no seam where it wraps)
-      let v = sampleReagent(g, r);
-      let t0 = select(norm(v, a.x, a.y), 0.5 - 0.5 * cos(6.2831853 * (v - a.x) / max(a.y - a.x, 1e-6)), a.w > 1.5);
+      var t0: f32;
+      if (a.w > 1.5) { t0 = sampleCyclic(g, r, a.x, a.y); } else { t0 = norm(sampleReagent(g, r), a.x, a.y); }
       let t = mix(t0, 1.0 - t0, col.w); // (w: reversed, high to low)
       c += pow(t, max(a.z, 1e-3)) * col.rgb;
     }
