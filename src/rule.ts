@@ -265,6 +265,7 @@ const FUNCTIONS: Record<string, string> = {
   sin: 'sin', cos: 'cos', tan: 'tan', asin: 'asin', acos: 'acos', atan: 'atan', atan2: 'atan2',
   sinh: 'sinh', cosh: 'cosh', tanh: 'tanh', floor: 'floor', ceil: 'ceil', round: 'round',
   mix: 'mix', step: 'step', smoothstep: 'smoothstep', rsqrt: 'inverseSqrt', fmod: 'rd_fmod',
+  powr: 'rd_pow', hypot: 'rd_hypot',
 };
 const TYPES = new Set(['float', 'float2', 'float4', 'double', 'double4', 'int']);
 
@@ -312,6 +313,19 @@ export function translateFormula(formula: string, known: Set<string>): { code: s
       used.add(t);
       out += `rd_${t}(x, y, `;
       i = j;
+      continue;
+    }
+    if (next === '(' && (t === 'get_global_id' || t === 'get_global_size')) {
+      // OpenCL's work-item calls (Ready's Ginzburg–Landau ramps): the cell's x or y, or the field's width or height
+      // (a 3D z: 0 of 1)
+      let k = j + 1;
+      while (k < tokens.length && /^\s+$/.test(tokens[k])) k++;
+      const dim = tokens[k];
+      let e = k + 1;
+      while (e < tokens.length && /^\s+$/.test(tokens[e])) e++;
+      if (!/^[012]$/.test(dim ?? '') || tokens[e] !== ')') throw new RuleError(`can't read ${t}(): expected 0, 1 or 2`);
+      out += t === 'get_global_id' ? ['f32(x)', 'f32(y)', '0.0'][+dim] : ['f32(info.width)', 'f32(info.height)', '1.0'][+dim];
+      i = e;
       continue;
     }
     if (next === '(') {
@@ -478,7 +492,8 @@ fn rd_pow(x: f32, y: f32) -> f32 {
   if (fract(y) == 0.0) { let r = pow(-x, y); return select(r, -r, fract(y * 0.5) != 0.0); }
   return pow(x, y);
 }
-fn rd_fmod(x: f32, y: f32) -> f32 { return x - y * trunc(x / y); }`);
+fn rd_fmod(x: f32, y: f32) -> f32 { return x - y * trunc(x / y); }
+fn rd_hypot(x: f32, y: f32) -> f32 { return length(vec2<f32>(x, y)); }`);
   // advect_<r>(ux, uy): r where the flow brings it from, a step back along (ux, uy) (y up), bilinear between the four
   // cells about that point (semi-Lagrangian, stable at any step)
   // advect_cubic_<r>: the same, Catmull–Rom over the 4×4 cells about it (much less blur), held within the nearest

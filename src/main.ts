@@ -167,7 +167,7 @@ async function init() {
   // the custom palette as shown: eases toward s.custom over about s.colourBlend seconds
   let shownCustom: CustomChannel[] = structuredClone(s.custom);
   let shownGrade = [s.customContrast, s.customSaturation, s.customGamma];
-  let colourEasing = false;
+  let colourEasing = false, rangesMoving = false;
   let blendT = performance.now();
   let wanderT = performance.now(); // when wander last randomised
   // and once first fitted, one randomise (new colours and powers): the default look
@@ -482,6 +482,7 @@ async function init() {
     const t = performance.now(), dt = Math.min(0.25, (t - fitEaseT) / 1000);
     fitEaseT = t;
     const k = 1 - Math.exp(-dt / FIT_TAU);
+    let moving = 0; // (the fastest a shown channel's range moves, as a share of its span a second: for the note by the cursor)
     if (fits.some((f) => f?.target) && t - rangeSyncT > 250) { rangeSyncT = t; ui.sync(); } // the sliders follow, a few times a second
     s.custom.forEach((c, r) => {
       const f = fits[r];
@@ -496,9 +497,11 @@ async function init() {
       const [tl, th] = f.target, span = c.high - c.low, ts = th - tl;
       const mid = (c.low + c.high) / 2 + ((tl + th) / 2 - (c.low + c.high) / 2) * k;
       const w = span > 0 && ts > 0 ? Math.exp(Math.log(span) + (Math.log(ts) - Math.log(span)) * k) : span + (ts - span) * k;
+      if (c.on && dt > 0 && span > 0) moving = Math.max(moving, (Math.abs(mid - (c.low + c.high) / 2) + Math.abs(w - span)) / span / dt);
       if (Math.abs(mid - (tl + th) / 2) < 1e-3 * ts && Math.abs(w - ts) < 1e-3 * ts) { writeRange(r, tl, th); f.target = undefined; }
       else writeRange(r, mid - w / 2, mid + w / 2);
     });
+    rangesMoving = moving > 0.03;
   }
   /** A few times a second, while anything follows the field: new targets from it, and how settling is going. */
   async function fitTick() {
@@ -1426,7 +1429,8 @@ async function init() {
   const easeTip = el('div', { class: 'ease-tip' });
   let pointerAt: [number, number] | null = null, easeSeen = 0;
   function showEasing(now: number) {
-    const fitting = s.palette === 7 && fits.some((f) => f?.target);
+    // (only while a range moves enough to see: Auto channels and settling keep a target all the time (Dan: it stuck))
+    const fitting = s.palette === 7 && rangesMoving;
     const blending = s.palette === 7 && colourEasing;
     if (blending || fitting) easeSeen = now;
     if (now - easeSeen > 300) { easeTip.remove(); return; }
