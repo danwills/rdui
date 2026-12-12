@@ -269,15 +269,18 @@ async function init() {
         t = await time(k);
       }
       const perStep = Math.max(budget / cap, t / k);
-      // a second's GPU time: afapFps draws, the steps in 85% of what's left (at least 30% of the second)
-      const draw = await timeDraw();
-      const forSteps = Math.max(300, 850 - s.afapFps * draw);
-      // (steps/frame counts a 60th of a second's steps: the main loop runs it × the frame's time ÷ 16.7 ms, so a frame
-      // at 30 fps runs it twice. AFAP had filled one frame at afapFps with it (Dan: at 30 fps it came out choppy, and
-      // Ready's waveAndhistoryCoupling crawled at 9 fps; 60 was fine))
-      const n = Math.min(cap, Math.max(cycle, Math.round(forSteps / perStep / 60 / cycle) * cycle));
+      // a frame at afapFps: its draw, then the steps in 85% of what's left (at least 30% of the frame). (The main loop
+      // never runs more than steps/frame in a frame, so a frame's worth it is: as a 60th of a second's (Dan: after that
+      // change it ran far slower than while AFAP timed it, frames under 60 fps running less than their share))
+      const frameMs = 1000 / s.afapFps, draw = await timeDraw();
+      const forSteps = Math.max(0.3 * frameMs, 0.85 * (frameMs - draw));
+      const n = Math.min(cap, Math.max(cycle, Math.round(forSteps / perStep / cycle) * cycle));
       // (keepMore: a second timing that came out slower than the first was held up by other GPU work)
       s.stepsPerFrame = keepMore ? Math.max(n, s.stepsPerFrame) : n;
+      // (timed just now: the steps are the GPU's work, so no making up slow frames with more of them (up to 6×), which
+      // fed on itself: Ready's waveAndhistoryCoupling crawled at 9 fps)
+      easeHelps = true;
+      throttle = 1;
     } finally {
       s.running = wasRunning;
     }
