@@ -868,25 +868,74 @@ function rampValue(fill: { from: number; to: number; axis?: 'x' | 'y' }, sh: Sha
   return fill.from + (fill.to - fill.from) * t;
 }
 
-function vortexValue(fill: { amp: number; core: number; list: [number, number, number][]; part?: 'cos' | 'sin'; box?: boolean }, x: number, y: number, w: number, h: number) {
-  let re = fill.amp, im = 0;
+type VortexFill = { amp: number; core: number; list: [number, number, number][]; part?: 'cos' | 'sin'; box?: boolean };
+
+/**
+ * The phase of vortex (cx, cy, n)'s nearby images at (x, y): periodic ones, so it wraps smoothly (for net charge 0),
+ * or with box mirror images across the edges (charge flipped per mirror). `self`: the vortex itself too.
+ */
+function vortexImages(fill: VortexFill, cx: number, cy: number, n: number, x: number, y: number, w: number, h: number, self: boolean) {
+  let th = 0;
+  for (let iy = -2; iy <= 2; iy++) for (let ix = -2; ix <= 2; ix++) {
+    for (let m = 0; m < (fill.box ? 4 : 1); m++) {
+      const sx = m & 1 ? -1 : 1, sy = m & 2 ? -1 : 1;
+      if (!self && ix === 0 && iy === 0 && sx === 1 && sy === 1) continue;
+      const px = fill.box ? 2 * ix + sx * cx : cx + ix, py = fill.box ? 2 * iy + sy * cy : cy + iy;
+      th += n * sx * sy * Math.atan2(y + 0.5 - py * h, x + 0.5 - px * w);
+    }
+  }
+  return th;
+}
+
+// the whole field, worked out once per fill and size (each cell had summed every vortex's 100 images, for each
+// part: Dan's 24-vortex quantum turbulence took 40 s to load)
+// (keyed by the fill's values: each reagent's fill is its own copy, the real and imaginary parts alike)
+const vortexFields = new Map<string, { re: Float32Array; im: Float32Array }>(), vortexKeys = new WeakMap<object, string>();
+const VORTEX_STEP = 8;
+
+function vortexValue(fill: VortexFill, x: number, y: number, w: number, h: number) {
+  let key = vortexKeys.get(fill);
+  if (key === undefined || !key.endsWith(`,${w},${h}]`)) vortexKeys.set(fill, (key = JSON.stringify([fill.amp, fill.core, fill.list, !!fill.box, w, h])));
+  let f = vortexFields.get(key);
+  if (!f) {
+    if (vortexFields.size > 3) vortexFields.clear();
+    vortexFields.set(key, (f = vortexField(fill, w, h)));
+  }
+  const i = y * w + x;
+  return fill.part === 'sin' ? f.im[i] : f.re[i];
+}
+
+function vortexField(fill: VortexFill, w: number, h: number) {
+  const re = new Float32Array(w * h).fill(fill.amp), im = new Float32Array(w * h);
+  // a vortex's images all lie outside the field, so their part of the phase is smooth across it: taken on a coarse
+  // grid (as a unit complex number, since the angle itself jumps by 2π across each image's cut) and interpolated;
+  // only the vortex itself is summed at every cell
+  const gw = Math.ceil(w / VORTEX_STEP) + 1, gh = Math.ceil(h / VORTEX_STEP) + 1;
+  const gr = new Float32Array(gw * gh), gi = new Float32Array(gw * gh);
   for (const [cx, cy, n] of fill.list) {
-    // the phase sums the vortex's nearby images: periodic ones, so it wraps
-    // smoothly (for net charge 0), or with box mirror images across the edges
-    // (charge flipped per mirror); the core depth uses the vortex itself
-    let th = 0;
-    const d = Math.hypot(x + 0.5 - cx * w, y + 0.5 - cy * h);
-    for (let iy = -2; iy <= 2; iy++) for (let ix = -2; ix <= 2; ix++) {
-      for (const [sx, sy] of fill.box ? [[1, 1], [-1, 1], [1, -1], [-1, -1]] : [[1, 1]]) {
-        const px = fill.box ? 2 * ix + sx * cx : cx + ix, py = fill.box ? 2 * iy + sy * cy : cy + iy;
-        th += n * sx * sy * Math.atan2(y + 0.5 - py * h, x + 0.5 - px * w);
+    for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+      const th = vortexImages(fill, cx, cy, n, gx * VORTEX_STEP - 0.5, gy * VORTEX_STEP - 0.5, w, h, false);
+      gr[gy * gw + gx] = Math.cos(th); gi[gy * gw + gx] = Math.sin(th);
+    }
+    for (let y = 0; y < h; y++) {
+      const fy = (y + 0.5) / VORTEX_STEP, y0 = Math.min(gh - 2, Math.floor(fy)), ty = fy - y0;
+      for (let x = 0; x < w; x++) {
+        const fx = (x + 0.5) / VORTEX_STEP, x0 = Math.min(gw - 2, Math.floor(fx)), tx = fx - x0;
+        const k = y0 * gw + x0, a00 = (1 - tx) * (1 - ty), a10 = tx * (1 - ty), a01 = (1 - tx) * ty, a11 = tx * ty;
+        let ar = gr[k] * a00 + gr[k + 1] * a10 + gr[k + gw] * a01 + gr[k + gw + 1] * a11;
+        let ai = gi[k] * a00 + gi[k + 1] * a10 + gi[k + gw] * a01 + gi[k + gw + 1] * a11;
+        const len = Math.hypot(ar, ai) || 1;
+        ar /= len; ai /= len;
+        const dx = x + 0.5 - cx * w, dy = y + 0.5 - cy * h;
+        const th = n * Math.atan2(dy, dx), m = Math.tanh(Math.hypot(dx, dy) / fill.core);
+        const sr = Math.cos(th), si = Math.sin(th);
+        const zr = m * (ar * sr - ai * si), zi = m * (ar * si + ai * sr);
+        const i = y * w + x, r0 = re[i], i0 = im[i];
+        re[i] = r0 * zr - i0 * zi; im[i] = r0 * zi + i0 * zr;
       }
     }
-    const m = Math.tanh(d / fill.core);
-    const zr = m * Math.cos(th), zi = m * Math.sin(th);
-    [re, im] = [re * zr - im * zi, re * zi + im * zr];
   }
-  return fill.part === 'sin' ? im : re;
+  return { re, im };
 }
 
 /** Copy cells between layouts, matching reagents/params by name; missing ones get `fallback`. */
