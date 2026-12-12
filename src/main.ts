@@ -256,17 +256,23 @@ async function init() {
     s.gpuShare = 1;
     try {
       let n = fit(Math.max(s.stepsPerFrame, cycle));
-      const pts: { T: number; a: number }[] = [];
+      const pts: { T: number; a: number; n: number }[] = [];
       for (let i = 0; i < 7 && sim === sim0; i++) {
-        const m = await measure(n);
+        const m = { ...(await measure(n)), n };
         pts.push(m);
         let next: number;
         const prev = pts.length > 1 ? pts[pts.length - 2] : null;
-        const c = prev && Math.abs(m.a - prev.a) > 0.5 ? (m.T - prev.T) / (m.a - prev.a) : 0;
-        // (the line through the last two, where it slopes up; else (frames held to the screen's rate, not the steps)
-        // further the way the time says)
-        if (c > 1e-4) next = m.a + (target - m.T) / c;
-        else next = m.T < target ? n * Math.min(4, Math.max(1.5, target / m.T)) : n / 2;
+        if (prev && Math.abs(m.a - prev.a) > 0.5) {
+          const c = (m.T - prev.T) / (m.a - prev.a);
+          // the line through the last two: its overhead F the frame time with no steps. The steps get what's left of
+          // the frame, but at least half of it: a frame mostly overhead (Firefox's: ~57 ms a frame) had AFAP cutting
+          // steps to 1 chasing an fps it couldn't reach (Dan)
+          if (c > 1e-4) next = Math.max(target - (m.T - c * m.a), 0.5 * target) / c;
+          // the time didn't grow with the steps (held by the screen's rate or the overhead): more if there's room,
+          // else the more of the two and done
+          else if (m.T < target) next = Math.max(n, prev.n) * 2;
+          else { n = Math.max(n, prev.n); break; }
+        } else next = m.T < target ? n * Math.min(4, Math.max(1.5, target / m.T)) : n / 2;
         next = fit(next);
         if (Math.abs(next - n) <= Math.max(cycle, 0.08 * n)) { n = next; break; }
         n = next;
