@@ -1259,8 +1259,11 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
 
   // 🎨 (Dan): new custom colours with the ranges fitted to the field, shown only while the custom palette is
   function paintButton() {
-    const b = button('🎨', () => actions.customColours(), 'new custom colours, each reagent\'s range fitted to the field first (custom palette only)', true);
-    syncers.push(() => (b.style.display = s.palette === 7 ? '' : 'none'));
+    // (always there (Dan): from another palette it switches to custom first)
+    const b = button('🎨', () => {
+      if (s.palette !== 7) { s.palette = 7; sync(); }
+      actions.customColours();
+    }, 'new custom colours, each reagent\'s range fitted to the field first (switching to the custom palette)', true);
     return b;
   }
   // ↶ ↷, after 🎲 (greyed when there's nothing to go back or forward to)
