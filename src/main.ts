@@ -587,6 +587,20 @@ async function init() {
    * to white (true colours: raised to 1/exponent first, so they show as picked). Powers: from each reagent's own spread in the field, so its median cell lands at a
    * random 20-45% of its colour (sparse reagents don't vanish, dense ones don't flood), jittered.
    */
+  /**
+   * Two reagents' colours, from Dan's ratings of four rounds of random pairs painted on six two-reagent fields
+   * (GS spots and maze, FitzHugh–Nagumo maze and worms, Turing dots, Ginzburg–Landau spirals), 200 rated, 41 adjusted:
+   * hues 0.22–0.5 of the wheel apart, strong (OKLCH chroma 0.17–0.3: he raised it on nearly every colour he adjusted),
+   * one reagent reversed (all but two of his good pairs), the second more often, and that one the darker two times in three.
+   */
+  function twoColours() {
+    const r = (a: number, b: number) => a + Math.random() * (b - a);
+    const h1 = Math.random(), h2 = (h1 + r(0.22, 0.5) * (Math.random() < 0.5 ? 1 : -1) + 1) % 1;
+    const rev = Math.random() < 0.7 ? 1 : 0, darker = Math.random() < 2 / 3;
+    const L = [0, 1].map((k) => ((k === rev) === darker ? r(0.45, 0.66) : r(0.64, 0.88)));
+    return { lch: [0, 1].map((k) => [L[k], r(0.17, 0.3), k ? h2 : h1] as const), reverse: [rev === 0, rev === 1] };
+  }
+
   async function randomiseCustom(refit = true) {
     // clip: the fuzzer's clips' look (lab/fuzz.ts): each reagent a pure hue, evenly round the wheel, power 1, summed at
     // 1.5/√n, its range the field's own with no headroom, and a light exponent
@@ -598,6 +612,11 @@ async function init() {
     const n = on.length, h0 = Math.random(), dim = Math.min(1, 2.2 / n);
     const order = on.map((_, i) => i).sort(() => Math.random() - 0.5);
     const hueRgb = (h: number) => [0, 2, 4].map((o) => Math.max(0, Math.min(1, Math.abs(((h * 6 + o) % 6) - 3) - 1)) * 1.5 / Math.sqrt(n)) as [number, number, number];
+    const pair = !clip && n === 2 ? twoColours() : null;
+    // (a pair at exponent 1.3 and contrast 1, as Dan rated them, unless the rule sets its own: contrast 1.2 clipped them
+    // to garish primaries)
+    if (pair && rule.view.customGamma === undefined) s.customGamma = 1.3;
+    if (pair && rule.view.customContrast === undefined) s.customContrast = 1;
     on.forEach(([c, r], i) => {
       const v = samples[r];
       // the field's range as it is now (a flat one keeps the range it had): taken at once if never fitted, else eased to
@@ -610,12 +629,13 @@ async function init() {
       const hue = h0 + order[i] / n + (Math.random() - 0.5) * (0.12 / n);
       // (true colours: raised to 1/exponent here, so the exponent brings them back to the colour picked)
       const pre = s.customTrueColours ? 1 / s.customGamma : 1;
-      c.color = oklchToRgb(0.72 + (Math.random() - 0.5) * 0.12, 0.15, hue).map((x) => x ** pre * dim) as [number, number, number];
+      const [L, C, h] = pair ? pair.lch[i] : [0.72 + (Math.random() - 0.5) * 0.12, 0.15, hue];
+      c.color = oklchToRgb(L, C, h).map((x) => x ** pre * dim) as [number, number, number];
       // (now and then the ramp reversed, high to low (Dan))
-      c.reverse = Math.random() < 0.25;
+      c.reverse = pair ? pair.reverse[i] : Math.random() < 0.25;
       const m = v.length ? Math.min(1, Math.max(0, (v[v.length >> 1] - low) / (high - low || 1))) : 0.5;
       const tMed = c.reverse ? 1 - m : m;
-      const target = 0.2 + Math.random() * 0.25;
+      const target = pair ? 0.27 + Math.random() * 0.13 : 0.2 + Math.random() * 0.25;
       const p = tMed > 0.01 && tMed < 0.99 ? Math.log(target) / Math.log(tMed) : Math.exp((Math.random() - 0.5) * 1.6);
       c.power = Math.min(4, Math.max(0.25, p * Math.exp((Math.random() - 0.5) * 0.5)));
     });
