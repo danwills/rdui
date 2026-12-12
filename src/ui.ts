@@ -768,6 +768,10 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   // --- tools
   const toolRow = el('div', { class: 'tools' });
   const toolHint = el('p', { class: 'hint' });
+  // (Dan: Big Coral and U cavity 6 don't work at 256²: their walls and tracks are laid out across the field, so a small
+  // one squeezes them while what runs through them stays its size)
+  const smallGridHint = el('p', { class: 'hint' }, '⚠ Some rules and scenes need 512² or more to start or work properly: those with walls, tracks or cavities laid out across the field (contraptions, U cavities, big coral) get squeezed on a smaller one.');
+  syncers.push(() => (smallGridHint.style.display = s.gridSize * s.resScale < 512 ? '' : 'none'));
   // only for rules with wall distance fields (the Schrödinger rule, where real walls leak)
   // (one or the other: ticking one unticks the other)
   const reflectBox = checkbox('walls reflect', 'wallsReflect', 'the Wall tool draws walls of high potential (wall_V) that waves bounce off; untick both for ordinary walls', () => { if (s.wallsReflect) s.wallsAbsorb = s.wallsTrap = false; sync(); });
@@ -1245,6 +1249,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       checkbox('rules set steps/frame', 'ruleSpeed', 'untick to keep your own steps/frame when you load a rule or scene (e.g. to watch a fast one start slowly)'),
       select('grid', 'gridSize', () => [[128, '128²'], [256, '256²'], [512, '512²'], [1024, '1024²'], [2048, '2048²']], () => actions.resize(s.gridSize)).row,
       select('resolution', 'resScale', () => [[1, 'full'], [0.5, '½'], [0.25, '¼'], [0.125, '⅛']], () => actions.resize(s.gridSize)).row,
+      smallGridHint,
       featureSel.row,
       el('div', { class: 'buttons' },
         button('Save field…', actions.saveField, 'download the rule, params, walls, chemistry and probes · ctrl+S'),
