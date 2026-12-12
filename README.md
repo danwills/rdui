@@ -5,7 +5,7 @@ smoke that curls, sand that ripples, bubbles that rise like a lava lamp: each on
 run on every pixel at once on your GPU. Paint into them with your finger or mouse, push them
 around, wall them in, change the rules as they run and watch what happens.
 
-### ▶ [Open rdui](https://rdui.rdui.workers.dev) · [See clips](https://danwills.github.io/rdui/)
+### ▶ [Open rdui](https://rdui.app) · [See clips](https://danwills.github.io/rdui/)
 
 It needs a browser with WebGPU: recent Chrome or Edge on desktop or Android works best. It also
 installs as an app on a phone.

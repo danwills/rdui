@@ -55,7 +55,7 @@ self.addEventListener('fetch', (e) => {
  * Two builds, so both can be installed side by side and told apart on a home screen: the local
  * one (npm run build -> dist/, served by vite preview to the phone over adb) is "rdui dev" with
  * the DEV-badged icons (lab/make-dev-icon.mjs); the cloud one (npm run deploy -> dist-cloud/,
- * https://rdui.rdui.workers.dev) is plain rdui. The manifest (from ./app-manifest.json: not the name index.html links, or Vite would bundle it as an asset) is written
+ * https://rdui.app) is plain rdui. The manifest (from ./app-manifest.json: not the name index.html links, or Vite would bundle it as an asset) is written
  * per build.
  */
 function appIdentity(cloud: boolean): Plugin {

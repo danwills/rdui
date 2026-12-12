@@ -1,6 +1,12 @@
-// Cloudflare deploy of the cloud build (static files only): npm run deploy
+// Cloudflare deploy of the cloud build (static files only): npm run deploy. At https://rdui.app (and www), and still at
+// https://rdui.rdui.workers.dev for old links and installs
 {
   "name": "rdui",
   "compatibility_date": "2026-11-13",
-  "assets": { "directory": "./dist-cloud" }
+  "assets": { "directory": "./dist-cloud" },
+  "routes": [
+    { "pattern": "rdui.app", "custom_domain": true },
+    { "pattern": "www.rdui.app", "custom_domain": true }
+  ],
+  "workers_dev": true
 }
