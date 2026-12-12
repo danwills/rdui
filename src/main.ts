@@ -790,6 +790,7 @@ async function init() {
       s.tintLow = 0;
       s.tintHigh = s.tint >= 0 ? 0.4 : 1;
       if (rule.view.stepsPerFrame && s.ruleSpeed) s.stepsPerFrame = rule.view.stepsPerFrame;
+      const wasCustom = s.palette === 7;
       // a rule may ask for a palette; leaving one that only it suits goes back to the default (custom)
       if (rule.view.palette !== undefined) s.palette = rule.view.palette;
       else if (s.palette === 5 || s.palette === 6) s.palette = 7;
@@ -802,7 +803,18 @@ async function init() {
       s.fleckGain = rule.view.fleckGain ?? 1;
       // the custom palette is set up afresh only for a new rule or scene: reloading the same one (a resize,
       // a reset) keeps its colours
-      if (ruleId !== customFor) {
+      // (Dan: from custom colours to a rule that has none of its own, the colours you had stay, reagent by reagent in
+      // order, and their grading; only the ranges are fitted to the new field. Not the first rule at startup: it picks)
+      const keepColours = customFor !== '' && ruleId !== customFor && wasCustom && s.palette === 7 && !rule.view.custom && s.custom.length > 0;
+      if (keepColours) {
+        const was = s.custom;
+        s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto)
+          .map((c, r) => (was[r] ? { ...c, color: [...was[r].color] as [number, number, number], power: was[r].power } : c));
+        customAutoRandomise = false;
+        startAutoBright();
+        startSettling();
+        if (rule.view.customStyle) s.customStyle = rule.view.customStyle;
+      } else if (ruleId !== customFor) {
         s.custom = rule.view.custom ? structuredClone(rule.view.custom) : defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto);
         // (a rule's own colours stay: no random pick once the ranges are fitted, nor the fit of a settling still running
         // from the rule before, e.g. the default one loaded at startup)
