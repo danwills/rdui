@@ -1106,7 +1106,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     paintBody.replaceChildren(
       el('details', { class: 'globals-wrap' }, el('summary', {}, 'Seed Values'), seedBox),
       el('h3', {}, 'Paint Values'), paintBox,
-      el('div', { class: 'buttons' }, button('Fill all', actions.fillParams, 'apply the paint values to the whole field (keeps walls) · F')),
+      el('div', { class: 'buttons' }, button('Fill all', actions.fillParams, 'apply the paint values to the whole field (keeps walls); with Unwall, takes every wall away, and with Wall, walls it all · F')),
       ...(toolGlobals.childElementCount ? [el('details', { class: 'globals-wrap', open: '' }, el('summary', {}, `Global Parameters (${toolGlobals.childElementCount})`), toolGlobals)] : []),
     );
     nodes.push(

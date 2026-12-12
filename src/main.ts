@@ -1152,7 +1152,7 @@ async function init() {
     blowNote.hidden = false;
   }
   const ui = buildPanel(panel, s, {
-    fillParams: () => sim.fillParams(paintValues()),
+    fillParams: () => fillAll(),
     configurePaint: () => openPaintMenu(s, rule, ruleId, () => ui.sync()),
     savePaint: () => savePaintCfg(s, ruleId),
     reset: () => {
@@ -1784,6 +1784,14 @@ async function init() {
   }
 
   /** The brush strokes for a segment of the current tool (cutting walls makes one per wall distance field). */
+  /** Fill all: the paint values over the whole field; with Wall or Unwall, that tool's stroke over all of it, at full
+   *  strength (Dan: on Unwall it should take every wall away). */
+  function fillAll() {
+    if (s.tool !== 'wall' && s.tool !== 'unwall') { sim.fillParams(paintValues()); return; }
+    const w = sim.width, h = sim.height;
+    sim.brushAll(toBrush(0, h / 2, w, h / 2, false).map((b) => ({ ...b, radius: Math.hypot(w, h), strength: 1, hardness: 1 })));
+  }
+
   function toBrush(ax: number, ay: number, bx: number, by: number, alt: boolean): BrushStroke[] {
     let mode: BrushMode;
     switch (s.tool) {
@@ -2097,7 +2105,7 @@ async function init() {
     // a step of 15% (at least a cell), so big brushes don't take a hundred presses
     else if (e.key === '[') s.radius = Math.max(1, Math.min(s.radius - 1, Math.round(s.radius / 1.15)));
     else if (e.key === ']') s.radius = Math.min(1e6, Math.max(s.radius + 1, Math.round(s.radius * 1.15)));
-    else if (e.key === 'f') sim.fillParams(paintValues());
+    else if (e.key === 'f') fillAll();
     else if (e.key === 'r') { const f = initialData(sim.width, sim.height); sim.load(f.state, f.params); }
     else if (e.key === 'c') sim.clearChemistry();
     else if (e.key === 'v') s.reagent = (s.reagent + 1) % n;
