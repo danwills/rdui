@@ -228,63 +228,52 @@ async function init() {
     afapQueue = run.catch(() => {});
     return run;
   }
-  /** A draw's GPU time (ms), into a texture the canvas's size: the best of three. */
-  async function timeDraw() {
-    const tex = device.createTexture({ size: [Math.max(1, canvas.width), Math.max(1, canvas.height)], format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
-    let best = Infinity;
-    for (let i = 0; i < 4; i++) {
-      const enc = device.createCommandEncoder();
-      sim.render(enc, tex.createView(), canvas.width, canvas.height, viewOptions());
-      const t0 = performance.now();
-      device.queue.submit([enc.finish()]);
-      await device.queue.onSubmittedWorkDone();
-      if (i) best = Math.min(best, performance.now() - t0); // (the first warms up)
-    }
-    tex.destroy();
-    return best;
-  }
-
+  /**
+   * AFAP, measured on the running sim: a steps/frame tried for most of a second, its real frame time counted (drawing,
+   * the browser's own overhead and all), and the next guess from the line through the last two (frame time = overhead +
+   * cost × steps), till it lands on afapFps. Timing batches of steps by the GPU's done-signal came out several times too
+   * slow in Firefox, whose signal waits on its own schedule (Dan: 26 a frame at 6 fps, 21 at 12, where 100 ran at 7 fps).
+   */
   async function afapOnce(keepMore: boolean) {
-    const cycle = rule.stepCycle ?? 1;
-    const once = async (k: number) => {
-      const enc = device.createCommandEncoder();
-      sim.step(enc, k);
-      const t0 = performance.now();
-      device.queue.submit([enc.finish()]);
-      await device.queue.onSubmittedWorkDone();
-      return performance.now() - t0;
+    const cycle = rule.stepCycle ?? 1, cap = 5000;
+    const target = 0.95 * (1000 / s.afapFps);
+    const wasRunning = s.running, sim0 = sim;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // a frame's time (ms) and steps at steps/frame n
+    const measure = async (n: number) => {
+      s.stepsPerFrame = n;
+      s.running = true;
+      throttle = 1;
+      easeHelps = true;
+      const settle = frameNo + 2, t1 = performance.now();
+      while (frameNo < settle && performance.now() - t1 < 3000) await wait(10);
+      const f0 = frameNo, st0 = stepsTotal, t0 = performance.now();
+      while ((performance.now() - t0 < 700 || frameNo - f0 < 3) && performance.now() - t0 < 5000) await wait(10);
+      const frames = Math.max(1, frameNo - f0);
+      return { T: (performance.now() - t0) / frames, a: (stepsTotal - st0) / frames };
     };
-    const time = async (k: number) => Math.min(await once(k), await once(k), await once(k));
-    // (the main loop's own steps held meanwhile, and its frame in flight let finish: else they queue ahead of ours)
-    const wasRunning = s.running;
-    s.running = false;
-    for (let i = 0; i < 50 && gpuBusy; i++) await new Promise((r) => setTimeout(r, 20));
+    const fit = (x: number) => Math.min(cap, Math.max(cycle, Math.round(x / cycle) * cycle));
+    s.gpuShare = 1;
     try {
-      await once(cycle); // (warm up)
-      // (a 60th of a second, steps/frame's unit, for the timing's cap)
-      const budget = 1000 / 60, cap = 5000;
-      // a step's cost from how the time grows with the steps, not the time over the steps: the wait for the GPU to say
-      // it's done carries its own delay (a browser polling for it), which made small batches look several times
-      // slower (Dan: AFAP set 21 a frame where 100 ran fine at 7 fps). Doubled till the batch takes 40 ms and three
-      // times the one-step time, so the growth is no less than two thirds of the plain average (a noisy small batch
-      // had come out quicker than one step: 5000 a frame)
-      const t0 = await time(cycle);
-      let k = cycle, t = t0;
-      while ((t < 40 || t < 3 * t0) && k < 16384) {
-        k *= 2;
-        t = await time(k);
+      let n = fit(Math.max(s.stepsPerFrame, cycle));
+      const pts: { T: number; a: number }[] = [];
+      for (let i = 0; i < 7 && sim === sim0; i++) {
+        const m = await measure(n);
+        pts.push(m);
+        let next: number;
+        const prev = pts.length > 1 ? pts[pts.length - 2] : null;
+        const c = prev && Math.abs(m.a - prev.a) > 0.5 ? (m.T - prev.T) / (m.a - prev.a) : 0;
+        // (the line through the last two, where it slopes up; else (frames held to the screen's rate, not the steps)
+        // further the way the time says)
+        if (c > 1e-4) next = m.a + (target - m.T) / c;
+        else next = m.T < target ? n * Math.min(4, Math.max(1.5, target / m.T)) : n / 2;
+        next = fit(next);
+        if (Math.abs(next - n) <= Math.max(cycle, 0.08 * n)) { n = next; break; }
+        n = next;
       }
-      const perStep = Math.max(budget / cap, k > cycle ? Math.max((t - t0) / (k - cycle), (0.6 * t) / k) : t / k);
-      // a frame at afapFps: its draw, then the steps in 85% of what's left (at least 30% of the frame). (The main loop
-      // never runs more than steps/frame in a frame, so a frame's worth it is: as a 60th of a second's (Dan: after that
-      // change it ran far slower than while AFAP timed it, frames under 60 fps running less than their share))
-      const frameMs = 1000 / s.afapFps, draw = await timeDraw();
-      const forSteps = Math.max(0.3 * frameMs, 0.85 * (frameMs - draw));
-      const n = Math.min(cap, Math.max(cycle, Math.round(forSteps / perStep / cycle) * cycle));
-      // (keepMore: a second timing that came out slower than the first was held up by other GPU work)
       s.stepsPerFrame = keepMore ? Math.max(n, s.stepsPerFrame) : n;
-      // (timed just now: the steps are the GPU's work, so no making up slow frames with more of them (up to 6×), which
-      // fed on itself: Ready's waveAndhistoryCoupling crawled at 9 fps)
+      // (no making up slow frames with more steps (up to 6×), which fed on itself: Ready's waveAndhistoryCoupling
+      // crawled at 9 fps)
       easeHelps = true;
       throttle = 1;
     } finally {
@@ -295,19 +284,16 @@ async function init() {
     return s.stepsPerFrame;
   }
   // Auto AFAP (Dan): ticked, AFAP times each new rule, scene or size by itself, once it's set up and running (not
-  // while the startup's GPU check runs, nor paused: it waits for those). Twice, a second apart, keeping the faster:
-  // just after a load, other GPU work (the first frames, the colours' fit, auto-brightness) can land in a timing and
-  // make the steps look slow (Dan: Lightning 6 ended up crawling; pressing AFAP again was fine)
+  // while the startup's GPU check runs, nor paused: it waits for those). Once: it measures real frames now, over
+  // seconds, so a hiccup just after a load (Dan: Lightning 6 had come out crawling) weighs little
   let autoAfapRun = 0;
   function queueAutoAfap() {
     const run = ++autoAfapRun;
     if (!s.autoAfap) return;
-    let tries = 0;
     const go = async () => {
       if (run !== autoAfapRun || !s.autoAfap) return;
       if (settingUp || timingGpu || !s.running) { setTimeout(go, 500); return; }
-      await afap(tries > 0);
-      if (++tries < 2) setTimeout(go, 1000);
+      await afap();
     };
     setTimeout(go, 2000);
   }
@@ -2201,7 +2187,7 @@ async function init() {
   // --- frame loop
   let frames = 0;
   let frameNo = 0;
-  let stepsDone = 0;
+  let stepsDone = 0, stepsTotal = 0; // (stepsTotal: never reset, for AFAP)
   // how fast sim time goes, per ms of real time (eased): to turn a drag's speed into the sim's own
   let simPerMs = 0;
   let lastStat = performance.now();
@@ -2291,6 +2277,7 @@ async function init() {
     pendingSteps = 0;
     sim.step(enc, n);
     stepsDone += n;
+    stepsTotal += n;
     if (elapsed > 0 && elapsed < 250) simPerMs += ((n * (globals.timestep ?? 1)) / (rule.stepCycle ?? 1) / elapsed - simPerMs) * 0.1; // (a cycle of passes is one timestep)
     sim.render(enc, ctx.getCurrentTexture().createView(), canvas.width, canvas.height, viewOptions());
     device.queue.submit([enc.finish()]);
