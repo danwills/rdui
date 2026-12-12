@@ -23,7 +23,7 @@ import { openPicker, thumbName } from './picker';
 import { openDiceMenu, diceOptions, type DiceOptions } from './dice';
 import { PALETTES } from './palettes';
 import ADDED from './added.json';
-import { noGpuPage, softwareAdapter, softwareGpuNote } from './gpuhelp';
+import { noGpuPage, softwareAdapter, softwareGpuNote, gpuSpeedTest } from './gpuhelp';
 import { startAnalysis } from './analysis';
 import { viewColour } from './palettes';
 import { STARTER_STAMPS, boostStamp, compositeOnto, stampBackground, makeSoliton, makeSolitonPair, makeBreather, solitonSizes } from './stamps';
@@ -1168,9 +1168,26 @@ async function init() {
     bigFeatures: () => stableAtAnySpacing(compiled),
   }, [stampPanel.node, probePanel.node, recordPanel.node]);
   // (a software WebGPU, on the CPU: a note at the top of the panel on getting the GPU going)
+  // (or, where the browser doesn't say (Firefox), told by speed: a few seconds in, the simulation held a moment so its
+  // frames don't count, a fixed piece of GPU work timed)
+  const GPU_SLOW_MS = 80;
+  async function timeGpu() {
+    const wasRunning = s.running;
+    s.running = false;
+    for (let i = 0; i < 50 && gpuBusy; i++) await new Promise((r) => setTimeout(r, 20));
+    try {
+      return await gpuSpeedTest(device);
+    } finally {
+      s.running = wasRunning;
+    }
+  }
   {
     const sw = softwareAdapter(adapter), note = sw && softwareGpuNote(sw);
     if (note) panel.querySelector('header')?.after(note);
+    else if (!sw) setTimeout(() => void timeGpu().then((ms) => {
+      const slow = ms > GPU_SLOW_MS && softwareGpuNote('', ms);
+      if (slow) panel.querySelector('header')?.after(slow);
+    }).catch(() => { /* the device went: nothing to tell */ }), 4000);
   }
 
   if (import.meta.env.DEV) {
@@ -1714,6 +1731,8 @@ async function init() {
       const slot = sim.layout.paramNames.indexOf(name), { params } = await sim.readRegion(x, y, 1, 1);
       return slot < 0 ? null : params[slot];
     },
+    // (lab: gpuhelp's speed test, as the startup check runs it)
+    __rduiGpuSpeed: () => timeGpu(),
     __rduiStill: async (size = 160) => {
       const b = await renderStill(device, sim, viewOptions(), size);
       return await new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.readAsDataURL(b); });

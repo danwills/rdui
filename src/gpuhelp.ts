@@ -16,6 +16,42 @@ export function softwareAdapter(adapter: GPUAdapter): string | null {
   return fallback || /swiftshader|llvmpipe|lavapipe|softpipe|basic render|\bwarp\b/i.test(desc) ? desc || 'software' : null;
 }
 
+/**
+ * How long (ms, the best of three) a fixed piece of GPU work takes: 262,144 threads of 256 multiply-adds each. Some
+ * browsers don't say their WebGPU is software (Firefox keeps the adapter's details back), so this tells by speed: a
+ * graphics card, a phone's too, does it in a few ms (headless Chrome on Dan's NVIDIA: 1–3 ms); on the CPU it takes
+ * hundreds (SwiftShader: ~510 ms). main.ts calls it slow past 80 ms.
+ */
+export async function gpuSpeedTest(device: GPUDevice): Promise<number> {
+  const module = device.createShaderModule({ code: `
+    @group(0) @binding(0) var<storage, read_write> out: array<vec4f>;
+    @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+      var v = vec4f(f32(id.x) * 1e-6, 0.5, 0.25, 0.125);
+      for (var i = 0u; i < 256u; i++) { v = fract(v * 1.0001 + vec4f(0.3, 0.7, 0.1, 0.9)); }
+      out[id.x] = v;
+    }` });
+  const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+  const N = 262144, buf = device.createBuffer({ size: N * 16, usage: GPUBufferUsage.STORAGE });
+  const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: buf } }] });
+  const once = async () => {
+    const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bind);
+    pass.dispatchWorkgroups(N / 64);
+    pass.end();
+    const t0 = performance.now();
+    device.queue.submit([enc.finish()]);
+    await device.queue.onSubmittedWorkDone();
+    return performance.now() - t0;
+  };
+  try {
+    await once(); // (warm up)
+    return Math.min(await once(), await once(), await once());
+  } finally {
+    buf.destroy();
+  }
+}
+
 const ua = navigator.userAgent;
 const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const android = /Android/.test(ua);
@@ -98,11 +134,17 @@ export function noGpuPage(why?: string): HTMLElement {
 }
 
 const HIDE = 'rdui.softwareGpuNoteHidden';
-/** A note at the top of the panel when WebGPU is software (running on the CPU), unless dismissed for good. */
-export function softwareGpuNote(desc: string): HTMLElement | null {
+/**
+ * A note at the top of the panel when WebGPU is software (running on the CPU), unless dismissed for good: `desc` the
+ * adapter's description, or with `ms` (gpuSpeedTest's time) it was told by speed alone.
+ */
+export function softwareGpuNote(desc: string, ms?: number): HTMLElement | null {
   try { if (localStorage.getItem(HIDE)) return null; } catch { /* no storage: show it */ }
+  const what = ms === undefined
+    ? ['🐢 Running on the CPU: your browser\'s WebGPU is software (', desc, '), so rdui is much slower than on your graphics card. How to fix it…']
+    : [`🐢 Running slowly: a test that a graphics card does in a few ms took ${Math.round(ms)} ms here, so your browser's WebGPU is probably running on the CPU. How to fix it…`];
   const note = el('details', { class: 'gpu-note' },
-    el('summary', {}, '🐢 Running on the CPU: your browser\'s WebGPU is software (', desc, '), so rdui is much slower than on your graphics card. How to fix it…'),
+    el('summary', {}, ...what),
     ...tips());
   const close = button('✕', () => note.remove(), 'hide this note (it comes back next time)');
   const never = button('don\'t show again', () => { try { localStorage.setItem(HIDE, '1'); } catch { /* fine */ } note.remove(); });
