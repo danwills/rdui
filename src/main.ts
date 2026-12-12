@@ -18,7 +18,7 @@ import { SCENES, type Scene } from './scenes';
 import { UserRules } from './userRules';
 import { SavedScenes } from './saved-scenes';
 import { openExplorerPanel } from './explorer';
-import { openCollection, presetImport } from './collection';
+import { openCollection, presetImport, presetStart } from './collection';
 import { openPicker, thumbName } from './picker';
 import { openDiceMenu, diceOptions, type DiceOptions } from './dice';
 import { PALETTES } from './palettes';
@@ -675,6 +675,7 @@ async function init() {
     try {
       await (ruleId.startsWith('scene:') ? loadScene(ruleId, SCENES.find((x) => x.id === ruleId.slice(6))!.scene, { width: size, height: size })
       : applyRule(rule, { field: 'initial', size: { width: size, height: size }, keepView: true }));
+      if (ruleId.startsWith('vti:')) await startOver();
     } finally {
       done();
     }
@@ -1140,10 +1141,16 @@ async function init() {
     blowSim = null;
     probes.resetHolds();
     if (/^(scene|saved|builtin|user|pattern):/.test(ruleId)) void selectRule(ruleId);
-    else {
-      const f = initialData(sim.width, sim.height);
-      sim.load(f.state, f.params);
-    }
+    else void startOver();
+  }
+  /** The field started again at its size: a Ready preset from its own seed, grown to fit (Dan: KSE flame puffs came
+   *  back as the rule's plain white noise after a restart or a new size, not its hot clusters); else the rule's start. */
+  async function startOver() {
+    const [, fam, md5] = ruleId.match(/^vti:(\w+):([0-9a-f]{32})$/) ?? [];
+    const was = sim, image = fam ? await presetStart(fam, md5, rule.reagents, sim.width, sim.height).catch(() => undefined) : undefined;
+    if (sim !== was) return; // (another rule or size meanwhile)
+    const f = initialData(sim.width, sim.height, image);
+    sim.load(f.state, f.params);
   }
   // the field blowing up (Inf or NaN anywhere), or a pattern dying out (the field gone the same everywhere, having had
   // one: Dan, Big Coral and the cavity trap die at 256²): checked twice a second while running, and a note over the sim
