@@ -205,6 +205,10 @@ async function init() {
   // sharing the GPU: one frame's work in flight at a time, and the steps scaled by `throttle` so the GPU is busy with
   // ours (submit to done, which counts others' work queued ahead too) for at most gpuShare of the time
   let gpuBusy = false, busyMs = 0, busyT = performance.now(), throttle = 1, gpuUse = 0;
+  // (off when easing the steps right down didn't bring the GPU under its share: the time isn't the steps'. Firefox takes
+  // ~90 ms to draw and show each frame, with almost no steps: eased for that, the field all but stopped (Dan). Back on
+  // with each new start)
+  let easeHelps = true;
   /** As fast as possible: time k steps alone on the GPU (submitted and waited for, the best of two), doubling k till a
    *  batch takes long enough (40 ms) that a submit's fixed cost and the timing's jitter (a few ms on a phone) are small
    *  beside it, or till it's clearly fast enough (even counting all that as steps, the cap of steps fits a frame);
@@ -440,6 +444,7 @@ async function init() {
   function startSettling() {
     settle = { t0: performance.now(), hist: [], rate: Infinity };
     fits = [];
+    easeHelps = true;
   }
   /** Writes a channel's range (remembering it, to tell when something else changes it). */
   function writeRange(r: number, lo: number, hi: number) {
@@ -1195,6 +1200,7 @@ async function init() {
       rdui: {
         get sim() { return sim; }, get rule() { return rule; }, get globals() { return globals; },
         settings: s, probes, stamps, applyRule, selectRule, get ruleId() { return ruleId; }, get hover() { return hover; }, sync: () => ui.sync(),
+        get pace() { return { throttle, gpuUse, stepsDone, frameNo }; },
         BrushMode, set eachFrame(f: typeof recordEachFrame) { recordEachFrame = f; },
       },
     });
@@ -2095,11 +2101,15 @@ async function init() {
     if (t - busyT > 250) {
       gpuUse = busyMs / (t - busyT);
       // ease the steps down when over the share, back up (to all of steps/frame) when under
-      throttle = s.gpuShare >= 1 ? 1 : Math.min(1, Math.max(0.01, throttle * Math.min(1.25, Math.max(0.5, s.gpuShare / Math.max(gpuUse, 1e-3)))));
+      if (throttle <= 0.011 && gpuUse > s.gpuShare) easeHelps = false;
+      throttle = s.gpuShare >= 1 || !easeHelps ? 1 : Math.min(1, Math.max(0.01, throttle * Math.min(1.25, Math.max(0.5, s.gpuShare / Math.max(gpuUse, 1e-3)))));
       busyMs = 0;
       busyT = t;
     }
-    const due = s.running ? Math.min(s.stepsPerFrame, s.stepsPerFrame * throttle * elapsed / (1000 / 60) + stepCarry) : 0;
+    // (where frames are slow for want of drawing them, not the steps (easeHelps off), a frame makes up the time it took,
+    // to 6 frames' worth: Firefox's ~10 fps ran the field at a sixth of its pace)
+    const most = s.stepsPerFrame * (easeHelps ? 1 : 6);
+    const due = s.running ? Math.min(most, s.stepsPerFrame * throttle * elapsed / (1000 / 60) + stepCarry) : 0;
     // (whole cycles only, for a rule that takes turns at passes)
     const cycle = rule.stepCycle ?? 1, run = Math.floor(due / cycle) * cycle;
     stepCarry = s.running ? due - run : 0;
