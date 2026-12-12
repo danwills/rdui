@@ -419,6 +419,8 @@ dialog.about form { text-align: right; margin-top: 12px; }
 .picker { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 .picker .explore-bar { max-width: none; }
 .picker-find { flex: 1; min-width: 140px; max-width: 420px; font-size: 1.1em; padding: 4px 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; }
+.picker-recent { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.picker-recent button { padding: 1px 8px; font-size: 0.9em; }
 .picker-find:focus { outline: none; border-color: var(--accent); }
 .picker-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 2px 24px; }
 .picker-family { position: sticky; top: 0; z-index: 1; margin: 10px 0 6px; padding: 4px 2px; background: var(--bg); font-size: 1em; color: var(--accent); }

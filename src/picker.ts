@@ -27,6 +27,16 @@ export interface PickerEnv {
 
 type Sort = 'usual' | 'newest' | 'oldest' | 'az';
 const SORT_KEY = 'rdui-picker-sort';
+// (Dan: the last several searches, newest first, kept for next time)
+const RECENT_KEY = 'rdui-picker-recent', RECENT_MAX = 8;
+function recentSearches(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
+function rememberSearch(q: string) {
+  q = q.trim();
+  if (!q) return;
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([q, ...recentSearches().filter((x) => x !== q)].slice(0, RECENT_MAX))); } catch { /* no storage */ }
+}
 const THUMBS = `${import.meta.env.BASE_URL}thumbs/`;
 /** A choice id as a file name: "builtin:12" → "builtin_12", "scene:gs-worms" → "scene_gs-worms". */
 export const thumbName = (id: string) => `${id.replace(/[^\w.-]+/g, '_')}.webp`;
@@ -80,8 +90,13 @@ export function openPicker(env: PickerEnv) {
     input.focus();
   });
   const list = el('div', { class: 'picker-list' });
+  // the recent searches, a tap away
+  const recent = recentSearches();
+  const recentRow = el('div', { class: 'picker-recent' }, ...(recent.length ? [el('span', { class: 'hint' }, 'recent:')] : []),
+    ...recent.map((q) => button(q, () => { input.value = q; render(); input.focus(); }, `search for "${q}" again`, true)));
   const root = el('div', { class: 'picker' },
     el('div', { class: 'explore-bar' }, el('strong', {}, 'Rules'), input, sortSel, count, button('✕', () => close(), 'close without changing anything (Esc or Back too)')),
+    ...(recent.length ? [recentRow] : []),
     list);
   document.body.append(root);
   history.pushState({ rduiPicker: true }, '');
@@ -176,6 +191,7 @@ export function openPicker(env: PickerEnv) {
   function close(fromPop = false) {
     if (closed) return;
     closed = true;
+    rememberSearch(input.value);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('popstate', onPop);
     root.remove();
@@ -184,7 +200,9 @@ export function openPicker(env: PickerEnv) {
   }
 
   input.addEventListener('input', render);
-  input.value = env.query ?? '';
+  // (opened with nothing typed: the last search, selected, so typing replaces it)
+  input.value = env.query ?? recent[0] ?? '';
   render();
   input.focus();
+  if (!env.query) input.select();
 }
