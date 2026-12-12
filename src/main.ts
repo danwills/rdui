@@ -2290,7 +2290,8 @@ async function init() {
   } catch {
     // storage blocked
   }
-  const wanted = [decodeURIComponent(location.hash.match(/rule=([^&]+)/)?.[1] ?? ''), last].find((id) => id && ruleChoices().some((c) => c.id === id));
+  const wanted = [decodeURIComponent(location.hash.match(/rule=([^&]+)/)?.[1] ?? ''), last].find((id) => id && (/^vti:\w+:[0-9a-f]{32}$/.test(id) || ruleChoices().some((c) => c.id === id)));
+  // (a Ready preset's link works too, menu or not: the picker page's links)
   if (wanted) await selectRule(wanted);
   else await applyRule(rule, { field: 'initial', id: ruleId });
   // the same rule as last time: its view, colours, brush and parameters as they were (loading it set the rule's own)
