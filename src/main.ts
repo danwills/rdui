@@ -207,7 +207,7 @@ async function init() {
   let lastFrameT = performance.now(), stepCarry = 0;
   // sharing the GPU: one frame's work in flight at a time, and the steps scaled by `throttle` so the GPU is busy with
   // ours (submit to done, which counts others' work queued ahead too) for at most gpuShare of the time
-  let gpuBusy = false, busySince = 0, busyMs = 0, busyT = performance.now(), throttle = 1, gpuUse = 0;
+  let inFlight = 0, busySince = 0, lastDone = 0, busyMs = 0, busyT = performance.now(), throttle = 1, gpuUse = 0;
   // (off when easing the steps right down didn't bring the GPU under its share: the time isn't the steps'. Firefox takes
   // ~90 ms to draw and show each frame, with almost no steps: eased for that, the field all but stopped (Dan). Back on
   // with each new start)
@@ -257,7 +257,7 @@ async function init() {
     try {
       let n = fit(Math.max(s.stepsPerFrame, cycle));
       const pts: { T: number; a: number; n: number }[] = [];
-      for (let i = 0; i < 7 && sim === sim0; i++) {
+      for (let i = 0; i < 9 && sim === sim0; i++) {
         const m = { ...(await measure(n)), n };
         pts.push(m);
         let next: number;
@@ -272,10 +272,15 @@ async function init() {
           // else the more of the two and done
           else if (m.T < target) next = Math.max(n, prev.n) * 2;
           else { n = Math.max(n, prev.n); break; }
-        } else next = m.T < target ? n * Math.min(4, Math.max(1.5, target / m.T)) : n / 2;
-        next = fit(next);
-        if (Math.abs(next - n) <= Math.max(cycle, 0.08 * n)) { n = next; break; }
+        } else next = m.T < target ? n * Math.min(8, Math.max(2, target / m.T)) : n / 2;
+        // (no more than 8× or a quarter at a go: two nearly level frame times put the line's crossing far off (Dan: 5000,
+        // and 700 where ~390 ran at the fps))
+        next = fit(Math.min(8 * n, Math.max(n / 4, next)));
+        // (settled, once there's a line to go by: from 1 a step, frames at the screen's rate, 2 had looked close enough)
+        if (pts.length > 1 && Math.abs(next - n) <= Math.max(cycle, 0.08 * n)) { n = next; break; }
         n = next;
+        // (out of tries: the most steps that were measured to keep the fps, never a guess untried)
+        if (i === 8) { const ok = pts.filter((q) => q.T <= target * 1.1); n = ok.length ? Math.max(...ok.map((q) => q.n)) : Math.min(...pts.map((q) => q.n)); }
       }
       s.stepsPerFrame = keepMore ? Math.max(n, s.stepsPerFrame) : n;
       // (no making up slow frames with more steps (up to 6×), which fed on itself: Ready's waveAndhistoryCoupling
@@ -1311,7 +1316,7 @@ async function init() {
     splash('timing the GPU…');
     const wasRunning = s.running;
     s.running = false;
-    for (let i = 0; i < 50 && gpuBusy; i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 50 && inFlight > 0; i++) await new Promise((r) => setTimeout(r, 20));
     try {
       return await gpuSpeedTest(device);
     } finally {
@@ -2232,11 +2237,12 @@ async function init() {
 
   let brushTool = s.tool; // the tool the brush settings belong to
   function frame() {
-    // the last frame's work isn't done yet: wait, rather than queue more behind it
-    // (unless its done-signal is 5 s late: one that never comes (a lost device, or a browser's WebGPU dropping it) had held
-    // every frame since, looking paused; AFAP still ran, waiting at most a second (Dan: meta-GS timeworms, Firefox))
-    if (gpuBusy && performance.now() - busySince < 5000) { requestAnimationFrame(frame); return; }
-    if (gpuBusy) { console.warn('a frame\'s GPU work never said it was done: carrying on'); gpuBusy = false; }
+    // two frames' work in flight at most: wait, rather than queue more behind them. (Two, not one: a browser whose
+    // done-signal comes late (Firefox: ~60 ms after) held every frame for it, so ~10 fps at most whatever the work (Dan))
+    // (unless the oldest's done-signal is 5 s late: one that never comes (a lost device, or a browser's WebGPU dropping it)
+    // had held every frame since, looking paused (Dan: meta-GS timeworms, Firefox))
+    if (inFlight >= 2 && performance.now() - busySince < 5000) { requestAnimationFrame(frame); return; }
+    if (inFlight >= 2) { console.warn('a frame\'s GPU work never said it was done: carrying on'); inFlight = 0; }
     // each tool keeps its own brush (radius, strength, hardness, shape): changing tool (button, key or stamp) puts the
     // old one's away and brings the new one's back, so a small seed and a big erase are a tool switch apart
     if (s.tool !== brushTool) {
@@ -2287,10 +2293,16 @@ async function init() {
     if (elapsed > 0 && elapsed < 250) simPerMs += ((n * (globals.timestep ?? 1)) / (rule.stepCycle ?? 1) / elapsed - simPerMs) * 0.1; // (a cycle of passes is one timestep)
     sim.render(enc, ctx.getCurrentTexture().createView(), canvas.width, canvas.height, viewOptions());
     device.queue.submit([enc.finish()]);
-    gpuBusy = true;
     const sent = performance.now();
-    busySince = sent;
-    void device.queue.onSubmittedWorkDone().then(() => { busyMs += performance.now() - sent; gpuBusy = false; });
+    if (inFlight++ === 0) busySince = sent;
+    // (the GPU's busy time as the union of the frames' spans, not their sum: two in flight overlap)
+    void device.queue.onSubmittedWorkDone().then(() => {
+      const done = performance.now();
+      busyMs += done - Math.max(sent, lastDone);
+      lastDone = done;
+      inFlight = Math.max(0, inFlight - 1);
+      if (inFlight) busySince = done;
+    });
 
     if (++frameNo % PROBE_SAMPLE_EVERY === 0) probes.sample(sim);
 
