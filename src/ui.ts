@@ -1236,10 +1236,12 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       solo.addEventListener('change', () => { ch().solo = solo.checked; customRefresh(); });
       const rev = el('input', { type: 'checkbox' }) as HTMLInputElement;
       rev.addEventListener('change', () => { ch().reverse = rev.checked; });
-      refreshers.push(() => { on.checked = ch().on; auto.checked = !!ch().auto; solo.checked = !!ch().solo; rev.checked = !!ch().reverse; colour.style.background = toHex(ch().color); lo.refresh(); hi.refresh(); pw.refresh(); });
+      const cyc = el('input', { type: 'checkbox' }) as HTMLInputElement;
+      cyc.addEventListener('change', () => { ch().cyclic = cyc.checked; });
+      refreshers.push(() => { on.checked = ch().on; auto.checked = !!ch().auto; solo.checked = !!ch().solo; rev.checked = !!ch().reverse; cyc.checked = !!ch().cyclic; colour.style.background = toHex(ch().color); lo.refresh(); hi.refresh(); pw.refresh(); });
       const fit = button('fit', () => actions.fitCustom(r), `fit ${name}'s low and high to the field (1st to 99th percentile)`);
       fit.classList.add('mini');
-      rows.push(el('div', { class: 'custom-channel' }, el('label', { class: 'check' }, on, name), el('span', { class: 'custom-tools' }, el('label', { class: 'check mini-check', title: `show ${name} alone (with any other reagents soloed too, to compare them together), switched on or not; untick every solo to see them all again` }, solo, 'Solo'), el('label', { class: 'check mini-check', title: `reverse ${name}'s ramp: its full colour at low, none at high` }, rev, '⇄'), el('label', { class: 'check mini-check', title: `${name}'s low and high follow the field all the time, smoothly (1st to 99th percentile, eased over a second or so): for values that keep drifting` }, auto, 'Auto'), fit, colour)), lo.row, hi.row, pw.row);
+      rows.push(el('div', { class: 'custom-channel' }, el('label', { class: 'check' }, on, name), el('span', { class: 'custom-tools' }, el('label', { class: 'check mini-check', title: `show ${name} alone (with any other reagents soloed too, to compare them together), switched on or not; untick every solo to see them all again` }, solo, 'Solo'), el('label', { class: 'check mini-check', title: `reverse ${name}'s ramp: its full colour at low, none at high` }, rev, '⇄'), el('label', { class: 'check mini-check', title: `${name} is an angle (a phase): low to high is one full turn, the colour rising to full halfway and back, so there's no hard edge where it wraps round` }, cyc, '↻'), el('label', { class: 'check mini-check', title: `${name}'s low and high follow the field all the time, smoothly (1st to 99th percentile, eased over a second or so): for values that keep drifting` }, auto, 'Auto'), fit, colour)), lo.row, hi.row, pw.row);
     });
     customBox.replaceChildren(
       el('div', { class: 'buttons' },

@@ -88,7 +88,7 @@ export interface CellSample {
 /** A custom palette channel; with auto, its low and high follow the field (the app's job; the shader ignores it). */
 /** `solo`: while any channel has it, only those show (on or not), to see a reagent's part, or a few together, alone. */
 /** `reverse`: the ramp runs high to low (Dan); `flip`, the shown one eased between them (0 forward, 1 reversed). */
-export interface CustomChannel { on: boolean; low: number; high: number; power: number; color: [number, number, number]; auto?: boolean; solo?: boolean; reverse?: boolean; flip?: number }
+export interface CustomChannel { on: boolean; low: number; high: number; power: number; color: [number, number, number]; auto?: boolean; solo?: boolean; reverse?: boolean; flip?: number; cyclic?: boolean }
 
 /** The colour maps (colormaps.ts) as RGBA8 words, 256 per map, for the render shader; decoded once per device. */
 const colormapBuffers = new WeakMap<GPUDevice, GPUBuffer>();
@@ -691,7 +691,7 @@ export class Simulation {
     });
     f[36] = v.fleckLow ?? 0; f[37] = v.fleckHigh ?? 1; f[38] = v.fleckGain ?? 1;
     v.custom?.slice(0, MAX_REAGENTS).forEach((c, r) => {
-      f.set([c.low, c.high, c.power, c.on ? 1 : 0, ...c.color, c.flip ?? (c.reverse ? 1 : 0)], V_CUSTOM + 8 * r);
+      f.set([c.low, c.high, c.power, c.on ? (c.cyclic ? 2 : 1) : 0, ...c.color, c.flip ?? (c.reverse ? 1 : 0)], V_CUSTOM + 8 * r);
     });
     f[V_GRADE] = v.customContrast ?? 1; f[V_GRADE + 1] = v.customSaturation ?? 1; f[V_GRADE + 2] = v.customGamma ?? 1;
     f[V_GRADE + 3] = v.brightness ?? 1;

@@ -62,6 +62,21 @@ export async function presetStart(famId: string, md5: string, reagents: string[]
 
 /** A preset as a rule: the family's rule with the preset's values (or `params`, e.g. a blend) and view, and its seed grown to start it. */
 /** `size`: run it at this size rather than its own (its seed grown to fit) */
+/** A reagent set to atan2(...) (× scale + offset), and perhaps later (r + offset) × scale: its range for one turn. */
+function angleRange(header: string, reagents: string[], param: (k: string) => number | undefined): Record<string, [number, number]> | undefined {
+  const num = (k?: string, d = 0) => (k === undefined ? d : /^[-\d.]/.test(k) ? Number(k) : param(k) ?? d);
+  for (const r of reagents) {
+    const m = header.match(new RegExp(`(?:^|\\n)\\s*${r}\\s*=\\s*atan2\\s*\\([^;]*?\\)\\s*(?:\\*\\s*([\\w.]+))?\\s*(?:\\+\\s*([\\w.]+))?`));
+    if (!m) continue;
+    const scale = num(m[1], 1), offset = num(m[2]);
+    const show = header.match(new RegExp(`(?:^|\\n)\\s*${r}\\s*=\\s*\\(\\s*${r}\\s*\\+\\s*([\\w.-]+)\\s*\\)\\s*\\*\\s*([\\w.-]+)`));
+    const off2 = num(show?.[1]), mult = num(show?.[2], 1);
+    const a = (-Math.PI * scale + offset + off2) * mult, b = (Math.PI * scale + offset + off2) * mult;
+    if (Math.abs(b - a) > 1e-6) return { [r]: [Math.min(a, b), Math.max(a, b)] };
+  }
+  return undefined;
+}
+
 export async function presetImport(famId: string, md5: string, params?: Record<string, number>, size?: { width: number; height: number }): Promise<ReadyImport> {
   const fam = await loadFamily(famId);
   const p = fam.presets.find((q) => q.md5 === md5) ?? fam.presets.find((q) => q.md5 === fam.representative)!;
@@ -76,6 +91,10 @@ export async function presetImport(famId: string, md5: string, params?: Record<s
   // (Ginzburg–Landau: signed fields, half of each below its middle, so the custom palette's usual exponent of 2 leaves
   // much of it black (Dan))
   if (/ginzburg|ginsburg/i.test(fam.name)) rule.view.customGamma ??= 1.3;
+  // a reagent that's an angle (Orbits: d = atan2(b, a) × scale + offset, maybe shifted and scaled again for show) shown
+  // cyclic, its turn the range: its wrap from +π to −π had shown as hard, aliased edges (Dan)
+  const cyclic = angleRange(fam.header, rule.reagents, (k) => rule.params.find((q) => q.name === k)?.value);
+  if (cyclic) rule.view.customCyclic = cyclic;
   if (p.view.stepsPerFrame) rule.view.stepsPerFrame = Math.min(200, Math.max(1, Math.round(p.view.stepsPerFrame)));
   if (p.grid) rule.size = { width: Math.min(1024, p.grid[0]), height: Math.min(1024, p.grid[1]) };
   if (size) rule.size = size;

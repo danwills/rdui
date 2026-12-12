@@ -46,11 +46,13 @@ function oklchToRgb(L: number, C: number, h: number): [number, number, number] {
  * so they don't burn out to white. Low and high are fitted to the field once it has some structure.
  * A rule's view can name reagents to start off (customOff: helpers and hidden fields, like a lava lamp's heat).
  */
-function defaultCustom(reagents: string[], off: string[] = [], auto = false): CustomChannel[] {
+function defaultCustom(reagents: string[], off: string[] = [], auto = false, cyclic: Record<string, [number, number]> = {}): CustomChannel[] {
   const colours: [number, number, number][] = [[1, 0.55, 0.2], [0.2, 0.75, 1], [0.6, 1, 0.3]];
   const m = Math.min(reagents.length, MAX_REAGENTS), dim = Math.min(1, 2.2 / m);
   return Array.from({ length: m }, (_, r) => ({
     on: !off.includes(reagents[r]), low: 0, high: 1, power: 1, ...(auto ? { auto } : {}),
+    // (an angle (Ready's Orbits' phase): its one turn as the range, the ramp wrapping round it)
+    ...(cyclic[reagents[r]] ? { cyclic: true, low: cyclic[reagents[r]][0], high: cyclic[reagents[r]][1] } : {}),
     color: m <= 3 ? colours[r] : oklchToRgb(0.72, 0.15, 0.08 + r / m).map((x) => x * dim) as [number, number, number],
   }));
 }
@@ -128,7 +130,7 @@ async function init() {
   let note = ''; // shown under the rule picker (scene description)
   let globals: Record<string, number> = defaultGlobals(rule);
   for (const n of rule.paintable) s.paint[n] = globals[n];
-  s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto);
+  s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto, rule.view.customCyclic);
   let customFor = ''; // the rule or scene the custom palette was set up for
   // the last session's settings (all but running), rule and its parameters, kept in this browser: everything but the field
   const SESSION_KEY = 'rdui.session';
@@ -558,7 +560,8 @@ async function init() {
       s.custom.forEach((c, r) => {
         const f = (fits[r] ??= {});
         let range = ranges[r];
-        if (!range || !(c.auto || (settling && !f.touched))) { f.held = undefined; return; }
+        // (a cyclic channel's range is its turn: left be while settling; Auto, ticked, still fits it)
+        if (!range || !(c.auto || (settling && !f.touched && !c.cyclic))) { f.held = undefined; return; }
         // the remembered extremes: out at once, back in over customMemory
         const h = s.customFit >= 2 ? f.held : undefined, back = h && s.customMemory > 0 ? 1 - Math.exp(-(now - h.t) / 1000 / s.customMemory) : 1;
         f.held = !h ? { lo: range[0], hi: range[1], t: now } : {
@@ -895,14 +898,14 @@ async function init() {
       const keepColours = customFor !== '' && ruleId !== customFor && wasCustom && s.palette === 7 && !rule.view.custom && s.custom.length > 0;
       if (keepColours) {
         const was = s.custom;
-        s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto)
+        s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto, rule.view.customCyclic)
           .map((c, r) => (was[r] ? { ...c, color: [...was[r].color] as [number, number, number], power: was[r].power, reverse: was[r].reverse } : c));
         customAutoRandomise = false;
         startAutoBright();
         startSettling();
         if (rule.view.customStyle) s.customStyle = rule.view.customStyle;
       } else if (ruleId !== customFor) {
-        s.custom = rule.view.custom ? structuredClone(rule.view.custom) : defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto);
+        s.custom = rule.view.custom ? structuredClone(rule.view.custom) : defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto, rule.view.customCyclic);
         // (a rule's own colours stay: no random pick once the ranges are fitted, nor the fit of a settling still running
         // from the rule before, e.g. the default one loaded at startup)
         customAutoRandomise = !rule.view.custom;
@@ -918,7 +921,7 @@ async function init() {
       s.viewMode = rule.view.mode ?? 'reagent';
     }
     s.reagent = Math.min(s.reagent, rule.reagents.length - 1);
-    if (s.custom.length !== Math.min(rule.reagents.length, MAX_REAGENTS)) { s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto); startSettling(); customAutoRandomise = true; }
+    if (s.custom.length !== Math.min(rule.reagents.length, MAX_REAGENTS)) { s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto, rule.view.customCyclic); startSettling(); customAutoRandomise = true; }
     if (s.tint >= rule.reagents.length) s.tint = -1;
     customFor = ruleId;
     if (full.width === full.height) s.gridSize = full.width;
@@ -2222,7 +2225,7 @@ async function init() {
       // a channel switched off keeps its fit and fades its colour to black
       const col = to.color.map((x) => (to.on ? x : 0));
       const flip = ease(c.flip ?? (c.reverse ? 1 : 0), to.reverse ? 1 : 0);
-      return { on: c.on || to.on, low: to.low, high: to.high, power: ease(c.power, to.power), flip, color: c.color.map((x, i) => ease(c.on ? x : 0, col[i])) as [number, number, number] };
+      return { on: c.on || to.on, low: to.low, high: to.high, power: ease(c.power, to.power), flip, cyclic: to.cyclic, color: c.color.map((x, i) => ease(c.on ? x : 0, col[i])) as [number, number, number] };
     }).map((c, r) => (!s.custom[r].on && Math.max(...c.color) < 1e-3 ? { ...c, on: false } : c));
     shownGrade = [s.customContrast, s.customSaturation, s.customGamma].map((x, i) => ease(shownGrade[i], x));
     // (still on its way: for the note by the cursor)
@@ -2231,7 +2234,7 @@ async function init() {
       || shownGrade.some((g, i) => Math.abs(g - grade[i]) > 1e-3);
     // solo: only the soloed channels, at once and at their own colours (switched on or not); the blend carries on beneath
     const solo = s.custom.some((c) => c.solo);
-    const custom = solo ? shownCustom.map((c, r) => { const to = s.custom[r]; return to.solo ? { on: true, low: to.low, high: to.high, power: to.power, reverse: to.reverse, color: to.color } : { ...c, on: false }; }) : shownCustom;
+    const custom = solo ? shownCustom.map((c, r) => { const to = s.custom[r]; return to.solo ? { on: true, low: to.low, high: to.high, power: to.power, reverse: to.reverse, cyclic: to.cyclic, color: to.color } : { ...c, on: false }; }) : shownCustom;
     return { custom, customContrast: shownGrade[0], customSaturation: shownGrade[1], customGamma: shownGrade[2] };
   }
 
@@ -2386,7 +2389,7 @@ async function init() {
     for (const [k, v] of Object.entries(session.settings ?? {})) if (k in defs && k !== 'running' && typeof v === typeof (defs as unknown as Record<string, unknown>)[k]) (s as unknown as Record<string, unknown>)[k] = v;
     s.reagent = Math.min(s.reagent, rule.reagents.length - 1);
     if (s.tint >= rule.reagents.length) s.tint = -1;
-    if (s.custom.length !== Math.min(rule.reagents.length, MAX_REAGENTS)) s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto);
+    if (s.custom.length !== Math.min(rule.reagents.length, MAX_REAGENTS)) s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto, rule.view.customCyclic);
     else { settle = null; fits = []; customAutoRandomise = false; }
     shownCustom = structuredClone(s.custom);
     shownGrade = [s.customContrast, s.customSaturation, s.customGamma];

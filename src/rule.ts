@@ -142,7 +142,7 @@ export interface RuleDef {
   seedNoise: number[];
   initial: Overlay[];
   /** Suggested view: reagent shown, its range, and steps per frame. */
-  view: { reagent: string; low: number; high: number; tint?: string; stepsPerFrame?: number; palette?: number; hueShape?: number; hueOffset?: number; fleckLow?: number; fleckHigh?: number; fleckGain?: number; custom?: CustomChannel[]; customContrast?: number; customSaturation?: number; customGamma?: number; customHeadroom?: number; customOff?: string[]; customAuto?: boolean; customStyle?: 'soft' | 'clip'; mode?: 'reagent' | 'params' | 'outlines';
+  view: { reagent: string; low: number; high: number; tint?: string; stepsPerFrame?: number; palette?: number; hueShape?: number; hueOffset?: number; fleckLow?: number; fleckHigh?: number; fleckGain?: number; custom?: CustomChannel[]; customContrast?: number; customSaturation?: number; customGamma?: number; customHeadroom?: number; customOff?: string[]; customAuto?: boolean; customCyclic?: Record<string, [number, number]>; customStyle?: 'soft' | 'clip'; mode?: 'reagent' | 'params' | 'outlines';
     /** Custom palette: painted params to show in it too (tracks, sensors, sources), each fitted from low (default 0)
      *  to high and times its colour, added in; up to 8. The view's "show painted" box hides them. */
     paramMix?: { param: string; low?: number; high: number; color: [number, number, number] }[] };

@@ -140,7 +140,9 @@ fn customColor(g: vec2<f32>) -> vec3<f32> {
     let a = view.custom[2u * r];
     if (a.w > 0.5) {
       let col = view.custom[2u * r + 1u];
-      let t0 = norm(sampleReagent(g, r), a.x, a.y);
+      // (w 2: cyclic, an angle: low to high one full turn, the ramp going round and back, no seam where it wraps)
+      let v = sampleReagent(g, r);
+      let t0 = select(norm(v, a.x, a.y), 0.5 - 0.5 * cos(6.2831853 * (v - a.x) / max(a.y - a.x, 1e-6)), a.w > 1.5);
       let t = mix(t0, 1.0 - t0, col.w); // (w: reversed, high to low)
       c += pow(t, max(a.z, 1e-3)) * col.rgb;
     }
