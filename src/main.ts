@@ -220,7 +220,7 @@ async function init() {
    *  beside it, or till it's clearly fast enough (even counting all that as steps, the cap of steps fits a frame);
    *  steps/frame set to as many as fill 90% of a frame at s.afapFps, and the GPU share to 98%. They're real steps:
    *  the field runs on a little. (Comparing two short batches instead, as before, read 3-17x slow on a phone.) */
-  async function afap() {
+  async function afap(keepMore = false) {
     const cycle = rule.stepCycle ?? 1;
     const once = async (k: number) => {
       const enc = device.createCommandEncoder();
@@ -230,7 +230,7 @@ async function init() {
       await device.queue.onSubmittedWorkDone();
       return performance.now() - t0;
     };
-    const time = async (k: number) => Math.min(await once(k), await once(k));
+    const time = async (k: number) => Math.min(await once(k), await once(k), await once(k));
     // (the main loop's own steps held meanwhile, and its frame in flight let finish: else they queue ahead of ours)
     const wasRunning = s.running;
     s.running = false;
@@ -244,7 +244,9 @@ async function init() {
         t = await time(k);
       }
       const perStep = Math.max(budget / cap, t / k);
-      s.stepsPerFrame = Math.min(cap, Math.max(cycle, Math.round(budget / perStep / cycle) * cycle));
+      const n = Math.min(cap, Math.max(cycle, Math.round(budget / perStep / cycle) * cycle));
+      // (keepMore: a second timing that came out slower than the first was held up by other GPU work)
+      s.stepsPerFrame = keepMore ? Math.max(n, s.stepsPerFrame) : n;
     } finally {
       s.running = wasRunning;
     }
@@ -253,17 +255,21 @@ async function init() {
     return s.stepsPerFrame;
   }
   // Auto AFAP (Dan): ticked, AFAP times each new rule, scene or size by itself, once it's set up and running (not
-  // while the startup's GPU check runs, nor paused: it waits for those)
+  // while the startup's GPU check runs, nor paused: it waits for those). Twice, a second apart, keeping the faster:
+  // just after a load, other GPU work (the first frames, the colours' fit, auto-brightness) can land in a timing and
+  // make the steps look slow (Dan: Lightning 6 ended up crawling; pressing AFAP again was fine)
   let autoAfapRun = 0;
   function queueAutoAfap() {
     const run = ++autoAfapRun;
     if (!s.autoAfap) return;
-    const go = () => {
+    let tries = 0;
+    const go = async () => {
       if (run !== autoAfapRun || !s.autoAfap) return;
       if (settingUp || timingGpu || !s.running) { setTimeout(go, 500); return; }
-      void afap();
+      await afap(tries > 0);
+      if (++tries < 2) setTimeout(go, 1000);
     };
-    setTimeout(go, 800);
+    setTimeout(go, 2000);
   }
   // no steps while a scene is being set up: its stamps go down one GPU read at a time, and solitons meant to
   // meet in phase must all start on the same step (one frame apart is ~30° of phase for a standard soliton)
