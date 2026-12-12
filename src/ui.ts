@@ -37,6 +37,8 @@ export interface Settings {
   afapFps: number;
   /** Whether loading a rule or scene sets steps/frame (untick to keep your own). */
   ruleSpeed: boolean;
+  /** a rule or Collection preset opens at its own grid size (else the field keeps the size it has) */
+  ruleSize: boolean;
   /** The Rule menu lists each family's rules (and each rule's scenes) newest first; unticked, oldest first, as it was. */
   menuNewest: boolean;
   /** In rules with a paintable potential V, the Wall tool paints reflecting walls of high V instead. */
@@ -240,6 +242,7 @@ export function defaultSettings(): Settings {
     gpuShare: onPhone() ? 1 : 0.75, // (a phone's GPU is the sim's: held back it's slow)
     afapFps: 12,
     ruleSpeed: true,
+    ruleSize: true,
     menuNewest: true,
     wallsReflect: true,
     wallsAbsorb: false,
@@ -600,7 +603,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     return el('div', { class: 'steps-box' }, row, el('div', { class: 'buttons' }, afap, fps));
   }
 
-  function checkbox(label: string, key: 'ruleSpeed' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showParamMix' | 'showStats' | 'customWander' | 'customTrueColours' | 'autoBright' | 'solitonMaker', title: string, then?: () => void) {
+  function checkbox(label: string, key: 'ruleSpeed' | 'ruleSize' | 'menuNewest' | 'wallsReflect' | 'wallsAbsorb' | 'wallsTrap' | 'wallsFeed' | 'showWalls' | 'showParamMix' | 'showStats' | 'customWander' | 'customTrueColours' | 'autoBright' | 'solitonMaker', title: string, then?: () => void) {
     const input = el('input', { type: 'checkbox' });
     input.addEventListener('change', () => { s[key] = input.checked; then?.(); });
     syncers.push(() => (input.checked = s[key]));
@@ -1263,6 +1266,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       slider('GPU share', 'gpuShare', 0.1, 1, 0.05, 2),
       checkbox('rules set steps/frame', 'ruleSpeed', 'untick to keep your own steps/frame when you load a rule or scene (e.g. to watch a fast one start slowly)'),
       select('grid', 'gridSize', () => [[128, '128²'], [256, '256²'], [512, '512²'], [1024, '1024²'], [2048, '2048²']], () => actions.resize(s.gridSize)).row,
+      // (Dan)
+      checkbox('rules set res', 'ruleSize', 'untick to keep this grid size when you load a rule or Collection preset (scenes still bring their own, being laid out for it)'),
       select('resolution', 'resScale', () => [[1, 'full'], [0.5, '½'], [0.25, '¼'], [0.125, '⅛']], () => actions.resize(s.gridSize)).row,
       smallGridHint,
       featureSel.row,

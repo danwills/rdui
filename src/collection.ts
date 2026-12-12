@@ -61,7 +61,8 @@ export async function presetStart(famId: string, md5: string, reagents: string[]
 }
 
 /** A preset as a rule: the family's rule with the preset's values (or `params`, e.g. a blend) and view, and its seed grown to start it. */
-export async function presetImport(famId: string, md5: string, params?: Record<string, number>): Promise<ReadyImport> {
+/** `size`: run it at this size rather than its own (its seed grown to fit) */
+export async function presetImport(famId: string, md5: string, params?: Record<string, number>, size?: { width: number; height: number }): Promise<ReadyImport> {
   const fam = await loadFamily(famId);
   const p = fam.presets.find((q) => q.md5 === md5) ?? fam.presets.find((q) => q.md5 === fam.representative)!;
   const imp = await importReady(fam.header, `${p.name}.vti`);
@@ -74,6 +75,7 @@ export async function presetImport(famId: string, md5: string, params?: Record<s
   if (p.view.high !== undefined) rule.view.high = p.view.high;
   if (p.view.stepsPerFrame) rule.view.stepsPerFrame = Math.min(200, Math.max(1, Math.round(p.view.stepsPerFrame)));
   if (p.grid) rule.size = { width: Math.min(1024, p.grid[0]), height: Math.min(1024, p.grid[1]) };
+  if (size) rule.size = size;
   rule.description = `${p.path} (from Dan's Ready collection; family ${fam.id}, ${fam.presets.length} presets)\n\n${rule.description ?? ''}`;
   const image = rule.size ? await presetStart(famId, p.md5, rule.reagents, rule.size.width, rule.size.height).catch(() => undefined) : undefined;
   return { ...imp, image };

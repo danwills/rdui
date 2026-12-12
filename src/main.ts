@@ -944,20 +944,23 @@ async function init() {
         if (sc) await loadScene(id, sc.scene);
       } else if (id.startsWith('builtin:') || id.startsWith('find:')) {
         const r = clone(id.startsWith('find:') ? FUZZ_FINDS.find((f) => f.id === id.slice(5))!.rule : BUILTIN_RULES[Number(id.slice(8))]);
-        await applyRule(r, { field: 'initial', id, globals: defaultGlobals(r), size: r.size });
+        await applyRule(r, { field: 'initial', id, globals: defaultGlobals(r), size: s.ruleSize ? r.size : undefined });
       } else if (id.startsWith('user:')) {
         const u = userRules.get(id.slice(5));
         if (!u) throw new Error('not in My rules any more');
         const r = clone(u.rule);
-        await applyRule(r, { field: 'initial', id, globals: defaultGlobals(r), size: r.size });
+        await applyRule(r, { field: 'initial', id, globals: defaultGlobals(r), size: s.ruleSize ? r.size : undefined });
       } else if (id.startsWith('saved:')) {
         await loadSavedScene(id);
       } else if (id.startsWith('vti:')) {
         const [, fam, md5] = id.split(':');
-        const imp = await presetImport(fam, md5);
+        // (unticked 'rules set res': at the field's size, its seed grown to it; a start image comes as cells, the rest as the grid)
+        const here = s.ruleSize ? undefined : { width: sim.width, height: sim.height };
+        const imp = await presetImport(fam, md5, undefined, here);
         const pickSize = FAMILY_PICKS.find((p) => p.id === id)?.size;
-        if (pickSize && !imp.image) imp.rule.size = { width: pickSize, height: pickSize };
-        await applyRule(imp.rule, { field: 'initial', id, globals: defaultGlobals(imp.rule), size: imp.rule.size, image: imp.image, warnings: imp.warnings });
+        if (pickSize && !imp.image && s.ruleSize) imp.rule.size = { width: pickSize, height: pickSize };
+        const size = s.ruleSize ? imp.rule.size : imp.image ? here : undefined;
+        await applyRule(imp.rule, { field: 'initial', id, globals: defaultGlobals(imp.rule), size, image: imp.image, warnings: imp.warnings });
       } else if (id.startsWith('pattern:')) {
         const imp = await loadBundled(id.slice(8));
         await applyRule(imp.rule, { field: 'initial', id, globals: defaultGlobals(imp.rule), size: imp.rule.size, image: imp.image, warnings: imp.warnings });
