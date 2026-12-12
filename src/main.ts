@@ -606,12 +606,15 @@ async function init() {
       if (range && (refit || (c.low === 0 && c.high === 1))) { writeRange(r, ...range); if (fits[r]) fits[r].target = undefined; }
       else if (range) (fits[r] ??= {}).target = range;
       const [low, high] = fits[r]?.target ?? [c.low, c.high];
-      if (clip) { c.color = hueRgb((h0 + i / n) % 1); c.power = 1; return; }
+      if (clip) { c.color = hueRgb((h0 + i / n) % 1); c.power = 1; c.reverse = false; return; }
       const hue = h0 + order[i] / n + (Math.random() - 0.5) * (0.12 / n);
       // (true colours: raised to 1/exponent here, so the exponent brings them back to the colour picked)
       const pre = s.customTrueColours ? 1 / s.customGamma : 1;
       c.color = oklchToRgb(0.72 + (Math.random() - 0.5) * 0.12, 0.15, hue).map((x) => x ** pre * dim) as [number, number, number];
-      const tMed = v.length ? Math.min(1, Math.max(0, (v[v.length >> 1] - low) / (high - low || 1))) : 0.5;
+      // (now and then the ramp reversed, high to low (Dan))
+      c.reverse = Math.random() < 0.25;
+      const m = v.length ? Math.min(1, Math.max(0, (v[v.length >> 1] - low) / (high - low || 1))) : 0.5;
+      const tMed = c.reverse ? 1 - m : m;
       const target = 0.2 + Math.random() * 0.25;
       const p = tMed > 0.01 && tMed < 0.99 ? Math.log(target) / Math.log(tMed) : Math.exp((Math.random() - 0.5) * 1.6);
       c.power = Math.min(4, Math.max(0.25, p * Math.exp((Math.random() - 0.5) * 0.5)));
@@ -841,7 +844,7 @@ async function init() {
       if (keepColours) {
         const was = s.custom;
         s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto)
-          .map((c, r) => (was[r] ? { ...c, color: [...was[r].color] as [number, number, number], power: was[r].power } : c));
+          .map((c, r) => (was[r] ? { ...c, color: [...was[r].color] as [number, number, number], power: was[r].power, reverse: was[r].reverse } : c));
         customAutoRandomise = false;
         startAutoBright();
         startSettling();
@@ -2152,16 +2155,17 @@ async function init() {
       const to = s.custom[r];
       // a channel switched off keeps its fit and fades its colour to black
       const col = to.color.map((x) => (to.on ? x : 0));
-      return { on: c.on || to.on, low: to.low, high: to.high, power: ease(c.power, to.power), color: c.color.map((x, i) => ease(c.on ? x : 0, col[i])) as [number, number, number] };
+      const flip = ease(c.flip ?? (c.reverse ? 1 : 0), to.reverse ? 1 : 0);
+      return { on: c.on || to.on, low: to.low, high: to.high, power: ease(c.power, to.power), flip, color: c.color.map((x, i) => ease(c.on ? x : 0, col[i])) as [number, number, number] };
     }).map((c, r) => (!s.custom[r].on && Math.max(...c.color) < 1e-3 ? { ...c, on: false } : c));
     shownGrade = [s.customContrast, s.customSaturation, s.customGamma].map((x, i) => ease(shownGrade[i], x));
     // (still on its way: for the note by the cursor)
     const grade = [s.customContrast, s.customSaturation, s.customGamma];
-    colourEasing = shownCustom.some((c, r) => { const to = s.custom[r]; return Math.abs(c.power - to.power) > 1e-3 || c.color.some((x, i) => Math.abs(x - (to.on ? to.color[i] : 0)) > 2e-3); })
+    colourEasing = shownCustom.some((c, r) => { const to = s.custom[r]; return Math.abs(c.power - to.power) > 1e-3 || Math.abs((c.flip ?? 0) - (to.reverse ? 1 : 0)) > 1e-3 || c.color.some((x, i) => Math.abs(x - (to.on ? to.color[i] : 0)) > 2e-3); })
       || shownGrade.some((g, i) => Math.abs(g - grade[i]) > 1e-3);
     // solo: only the soloed channels, at once and at their own colours (switched on or not); the blend carries on beneath
     const solo = s.custom.some((c) => c.solo);
-    const custom = solo ? shownCustom.map((c, r) => { const to = s.custom[r]; return to.solo ? { on: true, low: to.low, high: to.high, power: to.power, color: to.color } : { ...c, on: false }; }) : shownCustom;
+    const custom = solo ? shownCustom.map((c, r) => { const to = s.custom[r]; return to.solo ? { on: true, low: to.low, high: to.high, power: to.power, reverse: to.reverse, color: to.color } : { ...c, on: false }; }) : shownCustom;
     return { custom, customContrast: shownGrade[0], customSaturation: shownGrade[1], customGamma: shownGrade[2] };
   }
 

@@ -139,8 +139,10 @@ fn customColor(g: vec2<f32>) -> vec3<f32> {
   for (var r = 0u; r < n; r++) {
     let a = view.custom[2u * r];
     if (a.w > 0.5) {
-      let t = norm(sampleReagent(g, r), a.x, a.y);
-      c += pow(t, max(a.z, 1e-3)) * view.custom[2u * r + 1u].rgb;
+      let col = view.custom[2u * r + 1u];
+      let t0 = norm(sampleReagent(g, r), a.x, a.y);
+      let t = mix(t0, 1.0 - t0, col.w); // (w: reversed, high to low)
+      c += pow(t, max(a.z, 1e-3)) * col.rgb;
     }
   }
   // painted params a rule asks to show (tracks, sensors, sources), each fitted and coloured the same way
