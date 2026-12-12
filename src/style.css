@@ -243,8 +243,8 @@ footer { border-top: 1px solid var(--line); padding-top: 8px; }
 }
 #app.fill #viewport { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 0; }
 /* the header's icon buttons: a row of their own, roomy enough for a thumb */
-header button { padding: 1px 4px; font-size: 14px; min-width: 26px; }
-header button.narrow { padding: 1px 4px; min-width: 18px; }
+header button { padding: 1px 3px; font-size: 14px; min-width: 25px; }
+header button.narrow { padding: 1px 3px; min-width: 18px; }
 header button.narrow span { display: inline-block; transform: scaleX(0.5); margin: 0 -4px; }
 
 /* magnifier while dragging on the F/k pad (fkmap.ts) */

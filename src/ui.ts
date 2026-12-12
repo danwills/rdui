@@ -1082,6 +1082,13 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     sync();
   }, 'space');
   syncers.push(() => (runBtn.textContent = s.running ? 'Pause' : 'Run'));
+  // (and up with the always-there buttons (Dan); as text, not emoji, like ⟲ beside it)
+  const headRun = button('', () => {
+    s.running = !s.running;
+    sync();
+  }, 'pause or run the simulation · space');
+  headRun.className = 'narrow';
+  syncers.push(() => (headRun.textContent = s.running ? '⏸\uFE0E' : '▶\uFE0E'));
 
   // --- view
   const reagentOptions = (): [number, string][] => rc.rule().reagents.map((r, i) => [i, r]);
@@ -1237,7 +1244,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   root.append(
     el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), sourceLink(), el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, __BUILD__, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
       // (Dan: the always-there buttons on a row of their own, find among them)
-      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
+      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), headRun, button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
       Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }),
       button('◧', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns'))),
     section('Tool', toolRow, toolHint, wallBoxes,
