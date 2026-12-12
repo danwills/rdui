@@ -245,6 +245,8 @@ footer { border-top: 1px solid var(--line); padding-top: 8px; }
 /* the header's icon buttons: a row of their own, roomy enough for a thumb */
 header button { padding: 1px 3px; font-size: 14px; min-width: 25px; }
 header button.narrow { padding: 1px 3px; min-width: 18px; }
+header button.run-btn { width: 22px; min-width: 22px; padding-left: 0; padding-right: 0; text-align: center; }
+header button.run-btn .run-icon { display: inline-block; vertical-align: 1px; }
 header button.narrow span { display: inline-block; transform: scaleX(0.5); margin: 0 -4px; }
 
 /* magnifier while dragging on the F/k pad (fkmap.ts) */

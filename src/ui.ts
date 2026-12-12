@@ -1118,8 +1118,17 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     s.running = !s.running;
     sync();
   }, 'pause or run the simulation · space');
-  headRun.className = 'narrow';
-  syncers.push(() => (headRun.textContent = s.running ? '⏸\uFE0E' : '▶\uFE0E'));
+  // (a fixed width: ⏸ and ▶ differ, and the row shifted as it switched (Dan))
+  headRun.className = 'narrow run-btn';
+  // (drawn, not ⏸/▶ glyphs: those came out bigger and lower than ↶ ↷ ⟲ beside them (Dan: line them up))
+  const RUN_ICON = { pause: '<path d="M2 1h2.6v10H2zM7.4 1H10v10H7.4z"/>', play: '<path d="M2.5 1l8 5-8 5z"/>' };
+  syncers.push(() => {
+    const k = s.running ? 'pause' : 'play';
+    if (headRun.dataset.icon === k) return;
+    headRun.dataset.icon = k;
+    headRun.innerHTML = `<svg class="run-icon" viewBox="0 0 12 12" width="9" height="9" fill="currentColor" aria-hidden="true">${RUN_ICON[k]}</svg>`;
+    headRun.setAttribute('aria-label', s.running ? 'pause' : 'run');
+  });
 
   // --- view
   const reagentOptions = (): [number, string][] => rc.rule().reagents.map((r, i) => [i, r]);
@@ -1129,6 +1138,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     rangeRow('fleck low', 'fleckLow', [-1, 1]),
     rangeRow('fleck high', 'fleckHigh', [0, 2]),
     slider('intensity', 'fleckGain', 0.05, 1.5, 0.01, 2),
+    // (Dan: HSV fleck couldn't reach full brightness; the same brightness as the custom palette's, kept in step)
+    slider('brightness', 'brightness', 0.05, 4, 0.01, 2, actions.brightnessChanged),
     el('div', { class: 'buttons' }, button('fit fleck range', actions.fitFleckRange, 'set the fleck range from the field: from the 2nd to the 98th percentile of a, b and c together')));
   syncers.push(() => (fleckRows.style.display = s.palette === 5 || s.palette === 6 ? '' : 'none'));
 
