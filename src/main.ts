@@ -263,12 +263,18 @@ async function init() {
       await once(cycle); // (warm up)
       // (a 60th of a second, steps/frame's unit, for the timing's cap)
       const budget = 1000 / 60, cap = 5000;
-      let k = cycle, t = await time(k);
-      while (t < 40 && (budget * k) / t < cap && k < 16384) {
+      // a step's cost from how the time grows with the steps, not the time over the steps: the wait for the GPU to say
+      // it's done carries its own delay (a browser polling for it), which made small batches look several times
+      // slower (Dan: AFAP set 21 a frame where 100 ran fine at 7 fps). Doubled till the batch takes 40 ms and three
+      // times the one-step time, so the growth is no less than two thirds of the plain average (a noisy small batch
+      // had come out quicker than one step: 5000 a frame)
+      const t0 = await time(cycle);
+      let k = cycle, t = t0;
+      while ((t < 40 || t < 3 * t0) && k < 16384) {
         k *= 2;
         t = await time(k);
       }
-      const perStep = Math.max(budget / cap, t / k);
+      const perStep = Math.max(budget / cap, k > cycle ? Math.max((t - t0) / (k - cycle), (0.6 * t) / k) : t / k);
       // a frame at afapFps: its draw, then the steps in 85% of what's left (at least 30% of the frame). (The main loop
       // never runs more than steps/frame in a frame, so a frame's worth it is: as a 60th of a second's (Dan: after that
       // change it ran far slower than while AFAP timed it, frames under 60 fps running less than their share))
