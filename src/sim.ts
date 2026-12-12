@@ -69,6 +69,10 @@ export interface BrushStroke {
   base?: number;
   /** Stir: how fast to shove (cells per time), e.g. the drag's own speed; the rule's speed if not given. */
   pushSpeed?: number;
+  /** Erase, Smooth: which reagents it touches, in reagent order (all if not given). */
+  mask?: boolean[];
+  /** Smooth: painted params it leaves alone. */
+  skipParams?: string[];
 }
 
 export interface CellSample {
@@ -474,6 +478,8 @@ export class Simulation {
       f[B_MASK + r] = seed === null || seed === undefined ? 0 : 1;
       f[B_NOISE + r] = rule.seedNoise[r] ?? 0;
       f[B_REST + r] = rule.rest[r] ?? 0;
+      // (Erase and Smooth use the mask for which reagents they touch)
+      if (b.mode === BrushMode.Erase || b.mode === BrushMode.Smooth) f[B_MASK + r] = !b.mask || b.mask[r] ? 1 : 0;
     });
     if (b.mode === BrushMode.Push) {
       // the momentum's reagents, its mass (-1: none), and the velocity along the stroke (y up, as the rules' y)
@@ -544,7 +550,7 @@ export class Simulation {
     if (b.mode === BrushMode.Smooth) {
       // which param slots to blur: all but the wall flag and a membrane's compartment ids
       const names = this.layout.paramNames;
-      names.forEach((n, i) => (f[B_PAINT + i] = i > 0 && n !== rule.membrane?.param ? 1 : 0));
+      names.forEach((n, i) => (f[B_PAINT + i] = i > 0 && n !== rule.membrane?.param && !b.skipParams?.includes(n) ? 1 : 0));
     } else b.paint.forEach((v, i) => (f[B_PAINT + 1 + i] = v));
 
     return buf;

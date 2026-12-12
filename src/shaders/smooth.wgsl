@@ -26,7 +26,7 @@ struct Brush {
   boxOrigin: vec2<f32>, // the corner and size of the box of cells this pass covers (it may run off the edge: it wraps)
   boxSize: vec2<f32>,
   seed: array<vec4<f32>, 8>,
-  seedMask: array<vec4<f32>, 8>,
+  seedMask: array<vec4<f32>, 8>,  // 1 for each reagent `clear` blurs
   seedNoise: array<vec4<f32>, 8>,
   rest: array<vec4<f32>, 8>,      // the value new wall cells take
   paint: array<vec4<f32>, 2>,     // 1 per param slot to blur (0: leave alone, e.g. a compartment id)
@@ -155,7 +155,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       params[pb + p] = v;
     }
     if (brush.clear > 0.5) {
-      for (var s = 0u; s < S; s++) { state[sb + s] = mix(stateSrc[sb + s], sSum[s] / open, k); }
+      for (var s = 0u; s < S; s++) { state[sb + s] = mix(stateSrc[sb + s], sSum[s] / open, k * brush.seedMask[s]); }
     }
   }
 }

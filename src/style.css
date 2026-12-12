@@ -439,6 +439,12 @@ dialog.about form { text-align: right; margin-top: 12px; }
 .loading-name:empty { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Configure paint (paintcfg.ts) */
+dialog.paintcfg h2 { margin: 0 0 6px; font-size: 16px; }
+dialog.paintcfg h3 { margin: 12px 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
+dialog.paintcfg .hint { margin: 2px 0 0; }
+dialog.paintcfg .checks { flex-wrap: wrap; gap: 6px 14px; }
+
 /* the dice's menu (dice.ts) */
 dialog.dice h2 { margin: 0 0 10px; font-size: 16px; }
 .dice-opt { padding: 7px 0; border-top: 1px solid var(--line); }

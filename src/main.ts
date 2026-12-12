@@ -24,6 +24,7 @@ import { openDiceMenu, diceOptions, type DiceOptions } from './dice';
 import { PALETTES } from './palettes';
 import ADDED from './added.json';
 import { FAMILY_PICKS } from './family-picks';
+import { loadPaintCfg, openPaintMenu, savePaintCfg, seedDefault } from './paintcfg';
 import { noGpuPage, softwareAdapter, softwareGpuNote, gpuSpeedTest } from './gpuhelp';
 import { startAnalysis } from './analysis';
 import { viewColour } from './palettes';
@@ -764,9 +765,9 @@ async function init() {
 
     if (!o.keepView) s.paint = {};
     for (const n of rule.paintable) s.paint[n] ??= globals[n];
-    // the Seed tool starts out painting the rule's seed
-    if (!o.keepView) s.seedPaint = {};
-    rule.reagents.forEach((r, i) => (s.seedPaint[r] ??= { on: rule.seed[i] !== null && rule.seed[i] !== undefined, value: rule.seed[i] ?? rule.rest[i] ?? 0 }));
+    // the Seed tool starts out painting the rule's seed, and the other tools all of it, unless other ticks are kept for it
+    if (!o.keepView) loadPaintCfg(s, rule, ruleId);
+    rule.reagents.forEach((r, i) => (s.seedPaint[r] ??= seedDefault(rule, i)));
 
     trapsDrawn = false;
     if (carried) {
@@ -1082,6 +1083,8 @@ async function init() {
   }
   const ui = buildPanel(panel, s, {
     fillParams: () => sim.fillParams(paintValues()),
+    configurePaint: () => openPaintMenu(s, rule, ruleId, () => ui.sync()),
+    savePaint: () => savePaintCfg(s, ruleId),
     reset: () => {
       blowSim = null;
       const f = initialData(sim.width, sim.height);
@@ -1739,6 +1742,9 @@ async function init() {
       ...(mode === BrushMode.Wall ? { base: s.wallsFeed || fft ? 2 : 1 } : {}),
       // (Smooth: the left-drag blurs the pattern, which people try first; the right, walls and painted params only (Dan))
       ...(mode === BrushMode.Smooth ? { clear: !alt } : mode === BrushMode.Push || mode === BrushMode.Stir ? { clear: alt } : {}),
+      // (what Erase and Smooth touch, as Configure paint has them; Erase's right-drag erases everything)
+      ...(mode === BrushMode.Erase && !(s.tool === 'erase' && alt) ? { mask: rule.reagents.map((r) => !s.eraseSkip[r]) } : {}),
+      ...(mode === BrushMode.Smooth ? { mask: rule.reagents.map((r) => !s.smoothSkip[r]), skipParams: rule.paintable.filter((n) => s.smoothParamSkip[n]) } : {}),
     }];
   }
 

@@ -27,6 +27,10 @@ export interface Settings {
   paintSkip: Record<string, boolean>;
   /** What the Seed tool paints, by reagent: on, it pulls the reagent to value; off, leaves it alone (from the rule's seed). */
   seedPaint: Record<string, { on: boolean; value: number }>;
+  /** Reagents the Erase tool (and Seed's right-drag) leave alone; reagents and painted params Smooth leaves alone. */
+  eraseSkip: Record<string, boolean>;
+  smoothSkip: Record<string, boolean>;
+  smoothParamSkip: Record<string, boolean>;
   /** What the F/k map and presets set: the brush values, or the background (unpainted cells). */
   fkTarget: 'brush' | 'background';
   running: boolean;
@@ -129,6 +133,9 @@ export interface Settings {
 
 export interface Actions {
   fillParams(): void;
+  /** What each paint tool touches: the menu (paintcfg.ts), and keeping the ticks after a change made in the panel. */
+  configurePaint(): void;
+  savePaint(): void;
   reset(): void;
   /** Reload the current rule or scene from scratch, as if picked from the menu. */
   restart(): void;
@@ -237,6 +244,9 @@ export function defaultSettings(): Settings {
     fkTarget: 'background',
     paintSkip: {},
     seedPaint: {},
+    eraseSkip: {},
+    smoothSkip: {},
+    smoothParamSkip: {},
     running: true,
     stepsPerFrame: 10,
     gpuShare: onPhone() ? 1 : 0.75, // (a phone's GPU is the sim's: held back it's slow)
@@ -970,6 +980,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       // whether the Params tool paints this one: off, it (and Fill all) leave it as it is, so others can be painted alone
       const on = button('●', () => {
         s.paintSkip[name] = !s.paintSkip[name];
+        actions.savePaint();
         sync();
       }, 'whether the Params tool (and Fill all) paints this parameter: ● paints it, ○ leaves it as it is');
       on.classList.add('mini');
@@ -1041,6 +1052,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       const sp = () => (s.seedPaint[name] ??= { on: rule.seed[i] !== null && rule.seed[i] !== undefined, value: rule.seed[i] ?? rule.rest[i] ?? 0 });
       const on = button('●', () => {
         sp().on = !sp().on;
+        actions.savePaint();
         sync();
       }, 'whether the Seed tool paints this reagent: ● pulls it to this value, ○ leaves it as it is');
       on.classList.add('mini');
@@ -1051,6 +1063,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       const r = valueRow(name, () => sp().value, (v) => {
         sp().value = v;
         sp().on = true;
+        actions.savePaint();
         sync();
       }, [Math.min(0, sp().value), Math.max(1, 2 * sp().value)], on, `what the Seed tool paints ${name} to (setting it ticks it on)`);
       ruleSyncers.push(r.refresh);
@@ -1250,7 +1263,10 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), headRun, button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
       Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }),
       button('◧', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns'))),
-    section('Tool', toolRow, toolHint, wallBoxes,
+    section('Tool', toolRow, toolHint,
+      // (Dan: tick on and off what each tool paints, kept per rule)
+      el('div', { class: 'buttons' }, button('Configure paint…', () => actions.configurePaint(), 'which reagents and painted parameters each tool touches (Seed, Erase, Params, Smooth), kept in this browser for this rule, with a reset')),
+      wallBoxes,
       // past 80 by dragging on or typing: a brush bigger than the field covers all of it
       logSlider('radius', 'radius', 80, 1e6, () => defaultSettings().radius),
       strengthRow(),

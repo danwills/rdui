@@ -18,7 +18,7 @@ struct Brush {
   boxOrigin: vec2<f32>, // the corner and size of the box of cells this pass covers (it may run off the edge: it wraps)
   boxSize: vec2<f32>,
   seed: array<vec4<f32>, 8>,      // seed target per reagent (up to MAX_REAGENTS, 32)
-  seedMask: array<vec4<f32>, 8>,  // 1 where the seed brush touches that reagent
+  seedMask: array<vec4<f32>, 8>,  // 1 where the seed (or erase) brush touches that reagent
   seedNoise: array<vec4<f32>, 8>, // noise amplitude added to the seed target
   rest: array<vec4<f32>, 8>,      // erase / wall value per reagent
   paint: array<vec4<f32>, 2>,     // per-cell param slot values (slot 0 = wall, ignored)
@@ -123,7 +123,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     case MODE_ERASE: {
       if (!wall) {
         for (var s = 0u; s < S; s++) {
-          state[sb + s] = mix(state[sb + s], brush.rest[s], k);
+          state[sb + s] = mix(state[sb + s], brush.rest[s], k * brush.seedMask[s]);
         }
       }
     }
