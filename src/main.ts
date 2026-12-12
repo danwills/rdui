@@ -1041,24 +1041,32 @@ async function init() {
       sim.load(f.state, f.params);
     }
   }
-  // the field blowing up (Inf or NaN anywhere): checked twice a second while running, and a note over the sim offers a
-  // restart or a pause (once per blow-up: it stays away for that field once answered)
+  // the field blowing up (Inf or NaN anywhere), or a pattern dying out (the field gone the same everywhere, having had
+  // one: Dan, Big Coral and the cavity trap die at 256²): checked twice a second while running, and a note over the sim
+  // offers a restart (once each: it stays away for that field once answered)
   const blowNote = el('div', { class: 'blow-note', hidden: '' });
   stage.append(blowNote);
   let blowSim: Simulation | null = null; // the sim the note was shown (or answered) for
+  let patternSim: Simulation | null = null; // the sim last seen with a pattern (not the same everywhere)
+  // (and one painted or stamped on: then it dying out is likely meant, e.g. ripples poked that calm down)
+  let touchedSim: Simulation | null = null;
   const hideBlow = () => (blowNote.hidden = true);
-  function showBlow() {
+  function showBlow(kind: 'blown' | 'flat') {
     blowSim = sim;
     const btn = (label: string, f: () => void) => {
       const b = el('button', {}, label);
       b.addEventListener('click', () => { hideBlow(); f(); });
       return b;
     };
+    const bigger = sim.width * 2 <= 2048 && sim.width < 1024 ? sim.width * 2 : 0;
     blowNote.replaceChildren(
-      el('div', {}, 'The field has blown up (Inf or NaN): a parameter or brush has taken it past what the rule can hold. Step back and restart?'),
+      el('div', {}, kind === 'blown'
+        ? 'The field has blown up (Inf or NaN): a parameter or brush has taken it past what the rule can hold. Step back and restart?'
+        : `The pattern has died out: the field is the same everywhere now, so nothing more will happen. Some rules need room to get going and die out on a small grid (this one is ${sim.width}×${sim.height})${bigger ? ': try a bigger one' : ''}.`),
       el('div', { class: 'buttons' },
         btn('Restart', restart),
-        btn('Pause', () => { s.running = false; ui.sync(); }),
+        ...(kind === 'flat' && bigger ? [btn(`Restart at ${bigger}²`, () => { s.gridSize = bigger; void resizeTo(bigger); })] : []),
+        ...(kind === 'blown' ? [btn('Pause', () => { s.running = false; ui.sync(); })] : []),
         btn('Keep going', () => {}),
       ),
     );
@@ -1072,8 +1080,10 @@ async function init() {
       sim.load(f.state, f.params);
     },
     restart,
-    clearChemistry: () => sim.clearChemistry(),
+    // (a field cleared on purpose isn't a pattern dying out)
+    clearChemistry: () => { patternSim = null; sim.clearChemistry(); },
     clearAll: () => {
+      patternSim = null;
       // a blank field: rest chemistry, no walls, every param at its global value
       const f = initialField({ ...rule, initial: [] }, sim.width, sim.height, globals, 'rest', cellScale);
       sim.load(f.state, f.params);
@@ -1395,6 +1405,7 @@ async function init() {
   function placeStamp(x: number, y: number) {
     const g = placedStamp();
     if (!g || (!s.placeParams && !s.placeChem)) return;
+    touchedSim = sim;
     const [ox, oy] = stampOrigin(g.stamp, x, y);
     if (s.placeChem) void compositeStamp(ox, oy, g.stamp.w, g.stamp.h, g.state, s.placeParams ? g.params : undefined);
     else sim.writeRegion(ox, oy, g.stamp.w, g.stamp.h, g.params);
@@ -2084,6 +2095,7 @@ async function init() {
       wanderT = performance.now();
       void randomiseCustom(false); // new colours and powers; the ranges stay
     }
+    if (strokes.length) touchedSim = sim;
     sim.brushAll(strokes.splice(0));
 
     const enc = device.createCommandEncoder();
@@ -2149,7 +2161,12 @@ async function init() {
       stats = `${timingGpu ? 'timing the GPU… · ' : ''}${(frames / dt).toFixed(0)} fps · ${(stepsDone / dt).toFixed(0)} steps/s · GPU ${(gpuUse * 100).toFixed(0)}%${throttle < 0.99 ? ` (eased to ${(throttle * 100).toFixed(0)}% of steps/frame)` : ''} · ${sim.width}×${sim.height} · ${rule.name}`;
       if (s.running && blowSim !== sim) {
         const checked = sim;
-        void checked.blownUp().then((bad) => { if (bad && checked === sim && blowSim !== sim) showBlow(); });
+        void checked.fieldCheck().then((r) => {
+          if (!r || checked !== sim || blowSim === sim) return;
+          if (r.blown) showBlow('blown');
+          else if (!r.uniform) patternSim = sim;
+          else if (patternSim === sim && touchedSim !== sim) showBlow('flat');
+        });
       }
       if (blowSim !== sim) hideBlow(); // a new field (restart, rule change, resize) clears the note
       const fi = fitInfo();

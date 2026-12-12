@@ -816,11 +816,12 @@ export class Simulation {
   }
 
   /**
-   * Whether the field has blown up: true if any reagent anywhere is Inf or NaN (its exponent bits all set), null if a
-   * check is already under way or the read failed. One pass over the state and a 4-byte readback: cheap enough to run
-   * a few times a second.
+   * How the field is: `blown` if any reagent anywhere is Inf or NaN (its exponent bits all set), `uniform` if every cell
+   * holds the same reagents as the first (to 1e-4 of their size: a pattern that has died out); null if a check is
+   * already under way or the read failed. One pass over the state and a 4-byte readback: cheap enough to run a few times
+   * a second.
    */
-  async blownUp(): Promise<boolean | null> {
+  async fieldCheck(): Promise<{ blown: boolean; uniform: boolean } | null> {
     if (!this.finite) {
       const code = `@group(0) @binding(0) var<storage, read> src: array<vec4<u32>>;
 @group(0) @binding(1) var<storage, read_write> flag: atomic<u32>;
@@ -828,14 +829,17 @@ export class Simulation {
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   for (var i = gid.x; i < count.x; i += 65536u) {
-    if (any((src[i] & vec4<u32>(0x7f800000u)) == vec4<u32>(0x7f800000u))) { atomicStore(&flag, 1u); return; }
+    if (any((src[i] & vec4<u32>(0x7f800000u)) == vec4<u32>(0x7f800000u))) { atomicOr(&flag, 1u); return; }
+    // (not the same as the first cell's: count.y is the vec4s a cell holds)
+    let v = bitcast<vec4<f32>>(src[i]); let v0 = bitcast<vec4<f32>>(src[i % count.y]);
+    if (any(abs(v - v0) > 1e-4 * (1.0 + abs(v0)))) { atomicOr(&flag, 2u); }
   }
 }`;
       const pipeline = this.device.createComputePipeline({ layout: 'auto', compute: { module: this.device.createShaderModule({ code, label: 'finite' }), entryPoint: 'main' } });
       const flag = this.device.createBuffer({ size: 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
       const read = this.device.createBuffer({ size: 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       const count = this.device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-      this.device.queue.writeBuffer(count, 0, new Uint32Array([this.width * this.height * this.layout.S, 0, 0, 0]));
+      this.device.queue.writeBuffer(count, 0, new Uint32Array([this.width * this.height * this.layout.S, this.layout.S, 0, 0]));
       this.finite = { pipeline, flag, read, count, busy: false };
     }
     const f = this.finite;
@@ -856,9 +860,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       enc.copyBufferToBuffer(f.flag, 0, f.read, 0, 4);
       this.device.queue.submit([enc.finish()]);
       await f.read.mapAsync(GPUMapMode.READ);
-      const bad = new Uint32Array(f.read.getMappedRange())[0] !== 0;
+      const bits = new Uint32Array(f.read.getMappedRange())[0];
       f.read.unmap();
-      return bad;
+      return { blown: (bits & 1) !== 0, uniform: (bits & 3) === 0 };
     } catch {
       return null; // device lost or sim destroyed mid-read
     } finally {
