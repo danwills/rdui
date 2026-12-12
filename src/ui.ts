@@ -248,7 +248,7 @@ export function defaultSettings(): Settings {
     showWalls: true,
     showParamMix: true,
     showStats: false,
-    colourBlend: 7,
+    colourBlend: 0.5, // (Dan: quick, so it's clear what a new rule or roll changed; it was 7)
     customWander: false,
     customTrueColours: false,
     autoBright: true,
