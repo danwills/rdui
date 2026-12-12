@@ -228,6 +228,22 @@ async function init() {
     afapQueue = run.catch(() => {});
     return run;
   }
+  /** A draw's GPU time (ms), into a texture the canvas's size: the best of three. */
+  async function timeDraw() {
+    const tex = device.createTexture({ size: [Math.max(1, canvas.width), Math.max(1, canvas.height)], format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    let best = Infinity;
+    for (let i = 0; i < 4; i++) {
+      const enc = device.createCommandEncoder();
+      sim.render(enc, tex.createView(), canvas.width, canvas.height, viewOptions());
+      const t0 = performance.now();
+      device.queue.submit([enc.finish()]);
+      await device.queue.onSubmittedWorkDone();
+      if (i) best = Math.min(best, performance.now() - t0); // (the first warms up)
+    }
+    tex.destroy();
+    return best;
+  }
+
   async function afapOnce(keepMore: boolean) {
     const cycle = rule.stepCycle ?? 1;
     const once = async (k: number) => {
@@ -245,15 +261,21 @@ async function init() {
     for (let i = 0; i < 50 && gpuBusy; i++) await new Promise((r) => setTimeout(r, 20));
     try {
       await once(cycle); // (warm up)
-      // (70% of a frame: drawing and the rest need their share too (Dan: at 90%, 30 fps came out choppy))
-      const budget = 700 / s.afapFps, cap = 5000;
+      // (a 60th of a second, steps/frame's unit, for the timing's cap)
+      const budget = 1000 / 60, cap = 5000;
       let k = cycle, t = await time(k);
       while (t < 40 && (budget * k) / t < cap && k < 16384) {
         k *= 2;
         t = await time(k);
       }
       const perStep = Math.max(budget / cap, t / k);
-      const n = Math.min(cap, Math.max(cycle, Math.round(budget / perStep / cycle) * cycle));
+      // a second's GPU time: afapFps draws, the steps in 85% of what's left (at least 30% of the second)
+      const draw = await timeDraw();
+      const forSteps = Math.max(300, 850 - s.afapFps * draw);
+      // (steps/frame counts a 60th of a second's steps: the main loop runs it × the frame's time ÷ 16.7 ms, so a frame
+      // at 30 fps runs it twice. AFAP had filled one frame at afapFps with it (Dan: at 30 fps it came out choppy, and
+      // Ready's waveAndhistoryCoupling crawled at 9 fps; 60 was fine))
+      const n = Math.min(cap, Math.max(cycle, Math.round(forSteps / perStep / 60 / cycle) * cycle));
       // (keepMore: a second timing that came out slower than the first was held up by other GPU work)
       s.stepsPerFrame = keepMore ? Math.max(n, s.stepsPerFrame) : n;
     } finally {
