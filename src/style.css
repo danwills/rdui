@@ -74,7 +74,7 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin
 /* the always-there buttons, a row to themselves under the title */
 .header-btns { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 3px; }
 h1.about-link { cursor: pointer; }
-.source-link { color: inherit; opacity: 0.55; display: inline-flex; align-self: center; margin-left: 2px; }
+.source-link { color: inherit; opacity: 0.55; display: inline-flex; align-self: flex-start; margin: 3px 0 0 2px; }
 .source-link:hover { opacity: 1; }
 h1 { font-size: 18px; margin: 0; letter-spacing: 0.04em; color: var(--accent); }
 .sub { color: var(--muted); }
