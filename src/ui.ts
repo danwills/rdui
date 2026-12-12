@@ -206,7 +206,7 @@ export const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'params', label: 'Params', key: '3', hint: 'paint the paintable parameters · right-click samples' },
   { id: 'wall', label: 'Wall', key: '4', hint: 'no-flux barrier · right-drag removes' },
   { id: 'unwall', label: 'Unwall', key: '8', hint: 'remove walls (e.g. open a door)' },
-  { id: 'smooth', label: 'Smooth', key: '9', hint: 'round off walls and blur painted params · right-drag blurs the pattern too · walls thinner than about a sixth of the brush go · strength 0.5 is one full pass a dab, up to 8 at 1' },
+  { id: 'smooth', label: 'Smooth', key: '9', hint: 'blur the pattern, rounding off walls and blurring painted params too · right-drag does just walls and painted params · walls thinner than about a sixth of the brush go · strength 0.5 is one full pass a dab, up to 8 at 1' },
   { id: 'push', label: 'Push', key: '0', hint: 'drag across a bubble to send it that way (its momentum set to its content × the rule\'s speed); in a fluid, drag to shove the fluid itself that way (Schrödinger\'s Smoke too, shedding vortices off the brush\'s sides; the line shape launches one vortex pair as wide as the brush instead); on sand, drag to bulldoze it along, piling up ahead · right-drag brakes it · strength up to 1: how far each dab goes; above 1 (up to 10): that many times the speed; negative: the other way · rules with momentum, fluids and sand only' },
   { id: 'capture', label: 'Capture', key: '5', hint: 'drag a rectangle to capture it as a stamp' },
   { id: 'stamp', label: 'Stamp', key: '6', hint: 'click to place the selected stamp · Q/E rotate · X mirror' },

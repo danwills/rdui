@@ -1,6 +1,6 @@
 import './style.css';
 import { recordSection, renderStill, stillPixels } from './record';
-import { inPageTooltips, noteAt } from './tooltip';
+import { inPageTooltips } from './tooltip';
 import { FUZZ_FINDS } from './fuzz-finds';
 import { Simulation, stableAtAnySpacing, BrushMode, type BrushStroke, type CustomChannel, type ViewOptions } from './sim';
 import { buildPanel, defaultSettings, el, fmt, HUE_DEFAULTS, hueOffsetFor, TOOLS, type RuleChoice, type Settings } from './ui';
@@ -209,6 +209,9 @@ async function init() {
   // ~90 ms to draw and show each frame, with almost no steps: eased for that, the field all but stopped (Dan). Back on
   // with each new start)
   let easeHelps = true;
+  // (and told quickly, under the splash: a second in, if over the share, the steps cut straight to a tenth for half a
+  // second; still over, easing them doesn't help)
+  let easeProbe: 'wait' | 'probing' | 'done' = 'wait', easeT = performance.now(), easeWas = 1;
   /** As fast as possible: time k steps alone on the GPU (submitted and waited for, the best of two), doubling k till a
    *  batch takes long enough (40 ms) that a submit's fixed cost and the timing's jitter (a few ms on a phone) are small
    *  beside it, or till it's clearly fast enough (even counting all that as steps, the cap of steps fits a frame);
@@ -445,6 +448,8 @@ async function init() {
     settle = { t0: performance.now(), hist: [], rate: Infinity };
     fits = [];
     easeHelps = true;
+    easeProbe = 'wait';
+    easeT = performance.now();
   }
   /** Writes a channel's range (remembering it, to tell when something else changes it). */
   function writeRange(r: number, lo: number, hi: number) {
@@ -649,7 +654,7 @@ async function init() {
           : alt ? BrushMode.Erase : BrushMode.Seed;
         const fft = rule.laplacian === 'spectral' || rule.laplacian === 'spectral-exact';
         target.brush({ ax, ay, bx, by, mode, radius: s.radius / cellScale, strength: s.strength, hardness: s.hardness, paint: [],
-          ...(mode === BrushMode.Wall ? { base: s.wallsFeed || fft ? 2 : 1 } : {}), ...(mode === BrushMode.Smooth ? { clear: alt } : {}) });
+          ...(mode === BrushMode.Wall ? { base: s.wallsFeed || fft ? 2 : 1 } : {}), ...(mode === BrushMode.Smooth ? { clear: !alt } : {}) });
       },
       view: viewOptions,
       stepsPerFrame: () => s.stepsPerFrame,
@@ -1173,10 +1178,13 @@ async function init() {
     bigFeatures: () => stableAtAnySpacing(compiled),
   }, [stampPanel.node, probePanel.node, recordPanel.node]);
   // (a software WebGPU, on the CPU: a note at the top of the panel on getting the GPU going)
-  // (or, where the browser doesn't say (Firefox), told by speed: a few seconds in, the simulation held a moment so its
-  // frames don't count, a fixed piece of GPU work timed)
+  // (or, where the browser doesn't say (Firefox), told by speed: while the splash plays, the simulation held a moment so
+  // its frames don't count, a fixed piece of GPU work timed)
   const GPU_SLOW_MS = 80;
+  let timingGpu = false; // (said in the status line, and on the splash while it's up)
   async function timeGpu() {
+    timingGpu = true;
+    splash('timing the GPU…');
     const wasRunning = s.running;
     s.running = false;
     for (let i = 0; i < 50 && gpuBusy; i++) await new Promise((r) => setTimeout(r, 20));
@@ -1184,16 +1192,18 @@ async function init() {
       return await gpuSpeedTest(device);
     } finally {
       s.running = wasRunning;
+      timingGpu = false;
     }
   }
+  const sw = softwareAdapter(adapter);
   {
-    const sw = softwareAdapter(adapter), note = sw && softwareGpuNote(sw);
+    const note = sw && softwareGpuNote(sw);
     if (note) panel.querySelector('header')?.after(note);
-    else if (!sw) setTimeout(() => void timeGpu().then((ms) => {
-      const slow = ms > GPU_SLOW_MS && softwareGpuNote('', ms);
-      if (slow) panel.querySelector('header')?.after(slow);
-    }).catch(() => { /* the device went: nothing to tell */ }), 4000);
   }
+  const checkSpeed = () => void (sw ? Promise.resolve() : timeGpu().then((ms) => {
+    const slow = ms > GPU_SLOW_MS && softwareGpuNote('', ms);
+    if (slow) panel.querySelector('header')?.after(slow);
+  })).catch(() => { /* the device went: nothing to tell */ });
 
   if (import.meta.env.DEV) {
     Object.assign(window, {
@@ -1613,7 +1623,6 @@ async function init() {
     if (e.pointerType === 'touch' && touchPan) { liftTouch(e); return; }
     if (e.pointerType === 'touch') touches.delete(e.pointerId);
     if (panFrom) { panFrom = null; return; }
-    if (drag && !drag.alt && s.tool === 'smooth') smoothNudge(e.clientX, e.clientY);
     if (drag) dragEnd();
     drag = null;
     if (shapeDrag) {
@@ -1654,22 +1663,6 @@ async function init() {
     s.radius = Math.min(1e6, Math.max(1, Math.round(s.radius * (e.deltaY < 0 ? 1.15 : 1 / 1.15))));
     ui.sync();
   }, { passive: false });
-
-  // Smooth's left-drag only rounds off walls and blurs painted params: after a few left-drags on a field with neither
-  // (it changes nothing to see), a note by the pointer suggests the right-drag, which blurs the pattern; once per rule
-  let smoothLeft = 0, smoothHinted = '';
-  async function smoothNudge(x: number, y: number) {
-    if (smoothHinted === ruleId || ++smoothLeft < 3) return;
-    smoothLeft = 0;
-    const { params } = await sim.readRegion(0, 0, sim.width, sim.height);
-    const P4 = sim.layout.P * 4, np = rule.paintable.length;
-    for (let i = 0; i < params.length; i += P4) {
-      if (params[i] > 0.5) return; // a wall
-      for (let k = 1; k <= np; k++) if (params[i + k] !== params[k]) return; // painted params
-    }
-    smoothHinted = ruleId;
-    noteAt(x, y, 'Left-drag smooths walls and painted parameters, and there are none here. Right-drag to blur the pattern itself.');
-  }
 
   async function eyedrop(x: number, y: number) {
     const c = await sim.probe(Math.floor(x), Math.floor(y));
@@ -1725,7 +1718,8 @@ async function init() {
       paint: paintValues(),
       seed: rule.reagents.map((r, i) => { const sp = s.seedPaint[r]; return sp ? (sp.on ? sp.value : null) : rule.seed[i] ?? null; }),
       ...(mode === BrushMode.Wall ? { base: s.wallsFeed || fft ? 2 : 1 } : {}),
-      ...(mode === BrushMode.Smooth || mode === BrushMode.Push || mode === BrushMode.Stir ? { clear: alt } : {}),
+      // (Smooth: the left-drag blurs the pattern, which people try first; the right, walls and painted params only (Dan))
+      ...(mode === BrushMode.Smooth ? { clear: !alt } : mode === BrushMode.Push || mode === BrushMode.Stir ? { clear: alt } : {}),
     }];
   }
 
@@ -2101,8 +2095,12 @@ async function init() {
     if (t - busyT > 250) {
       gpuUse = busyMs / (t - busyT);
       // ease the steps down when over the share, back up (to all of steps/frame) when under
-      if (throttle <= 0.011 && gpuUse > s.gpuShare) easeHelps = false;
-      throttle = s.gpuShare >= 1 || !easeHelps ? 1 : Math.min(1, Math.max(0.01, throttle * Math.min(1.25, Math.max(0.5, s.gpuShare / Math.max(gpuUse, 1e-3)))));
+      // (at a tenth, steps that were the GPU's time would have brought it under its share: still over, they weren't)
+      if (throttle <= 0.1 && gpuUse > s.gpuShare) easeHelps = false;
+      // (the steps did matter: back to where it was, rather than climbing from a tenth)
+      if (easeProbe === 'probing' && t - easeT >= 500) { easeProbe = 'done'; if (easeHelps) throttle = easeWas; }
+      if (easeProbe === 'wait' && t - easeT > 1000 && s.gpuShare < 1 && gpuUse > s.gpuShare) { easeProbe = 'probing'; easeT = t; easeWas = throttle; throttle = 0.1; }
+      else if (easeProbe !== 'probing') throttle = s.gpuShare >= 1 || !easeHelps ? 1 : Math.min(1, Math.max(0.01, throttle * Math.min(1.25, Math.max(0.5, s.gpuShare / Math.max(gpuUse, 1e-3)))));
       busyMs = 0;
       busyT = t;
     }
@@ -2148,7 +2146,7 @@ async function init() {
       const dt = (now - lastStat) / 1000;
       fpsEl ??= document.querySelector<HTMLElement>('#panel header .fps');
       if (fpsEl) fpsEl.textContent = `${(frames / dt).toFixed(0)} fps`;
-      stats = `${(frames / dt).toFixed(0)} fps · ${(stepsDone / dt).toFixed(0)} steps/s · GPU ${(gpuUse * 100).toFixed(0)}%${throttle < 0.99 ? ` (eased to ${(throttle * 100).toFixed(0)}% of steps/frame)` : ''} · ${sim.width}×${sim.height} · ${rule.name}`;
+      stats = `${timingGpu ? 'timing the GPU… · ' : ''}${(frames / dt).toFixed(0)} fps · ${(stepsDone / dt).toFixed(0)} steps/s · GPU ${(gpuUse * 100).toFixed(0)}%${throttle < 0.99 ? ` (eased to ${(throttle * 100).toFixed(0)}% of steps/frame)` : ''} · ${sim.width}×${sim.height} · ${rule.name}`;
       if (s.running && blowSim !== sim) {
         const checked = sim;
         void checked.blownUp().then((bad) => { if (bad && checked === sim && blowSim !== sim) showBlow(); });
@@ -2219,8 +2217,14 @@ async function init() {
   redos.length = 0;
   ui.sync();
   requestAnimationFrame(frame);
-  // (gone once the first frames are up)
-  requestAnimationFrame(() => requestAnimationFrame(() => splash(null)));
+  // (gone once the first frames are up and the splash's clip has come to its three dots; the speed check meanwhile, and
+  // the GPU share finding its level, under the splash rather than after it)
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    checkSpeed();
+    // (Dan: say so just before it swaps to the simulation)
+    const clip = (window as Window & { splashClip?: Promise<void> }).splashClip ?? Promise.resolve();
+    void clip.then(() => { splash('showing the RD sim…'); setTimeout(() => splash(null), 500); });
+  }));
 }
 
 /** The splash's message (index.html), or the splash faded away (`null`). */

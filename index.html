@@ -38,13 +38,21 @@
       <script>
         // (autoplay refused, muted or not, as Dan's Firefox is set to: the same clip as an animated image, which isn't
         // held back, fetched only then)
+        // window.splashClip: settled when the clip has come to its three dots (Dan: let it get there), so the app keeps
+        // the splash up till then; at most 6 s, in case it stalls or neither plays
         {
           const v = document.querySelector('#splash video');
+          let done;
+          window.splashClip = new Promise((r) => (done = r));
+          setTimeout(done, 6000);
+          v.addEventListener('ended', done);
           v.play()?.catch(() => {
             const img = new Image();
             img.className = 'skate';
             img.alt = '';
-            img.onload = () => v.replaceWith(img);
+            // (3.3 s, as the video)
+            img.onload = () => { v.replaceWith(img); setTimeout(done, 3300); };
+            img.onerror = done;
             img.src = '/splash-anim.webp';
           });
         }
