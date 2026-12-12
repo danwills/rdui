@@ -3,7 +3,7 @@ import { recordSection, renderStill, stillPixels } from './record';
 import { inPageTooltips } from './tooltip';
 import { FUZZ_FINDS } from './fuzz-finds';
 import { Simulation, stableAtAnySpacing, BrushMode, type BrushStroke, type CustomChannel, type ViewOptions } from './sim';
-import { buildPanel, defaultSettings, el, fmt, HEADROOM, HUE_DEFAULTS, hueOffsetFor, menuTitle, TOOLS, type RuleChoice, type Settings } from './ui';
+import { buildPanel, defaultSettings, el, fleckGainFor, fmt, HEADROOM, HUE_DEFAULTS, hueOffsetFor, menuTitle, TOOLS, type RuleChoice, type Settings } from './ui';
 import { ProbeSet, type Rect } from './probes';
 import { StampLibrary, newStampId, stampThumbnail, transformStamp, type Stamp } from './stamps';
 import { Overlay, type Ghost } from './overlay';
@@ -218,9 +218,17 @@ async function init() {
   /** As fast as possible: time k steps alone on the GPU (submitted and waited for, the best of two), doubling k till a
    *  batch takes long enough (40 ms) that a submit's fixed cost and the timing's jitter (a few ms on a phone) are small
    *  beside it, or till it's clearly fast enough (even counting all that as steps, the cap of steps fits a frame);
-   *  steps/frame set to as many as fill 90% of a frame at s.afapFps, and the GPU share to 98%. They're real steps:
+   *  steps/frame set to as many as fill 70% of a frame at s.afapFps, and the GPU share to 98%. They're real steps:
    *  the field runs on a little. (Comparing two short batches instead, as before, read 3-17x slow on a phone.) */
-  async function afap(keepMore = false) {
+  // (one at a time: each holds the main loop's steps and puts back what it found, so one overlapping another put back
+  // the pause the first had made (Dan: stuck paused after AFAP))
+  let afapQueue: Promise<unknown> = Promise.resolve();
+  function afap(keepMore = false): Promise<number> {
+    const run = afapQueue.then(() => afapOnce(keepMore));
+    afapQueue = run.catch(() => {});
+    return run;
+  }
+  async function afapOnce(keepMore: boolean) {
     const cycle = rule.stepCycle ?? 1;
     const once = async (k: number) => {
       const enc = device.createCommandEncoder();
@@ -237,7 +245,8 @@ async function init() {
     for (let i = 0; i < 50 && gpuBusy; i++) await new Promise((r) => setTimeout(r, 20));
     try {
       await once(cycle); // (warm up)
-      const budget = 900 / s.afapFps, cap = 5000;
+      // (70% of a frame: drawing and the rest need their share too (Dan: at 90%, 30 fps came out choppy))
+      const budget = 700 / s.afapFps, cap = 5000;
       let k = cycle, t = await time(k);
       while (t < 40 && (budget * k) / t < cap && k < 16384) {
         k *= 2;
@@ -823,7 +832,7 @@ async function init() {
       // look as it was), else the rule's display range (Ready patterns' values go well past 0 to 1)
       s.fleckLow = rule.view.fleckLow ?? (rule.view.palette === 5 || rule.view.palette === 6 ? 0 : Math.min(rule.view.low, 0));
       s.fleckHigh = rule.view.fleckHigh ?? (rule.view.palette === 5 || rule.view.palette === 6 ? 1 : Math.max(rule.view.high, s.fleckLow + 1e-3));
-      s.fleckGain = rule.view.fleckGain ?? 1;
+      s.fleckGain = rule.view.fleckGain ?? fleckGainFor(s.palette);
       // the custom palette is set up afresh only for a new rule or scene: reloading the same one (a resize,
       // a reset) keeps its colours
       // (Dan: from custom colours to a rule that has none of its own, the colours you had stay, reagent by reagent in
@@ -1838,6 +1847,8 @@ async function init() {
   }
   async function measureBright(run: number) {
     if (run !== autoBrightRun || !s.autoBright) return;
+    // (the fleck palettes stay at 1: their intensity sets how bright they are (Dan))
+    if (s.palette === 5 || s.palette === 6) { s.brightness = 1; return; }
     let px: ImageData;
     try {
       px = await stillPixels(device, sim, { ...viewOptions(), brightness: 1 }, 96);

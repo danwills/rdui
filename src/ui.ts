@@ -11,7 +11,9 @@ import { solitonSizes } from './stamps';
 export type Tool = 'seed' | 'erase' | 'params' | 'wall' | 'unwall' | 'smooth' | 'push' | 'capture' | 'stamp' | 'probe';
 
 /** Fleck palettes' default hue shape and offset (Dan's picks), the offset per palette: HSV fleck (5), OKLCH fleck (6). */
-export const HUE_DEFAULTS = { shape: 1.2, offset: 0.6, offsets: { 5: 0.48, 6: 0.6 } as Record<number, number> };
+export const HUE_DEFAULTS = { shape: 1.2, offset: 0.6, offsets: { 5: 0.39, 6: 0.6 } as Record<number, number> };
+/** The fleck palettes' default intensity (Dan: HSV fleck at 1.37, so it reaches full brightness, at brightness 1). */
+export const fleckGainFor = (palette: number) => (palette === 5 ? 1.37 : 1);
 /** The custom palette's headroom above the field's peaks, unless a rule sets its own (Dan: 0.25 left things dim). */
 export const HEADROOM = 0.12;
 export const hueOffsetFor = (palette: number) => HUE_DEFAULTS.offsets[palette] ?? HUE_DEFAULTS.offset;
@@ -735,7 +737,12 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       // custom: fit the reagents' ranges to the field on first choosing it for this rule
       if (s.palette === 7 && s.custom.every((c) => c.low === 0 && c.high === 1)) actions.fitCustom();
       // a fleck palette starts from its own hue offset
-      if (s.palette === 5 || s.palette === 6) s.hueOffset = hueOffsetFor(s.palette);
+      if (s.palette === 5 || s.palette === 6) {
+        s.hueOffset = hueOffsetFor(s.palette);
+        s.fleckGain = fleckGainFor(s.palette);
+        // (brightness 1: their intensity sets it; auto-brightness leaves them be)
+        s.brightness = 1;
+      }
       // HSV wants a second reagent for the saturation: default to the other one
       const n = rc.rule().reagents.length;
       if (s.palette === 4 && s.tint < 0 && n > 1) {
