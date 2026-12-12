@@ -1266,6 +1266,15 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     }, 'new custom colours, each reagent\'s range fitted to the field first (switching to the custom palette)', true);
     return b;
   }
+  function ruleLine() {
+    const line = el('div', { class: 'rule-line' });
+    line.addEventListener('click', () => actions.browse());
+    syncers.push(() => {
+      const id = rc.currentId(), text = rc.choices().find((x) => x.id === id)?.label ?? rc.rule().name;
+      if (line.textContent !== text) { line.textContent = text; line.title = `${text}\n(click to find another)`; }
+    });
+    return line;
+  }
   // ↶ ↷, after 🎲 (greyed when there's nothing to go back or forward to)
   function undoButtons() {
     const u = button('↶', () => actions.undo(), 'undo: the rule, its parameters and the view as they were before the last change (a roll, a rule picked, a slider…) · Ctrl+Z', true);
@@ -1304,7 +1313,9 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   ], actions.setFeatureSize);
 
   root.append(
-    el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), sourceLink(), el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, __BUILD__, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
+    el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), sourceLink(), el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
+      // (Dan: the rule or scene running, in a line of its own, cut to fit; the build is in About)
+      ruleLine(),
       // (Dan: the always-there buttons on a row of their own, find among them)
       el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), headRun, button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
       Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }),

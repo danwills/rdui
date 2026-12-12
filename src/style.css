@@ -72,6 +72,8 @@ html, body {
 
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 6px; }
 /* the always-there buttons, a row to themselves under the title */
+.rule-line { flex: 1 0 100%; min-width: 0; margin-top: -4px; font-size: 12px; color: var(--text); opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.rule-line:hover { opacity: 1; }
 .header-btns { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 3px; }
 h1.about-link { cursor: pointer; }
 .source-link { color: inherit; opacity: 0.55; display: inline-flex; align-self: flex-start; margin: 3px 0 0 2px; }
@@ -79,6 +81,8 @@ h1.about-link { cursor: pointer; }
 h1 { font-size: 18px; margin: 0; letter-spacing: 0.04em; color: var(--accent); }
 .sub { color: var(--muted); }
 .sub.build { margin-left: auto; font-size: 10px; }
+/* the tagline gives way (cut with …) rather than pushing the fps onto a line of its own on a narrow panel */
+header > .sub:not(.build) { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the frame rate, under the build tag (Dan: near the top of the panel, not over the sim) */
 .sub.build { text-align: right; }
 .sub.build .fps { display: block; font-variant-numeric: tabular-nums; white-space: nowrap; }
