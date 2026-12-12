@@ -257,14 +257,23 @@ const orient = (x: number, y: number, s: number, rot: number, flip: boolean) => 
 
 function tile(ps: Float32Array[][], w: number, h: number, r: Rng) {
   const n = ps[0].length, s = Math.round(Math.sqrt(ps[0][0].length));
-  const out = Array.from({ length: n }, () => new Float32Array(w * h));
-  for (let y0 = 0; y0 < h; y0 += s) for (let x0 = 0; x0 < w; x0 += s) {
-    const p = ps[r.int(ps.length)], rot = r.int(4), flip = r.int(2) === 1, rx = r.int(s), ry = r.int(s);
-    for (let y = 0; y < Math.min(s, h - y0); y++) for (let x = 0; x < Math.min(s, w - x0); x++) {
-      const i = orient((x + rx) % s, (y + ry) % s, s, rot, flip);
-      for (let c = 0; c < n; c++) out[c][(y0 + y) * w + x0 + x] = p[c][i];
+  // patches overlapping by a quarter, each feathered over the overlap and the sum normalised, so the joins blend
+  // rather than showing as blocks (Dan: a resized start was all blocky); on the wrapping field, so it wraps too
+  const ov = Math.max(1, Math.floor(s / 4)), step = s - ov;
+  const ramp = (i: number) => { const t = Math.min(1, (i + 0.5) / ov, (s - i - 0.5) / ov); return t * t * (3 - 2 * t); };
+  const win = Float32Array.from({ length: s }, (_, i) => ramp(i));
+  const out = Array.from({ length: n }, () => new Float32Array(w * h)), wt = new Float32Array(w * h);
+  for (let y0 = 0; y0 < h; y0 += step) for (let x0 = 0; x0 < w; x0 += step) {
+    // (no shifting a patch round on itself: unless it tiles, that left a hard seam inside each)
+    const p = ps[r.int(ps.length)], rot = r.int(4), flip = r.int(2) === 1;
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      const i = orient(x, y, s, rot, flip), k = win[x] * win[y];
+      const j = ((y0 + y) % h) * w + ((x0 + x) % w);
+      wt[j] += k;
+      for (let c = 0; c < n; c++) out[c][j] += p[c][i] * k;
     }
   }
+  for (let j = 0; j < w * h; j++) if (wt[j] > 0) for (let c = 0; c < n; c++) out[c][j] /= wt[j];
   return out;
 }
 
