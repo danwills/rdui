@@ -79,6 +79,9 @@ export async function presetImport(famId: string, md5: string, params?: Record<s
   if (p.view.stepsPerFrame) rule.view.stepsPerFrame = Math.min(200, Math.max(1, Math.round(p.view.stepsPerFrame)));
   if (p.grid) rule.size = { width: Math.min(1024, p.grid[0]), height: Math.min(1024, p.grid[1]) };
   if (size) rule.size = size;
+  // (no more than ~16M cell-steps a frame to start: Ready's own counts, at 1024², made frames of seconds that looked
+  // frozen and could take the GPU down (Dan: meta-GS timeworms 1k, 333 a frame); AFAP or the slider raise it)
+  if (rule.view.stepsPerFrame && rule.size) rule.view.stepsPerFrame = Math.min(rule.view.stepsPerFrame, Math.max(4, Math.round(2 ** 24 / (rule.size.width * rule.size.height))));
   rule.description = `${p.path} (from Dan's Ready collection; family ${fam.id}, ${fam.presets.length} presets)\n\n${rule.description ?? ''}`;
   const image = rule.size ? await presetStart(famId, p.md5, rule.reagents, rule.size.width, rule.size.height).catch(() => undefined) : undefined;
   return { ...imp, image };

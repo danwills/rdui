@@ -207,7 +207,7 @@ async function init() {
   let lastFrameT = performance.now(), stepCarry = 0;
   // sharing the GPU: one frame's work in flight at a time, and the steps scaled by `throttle` so the GPU is busy with
   // ours (submit to done, which counts others' work queued ahead too) for at most gpuShare of the time
-  let gpuBusy = false, busyMs = 0, busyT = performance.now(), throttle = 1, gpuUse = 0;
+  let gpuBusy = false, busySince = 0, busyMs = 0, busyT = performance.now(), throttle = 1, gpuUse = 0;
   // (off when easing the steps right down didn't bring the GPU under its share: the time isn't the steps'. Firefox takes
   // ~90 ms to draw and show each frame, with almost no steps: eased for that, the field all but stopped (Dan). Back on
   // with each new start)
@@ -671,6 +671,9 @@ async function init() {
   async function resizeTo(size: number) {
     if (ruleId.startsWith('saved:')) return selectRule(ruleId);
     await checkpoint(true);
+    // (a bigger field: steps/frame cut to keep a frame's work, rather than frames of seconds (Dan: crashes changing size))
+    const grow = (size * size) / (sim.width * sim.height);
+    if (grow > 1) s.stepsPerFrame = Math.max(1, Math.round(s.stepsPerFrame / grow));
     const done = loading(`${size}²`);
     try {
       await (ruleId.startsWith('scene:') ? loadScene(ruleId, SCENES.find((x) => x.id === ruleId.slice(6))!.scene, { width: size, height: size })
@@ -2232,7 +2235,10 @@ async function init() {
   let brushTool = s.tool; // the tool the brush settings belong to
   function frame() {
     // the last frame's work isn't done yet: wait, rather than queue more behind it
-    if (gpuBusy) { requestAnimationFrame(frame); return; }
+    // (unless its done-signal is 5 s late: one that never comes (a lost device, or a browser's WebGPU dropping it) had held
+    // every frame since, looking paused; AFAP still ran, waiting at most a second (Dan: meta-GS timeworms, Firefox))
+    if (gpuBusy && performance.now() - busySince < 5000) { requestAnimationFrame(frame); return; }
+    if (gpuBusy) { console.warn('a frame\'s GPU work never said it was done: carrying on'); gpuBusy = false; }
     // each tool keeps its own brush (radius, strength, hardness, shape): changing tool (button, key or stamp) puts the
     // old one's away and brings the new one's back, so a small seed and a big erase are a tool switch apart
     if (s.tool !== brushTool) {
@@ -2284,6 +2290,7 @@ async function init() {
     device.queue.submit([enc.finish()]);
     gpuBusy = true;
     const sent = performance.now();
+    busySince = sent;
     void device.queue.onSubmittedWorkDone().then(() => { busyMs += performance.now() - sent; gpuBusy = false; });
 
     if (++frameNo % PROBE_SAMPLE_EVERY === 0) probes.sample(sim);
