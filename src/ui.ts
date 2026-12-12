@@ -334,6 +334,21 @@ export function titleCase(s: string) {
     (at > 0 && SMALL_WORDS.has(w)) || s[at - 1] === '(' || /[A-Z0-9_]/.test(w.slice(1)) ? w : w[0].toUpperCase() + w.slice(1));
 }
 
+const MENU_SMALL = new Set([...SMALL_WORDS, 'with', 'into', 'from', 'over', 'than', 'via']);
+/**
+ * A rule's or scene's name as the menus show it (Dan: in Title Case): each word capitalised, also first thing in
+ * brackets or after a colon, but not small words after the first, single letters (reagents: a → b → c; "a" as a word
+ * is, first), words with capitals or digits in already (uSkate, BZ, FHN) or after a digit (256px).
+ */
+export function menuTitle(s: string) {
+  return s.replace(/\p{L}[\p{L}\p{N}_']*/gu, (w: string, at: number) => {
+    const first = at === 0 || /[(:]\s*$/.test(s.slice(Math.max(0, at - 2), at));
+    if (w.length === 1) return first && w === 'a' && /^ \p{L}/u.test(s.slice(at + 1)) ? 'A' : w;
+    if (/[\p{Lu}\p{N}_]/u.test(w.slice(1)) || /\p{N}/u.test(s[at - 1] ?? '') || (!first && MENU_SMALL.has(w))) return w;
+    return w[0].toUpperCase() + w.slice(1);
+  });
+}
+
 /** A button; its label in Title Case unless `raw` (names: parameters, presets). */
 export function button(label: string, onClick: () => void, title = '', raw = false) {
   const b = el('button', { title }, raw ? label : titleCase(label));
@@ -873,7 +888,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     shownFamily = family;
     const families = [...new Set(all.map((c) => c.group))];
     if (!families.includes(family)) families.push(family);
-    familySel.replaceChildren(...families.map((f) => el('option', { value: f }, f)));
+    familySel.replaceChildren(...families.map((f) => el('option', { value: f }, menuTitle(f))));
     familySel.value = family;
     // (newest first, as menuNewest says: the rules and scenes come oldest first)
     const order = <T,>(xs: T[]) => (s.menuNewest ? [...xs].reverse() : xs);

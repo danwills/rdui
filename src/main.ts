@@ -3,7 +3,7 @@ import { recordSection, renderStill, stillPixels } from './record';
 import { inPageTooltips } from './tooltip';
 import { FUZZ_FINDS } from './fuzz-finds';
 import { Simulation, stableAtAnySpacing, BrushMode, type BrushStroke, type CustomChannel, type ViewOptions } from './sim';
-import { buildPanel, defaultSettings, el, fmt, HUE_DEFAULTS, hueOffsetFor, TOOLS, type RuleChoice, type Settings } from './ui';
+import { buildPanel, defaultSettings, el, fmt, HUE_DEFAULTS, hueOffsetFor, menuTitle, TOOLS, type RuleChoice, type Settings } from './ui';
 import { ProbeSet, type Rect } from './probes';
 import { StampLibrary, newStampId, stampThumbnail, transformStamp, type Stamp } from './stamps';
 import { Overlay, type Ghost } from './overlay';
@@ -281,17 +281,18 @@ async function init() {
   // rules in family order, then each scene under its rule's family
   const ruleChoices = (): RuleChoice[] => [
     ...userRules.rules.map((u) => ({ id: `user:${u.id}`, label: u.rule.name, group: 'My rules' })),
-    ...RULE_FAMILIES.flatMap(([fam, rs]) => rs.map((r) => ({ id: `builtin:${BUILTIN_RULES.indexOf(r)}`, label: r.name, group: fam }))),
+    // (the built-in names, picks, finds and scenes in Title Case (Dan); My rules, saved scenes and files as they're named)
+    ...RULE_FAMILIES.flatMap(([fam, rs]) => rs.map((r) => ({ id: `builtin:${BUILTIN_RULES.indexOf(r)}`, label: menuTitle(r.name), group: fam }))),
     // (presets from the collection in a family too, family-picks.ts)
-    ...FAMILY_PICKS.map((p) => ({ id: p.id, label: p.label, group: p.group })),
+    ...FAMILY_PICKS.map((p) => ({ id: p.id, label: menuTitle(p.label), group: p.group })),
     // (Dan's loved rules from the rule fuzzer, lab/fuzz-finds.mjs: by their fuzz id, so more never move another)
-    ...FUZZ_FINDS.map((f) => ({ id: `find:${f.id}`, label: f.rule.name, group: 'Fuzzer finds' })),
+    ...FUZZ_FINDS.map((f) => ({ id: `find:${f.id}`, label: menuTitle(f.rule.name), group: 'Fuzzer finds' })),
     // (Dan: the collection as a pretend rule among the Ready patterns, opening its browser)
     { id: 'collection', label: 'Collection… (all your Ready files)', group: 'Ready patterns' },
     ...BUNDLED_PATTERNS.map((p) => ({ id: `pattern:${p.name}`, label: p.name, group: patternGroup(p.name) })),
     // a preset from the collection (its browser opens with Collection…): only the one running
     ...(ruleId.startsWith('vti:') && !FAMILY_PICKS.some((p) => p.id === ruleId) ? [{ id: ruleId, label: rule.name, group: 'Ready collection' }] : []),
-    ...SCENES.map((sc) => ({ id: `scene:${sc.id}`, label: sc.scene.name, group: familyOf(sc.scene.rule), rule: sc.scene.rule })),
+    ...SCENES.map((sc) => ({ id: `scene:${sc.id}`, label: menuTitle(sc.scene.name), group: familyOf(sc.scene.rule), rule: sc.scene.rule })),
     ...savedScenes.scenes.map((sc) => ({ id: `saved:${sc.id}`, label: `★ ${sc.name}`, group: familyOf(sc.base), rule: sc.base })),
   ];
 
