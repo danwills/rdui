@@ -20,8 +20,8 @@ const rule = (o: Record<string, number>, c0: number, r: number, mem: number[]): 
     formula: NESTED_BUBBLES_2.formula
       .replace('delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k)*b1;', `// diluted below target, the bubble's kill rises: it stops growing
 float ci = 1.0/max(c, 0.001);
-vec2 gr = vec2(x_gradient_b1, y_gradient_b1); float gg = dot(gr, gr) + 1e-5;
-float c2 = (gr.x*gr.x - gr.y*gr.y)/gg, s2 = 2.0*gr.x*gr.y/gg, c4 = c2*c2 - s2*s2, s4 = 2.0*c2*s2;
+float gx = x_gradient_b1, gy = y_gradient_b1, gg = gx*gx + gy*gy + 1e-5;
+float c2 = (gx*gx - gy*gy)/gg, s2 = 2.0*gx*gy/gg, c4 = c2*c2 - s2*s2, s4 = 2.0*c2*s2;
 float shape = ka*(clamp(mx*ci, -1.0, 1.0)*c2 + clamp(my*ci, -1.0, 1.0)*s2) + ks*(clamp(sx*ci, -1.0, 1.0)*c4 + clamp(sy*ci, -1.0, 1.0)*s4);
 float k1 = k + kc*clamp(1.0 - c/target, 0.0, 1.0) - shape;
 delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k1)*b1;`)
@@ -30,7 +30,7 @@ delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k1)*b1;`)
 delta_c = D_c*0.5*(laplacian_gc + g*laplacian_c - c*laplacian_g);
 delta_g = (max(in1, 0.001) - g)/timestep;
 delta_gc = (g*c - gc)/timestep;
-\${MEM.map(conserved).join('\n')}`,
+${MEM.map(conserved).join('\n')}`,
     rest: [...NESTED_BUBBLES_2.rest, 0, 0.001, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     seed: [...NESTED_BUBBLES_2.seed, ...Array(11).fill(null)],
     seedNoise: [...NESTED_BUBBLES_2.seedNoise, ...Array(11).fill(0)],
