@@ -59,6 +59,7 @@ export default async function (cfg: { N?: number; at?: number[]; set?: Record<st
   // nucleation sites
   for (let s = 0; s < (cfg.sites ?? Math.round(N * N / 900)); s++) disk((R() * N) | 0, (R() * N) | 0, cfg.siteR ?? 3, (i) => { state[i + 5] = 1; });
   lab.sim.writeRegion(0, 0, N, N, undefined, state);
+  { let q = 0; for (let i = 0; i < N * N; i++) if (state[i * S4 + 5] > 0.5) q++; log(`${tag}: ${cfg.sites} sites asked, ${q} site cells (${(100 * q / N / N).toFixed(1)}%)`); }
   let t = 0;
   for (const T of cfg.at ?? [2000, 6000, 12000]) {
     await lab.run(T - t); t = T;
