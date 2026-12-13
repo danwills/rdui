@@ -16,7 +16,7 @@ const rule = (o: Record<string, number>): RuleDef => ({
   reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'q'],
   params: Object.entries({
     timestep: 1, D_a: 0.3, D_b: 0.15, F: 0.098, k: 0.0555, s2: 0.5, F2: 0.098, k2: 0.0555,
-    pin: 0.2, in_lo: 0.15, in_hi: 0.3, age: 0.001, n_thr: 1, kick: 0.2, ...o,
+    pin: 0.2, in_lo: 0.04, in_hi: 0.12, age: 0.001, n_thr: 1, kick: 0.2, ...o,
   }).map(([name, value]) => ({ name, value, min: 0, max: 1 })),
   paramHints: {},
   paintable: [],
@@ -59,9 +59,9 @@ export default async function (cfg: { N?: number; at?: number[]; set?: Record<st
   for (const T of cfg.at ?? [2000, 6000, 12000]) {
     await lab.run(T - t); t = T;
     const st = (await lab.read()).state;
-    let h1 = 0, h2 = 0, nmax = 0, bad = 0;
-    for (let i = 0; i < N * N; i++) { const b1 = st[i * S4 + 1], b2 = st[i * S4 + 3]; if (!Number.isFinite(b1 + b2)) bad++; if (b1 > 0.2) { h1++; if (b2 > 0.2) h2++; } nmax = Math.max(nmax, st[i * S4 + 4]); }
-    log(`${tag} t=${T}: level-1 bubbles ${(100 * h1 / N / N).toFixed(1)}%, level-2 bubbles in them ${(100 * h2 / Math.max(h1, 1)).toFixed(1)}%, n max ${nmax.toFixed(2)}${bad ? ` NaN ${bad}` : ''}`);
+    let h1 = 0, h2 = 0, nmax = 0, bad = 0, in1 = 0, in1n = 0;
+    for (let i = 0; i < N * N; i++) { const b1 = st[i * S4 + 1], b2 = st[i * S4 + 3]; if (!Number.isFinite(b1 + b2)) bad++; if (b1 > 0.12) { h1++; in1 += b1; in1n++; if (b2 > 0.12) h2++; } nmax = Math.max(nmax, st[i * S4 + 4]); }
+    log(`${tag} t=${T}: level-1 bubbles ${(100 * h1 / N / N).toFixed(1)}%, level-2 bubbles in them ${(100 * h2 / Math.max(h1, 1)).toFixed(1)}%, n max ${nmax.toFixed(2)}, mean b1 inside ${(in1 / Math.max(in1n, 1)).toFixed(3)}${bad ? ` NaN ${bad}` : ''}`);
     await saveFrame(`${tag}-${String(T).padStart(6, '0')}.png`, lab, {
       ri: 3, lo: 0, hi: 0.4, scale: 1, caption: `${tag} t=${T}`,
       mix: [{ ri: 1, lo: 0.1, hi: 0.4, color: [200, 140, 50] }, { ri: 3, lo: 0.1, hi: 0.4, color: [40, 90, 200] }],
