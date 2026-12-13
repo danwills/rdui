@@ -27,7 +27,7 @@ delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k)*b1;
 float hold = pin*(1.0 - in1);
 // (held on from n_thr: a window let only the band of a site the clock was crossing go, a sliver too small to grow;
 // held, the whole site comes up, and it lies inside the sub-bubble it starts)
-float fire = mix(smoothstep(n_thr, n_thr*1.05, n), clamp((n - n_thr)*100.0, 0.0, 1.0)*clamp((n_thr + win - n)*100.0, 0.0, 1.0), once)*q;
+float fire = mix(smoothstep(n_thr, n_thr*1.05, n), clamp((n - n_thr)*100.0, 0.0, 1.0)*clamp((n_thr + win - n)*100.0, 0.0, 1.0), once)*q*in1;
 delta_a2 = s2*s2*D_a*laplacian_a2 - a2*b2*b2 + F2*(1.0 - a2) + hold*(1.0 - a2) + kick*fire*(${SEA_A} - a2);
 delta_b2 = s2*s2*D_b*laplacian_b2 + a2*b2*b2 - (F2 + k2)*b2 - hold*b2 + kick*fire*(${SEA_B} - b2);
 // a bubble's clock: counts up inside, spread fast through the bubble (so it fires all at once), lost in walls
