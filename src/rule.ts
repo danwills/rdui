@@ -2367,7 +2367,7 @@ delta_w = 0.2*laplacian_w + 0.03*((1.0 - in1) - w);`,
     { chem: 'a2', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 0.4022 }, shape: { type: 'spots', count: 5, minSize: 8, maxSize: 8, seed: 7, gap: 90 } },
     { chem: 'b1', op: 'overwrite', fill: { type: 'constant', value: 0.3816 }, shape: { type: 'spots', count: 5, minSize: 8, maxSize: 8, seed: 7, gap: 90 } },
-    { chem: 'q', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'spots', count: 100000, minSize: 7, maxSize: 7, seed: 3, gap: 36 } },
+    { chem: 'q', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'spots', count: 100000, minSize: 7, maxSize: 7, seed: 3, gap: 51 } }, // (half as many sub-cells as at 36 (Dan))
   ],
   size: { width: 384, height: 384 },
   // custom colours, added up: the big bubbles amber, the sub-bubbles a pale blue over them; the rest off
@@ -2397,7 +2397,7 @@ export const NESTED_BUBBLES_2: RuleDef = {
   ...NESTED_BUBBLES,
   name: 'Nested bubbles 2: grown sites',
   description: 'Nested bubbles whose sub-bubbles start from a pattern rather than placed sites: a third, slowed Gray-Scott '
-    + 'layer at mitosis (green in its own view) divides into evenly spread spots under everything. When a big bubble\'s '
+    + 'layer at mitosis (green) divides into evenly spread spots inside each big bubble as it grows. When a big bubble\'s '
     + 'clock fires, each spot inside it starts a sub-bubble, and the sub-bubbles, packed close, grow into a coral of '
     + 'fingers and cells with walls of their own, wiping the spots as they go.',
   reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'w', 'a3', 'b3', 's'],
@@ -2427,18 +2427,22 @@ export const NESTED_BUBBLES_2: RuleDef = {
 float site = smoothstep(site_lo, site_lo + 0.03, s);
 float fire =`)
     .replace('delta_q = 0.0;', `// the spot layer: mitosis, its reactions slowed (bigger spots, further apart), wiped under sub-bubbles once firing's done
+// (and only inside the big bubbles, held empty outside them as the inner layer is: the foam is the bubble's own (Dan))
 delta_a3 = D_a*laplacian_a3 + r3*(-a3*b3*b3 + F3*(1.0 - a3));
-delta_b3 = D_b*laplacian_b3 + r3*(a3*b3*b3 - (F3 + k3)*b3) - wipe*b2*b3*step(n_thr + win, n);
+// (well outside only, w near 1: held right up to a bubble's edge, a young bubble's spot died)
+delta_b3 = D_b*laplacian_b3 + r3*(a3*b3*b3 - (F3 + k3)*b3) - wipe*b2*b3*step(n_thr + win, n) - pin*smoothstep(0.7, 0.9, w)*b3;
 // a spot's halo, b3 spread out
 delta_s = D_s*laplacian_s + s_rate*(b3 - s);`),
   rest: [1, 0, 1, 0, 0, 1, 1, 0, 0],
-  seed: [0.4022, 0.3816, null, null, null, null, null, null, null],
+  // (a painted bubble brings a spot with it, to divide and fill it as it grows)
+  seed: [0.4022, 0.3816, null, null, null, null, 0.5, 0.25, null],
   seedNoise: [0, 0, 0, 0, 0, 0, 0, 0, 0],
   initial: [
     ...NESTED_BUBBLES.initial.filter((x) => x.chem !== 'q'),
     { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
-    { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 30, minSize: 5, maxSize: 5, seed: 5 } },
-    { chem: 'b3', op: 'overwrite', fill: { type: 'constant', value: 0.25 }, shape: { type: 'spots', count: 30, minSize: 5, maxSize: 5, seed: 5 } },
+    // a spot in each big bubble's seed (the same spots: the same seed, sizes and gap), dividing as the bubble grows
+    { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 5, minSize: 5, maxSize: 5, seed: 7, gap: 90 } },
+    { chem: 'b3', op: 'overwrite', fill: { type: 'constant', value: 0.25 }, shape: { type: 'spots', count: 5, minSize: 5, maxSize: 5, seed: 7, gap: 90 } },
   ],
   // the big bubbles amber, the sub-bubbles pale blue, the spots green, added up
   view: {
