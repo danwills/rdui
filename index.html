@@ -24,6 +24,7 @@
         -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent 100%); mask-image: radial-gradient(closest-side, #000 72%, transparent 100%); }
       #splash h1 { margin: 4px 0 0; font-size: 28px; letter-spacing: 0.04em; color: #ffd27a; font-weight: 700; }
       #splash .sub { color: #7f8aa3; }
+      #splash .warn { margin-top: 14px; color: #c9a86a; font-size: 12px; text-align: center; max-width: 80vw; opacity: 0.9; }
       #splash .msg { margin-top: 10px; color: #19b3c4; min-height: 1.3em; text-align: center; max-width: 80vw; }
     </style>
   </head>
@@ -60,6 +61,8 @@
       <h1>rdui</h1>
       <div class="sub">reaction-diffusion sandbox</div>
       <div class="msg">loading…</div>
+      <!-- (Dan: some patterns go so fast they flicker) -->
+      <div class="warn">⚠ Photosensitivity warning: some patterns flicker or flash quickly.</div>
     </div>
     <div id="app">
       <main id="stage">

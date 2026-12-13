@@ -18,6 +18,7 @@ export function showAbout() {
       el('p', { class: 'sub' }, `reaction-diffusion sandbox · ${__BUILD__}`),
       el('p', {}, 'A WebGPU playground for reaction-diffusion and related field rules: run them, paint into them, tune them live, and collect what they grow. Rules are written in ',
         link('https://github.com/GollyGang/ready', 'Ready'), '’s formula language, and Ready .vti patterns can be opened directly.'),
+      el('p', {}, '⚠ Photosensitivity warning: some patterns flicker or flash quickly, especially at high steps/frame. Pause (Space) or lower steps/frame to slow them.'),
       el('p', {}, 'Made by Dan Wills, with Claude.'),
       el('h2', {}, 'Licence'),
       el('p', {}, 'rdui is free software: you can use, study, share and change it under the ',
