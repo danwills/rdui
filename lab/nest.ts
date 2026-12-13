@@ -15,7 +15,7 @@ const rule = (o: Record<string, number>): RuleDef => ({
   description: '',
   reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'q'],
   params: Object.entries({
-    timestep: 1, D_a: 0.3, D_b: 0.15, F: 0.098, k: 0.0555, s2: 0.5, F2: 0.098, k2: 0.0555,
+    timestep: 1, D_a: 0.3, D_b: 0.15, F: 0.098, k: 0.0555, s2: 1, F2: 0.098, k2: 0.0555,
     pin: 0.2, in_lo: 0.04, in_hi: 0.12, age: 0.001, n_thr: 1, kick: 0.2, win: 0.1, D_n: 0.2, ...o,
   }).map(([name, value]) => ({ name, value, min: 0, max: 1 })),
   paramHints: {},
