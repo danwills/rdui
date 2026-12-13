@@ -1,0 +1,67 @@
+// Nested Gray-Scott bubbles (Dan, 2026-12-13): Gray-Scott's "bubbles" (F 0.098, k 0.0555: holes, a = 1 and b = 0,
+// grow through a sea, a ≈ 0.40 and b ≈ 0.38, till they meet in walls) twice over. Level 1 makes a few big holes; inside
+// each, level 2 (the same chemistry at a smaller scale, its diffusion × s²) starts as sea and is held there wherever
+// level 1 isn't a hole, so level 1's walls are level 2's too. Inside a hole an age n counts up, and once it's past
+// n_thr, sites (small disks in reagent q, laid down by this script) knock level 2's b out: sub-bubbles nucleate, grow,
+// meet in walls of their own.
+//   node lab/run.mjs nest '{"N":512,"at":[2000,6000,12000]}'
+import type { RuleDef } from '../src/rule';
+import { makeLab, saveFrame, log } from './lab';
+
+const SEA_A = 0.4022, SEA_B = 0.3816;
+
+const rule = (o: Record<string, number>): RuleDef => ({
+  name: 'Nested bubbles (lab)',
+  description: '',
+  reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'q'],
+  params: Object.entries({
+    timestep: 1, D_a: 0.3, D_b: 0.15, F: 0.098, k: 0.0555, s2: 0.5, F2: 0.098, k2: 0.0555,
+    pin: 0.2, in_lo: 0.05, in_hi: 0.2, age: 0.001, n_thr: 1, kick: 0.2, ...o,
+  }).map(([name, value]) => ({ name, value, min: 0, max: 1 })),
+  paramHints: {},
+  paintable: [],
+  formula: `float in1 = 1.0 - smoothstep(in_lo, in_hi, b1);
+delta_a1 = D_a*laplacian_a1 - a1*b1*b1 + F*(1.0 - a1);
+delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k)*b1;
+// level 2: free inside level 1's holes, held at sea elsewhere
+float hold = pin*(1.0 - in1);
+float fire = smoothstep(n_thr, n_thr*1.05, n)*q;
+delta_a2 = s2*s2*D_a*laplacian_a2 - a2*b2*b2 + F2*(1.0 - a2) + hold*(${SEA_A} - a2);
+delta_b2 = s2*s2*D_b*laplacian_b2 + a2*b2*b2 - (F2 + k2)*b2 + hold*(${SEA_B} - b2) - kick*fire*b2;
+delta_n = in1*age - (1.0 - in1)*n*0.05;
+delta_q = 0.0;`,
+  rest: [1, 0, SEA_A, SEA_B, 0, 0],
+  seed: [1, 0, null, null, null, null],
+  seedNoise: [0, 0, 0, 0, 0, 0],
+  initial: [],
+  view: { reagent: 'b2', low: 0, high: 0.4 },
+});
+
+// deterministic random
+const rng = (seed: number) => { let x = seed >>> 0; return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296); };
+
+export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; holes?: number; sites?: number; siteR?: number; tag?: string; seed?: number }) {
+  const N = cfg.N ?? 512, tag = cfg.tag ?? 'nest';
+  const lab = await makeLab(rule(cfg.set ?? {}), N, {}, 'rest');
+  const S4 = lab.layout.S * 4, R = rng(cfg.seed ?? 7);
+  const { state } = await lab.read();
+  // sea everywhere, level 2 too
+  for (let i = 0; i < N * N; i++) state.set([SEA_A, SEA_B, SEA_A, SEA_B, 0, 0], i * S4);
+  const disk = (cx: number, cy: number, r: number, f: (i: number) => void) => {
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) f(((((cy + y) % N) + N) % N * N + ((((cx + x) % N) + N) % N)) * S4);
+  };
+  // a few level-1 holes
+  for (let h = 0; h < (cfg.holes ?? 5); h++) disk((R() * N) | 0, (R() * N) | 0, 6, (i) => { state[i] = 1; state[i + 1] = 0; });
+  // nucleation sites
+  for (let s = 0; s < (cfg.sites ?? Math.round(N * N / 900)); s++) disk((R() * N) | 0, (R() * N) | 0, cfg.siteR ?? 3, (i) => { state[i + 5] = 1; });
+  lab.sim.writeRegion(0, 0, N, N, undefined, state);
+  let t = 0;
+  for (const T of cfg.at ?? [2000, 6000, 12000]) {
+    await lab.run(T - t); t = T;
+    await saveFrame(`${tag}-${String(T).padStart(6, '0')}.png`, lab, {
+      ri: 3, lo: 0, hi: 0.4, scale: 1, caption: `${tag} t=${T}`,
+      mix: [{ ri: 1, lo: 0.1, hi: 0.4, color: [255, 190, 80] }, { ri: 3, lo: 0.1, hi: 0.4, color: [60, 140, 255] }],
+    });
+  }
+  log(`${tag} done`);
+}
