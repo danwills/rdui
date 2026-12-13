@@ -33,7 +33,7 @@ float shape = ka*(clamp(mx*ci, -1.0, 1.0)*c2 + clamp(my*ci, -1.0, 1.0)*s2) + ks*
 float uxx = x_gradient_ux;
 float uyy = y_gradient_uy;
 float uxy = 0.5*(x_gradient_uy + y_gradient_ux);
-float k1 = k + kc*clamp(1.0 - c/target, 0.0, 1.0) - shape + kq*(0.5 - u);
+float k1 = k + kc*clamp(1.0 - c/target, 0.0, 1.0) - shape + kq*smoothstep(1.5*target, 1.1*target, c)*(0.5 - u);
 delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k1)*b1;`)
       + `
 // content: spreads inside the bubble, held in by its edge; div(g grad c) as (lap(g c) + g lap c - c lap g)/2 (none made or lost)
