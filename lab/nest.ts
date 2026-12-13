@@ -42,7 +42,7 @@ delta_q = 0.0;`,
 // deterministic random
 const rng = (seed: number) => { let x = seed >>> 0; return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296); };
 
-export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; holes?: number; holeR?: number; sites?: number; siteR?: number; tag?: string; seed?: number; l1full?: boolean; gap?: number; l2seeds?: number }) {
+export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; holes?: number; holeR?: number; sites?: number; siteR?: number; tag?: string; seed?: number; l1full?: boolean; gap?: number; probe?: boolean; l2seeds?: number }) {
   const N = cfg.N ?? 512, tag = cfg.tag ?? 'nest';
   const lab = await makeLab(rule(cfg.set ?? {}), N, {}, 'rest');
   const S4 = lab.layout.S * 4, R = rng(cfg.seed ?? 7);
@@ -79,6 +79,10 @@ export default async function (cfg: { N?: number; at?: number[]; set?: Record<st
       ri: 3, lo: 0, hi: 0.4, scale: 1, caption: `${tag} t=${T}`,
       mix: [{ ri: 1, lo: 0.1, hi: 0.4, color: [200, 140, 50] }, { ri: 3, lo: 0.1, hi: 0.4, color: [40, 90, 200] }],
     });
+  }
+  if (cfg.probe) {
+    const st = (await lab.read()).state, [px, py] = pts[0];
+    for (let dy = -12; dy <= 12; dy += 3) log(Array.from({ length: 9 }, (_, k) => { const x = ((px | 0) + (k - 4) * 3 + N) % N, y = ((py | 0) + dy + N) % N, i = (y * N + x) * S4; return `${st[i + 2].toFixed(2)}/${st[i + 3].toFixed(2)}${st[i + 5] > 0.5 ? '*' : ' '}`; }).join(' '));
   }
   log(`${tag} done`);
 }
