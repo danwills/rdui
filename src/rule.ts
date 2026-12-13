@@ -8243,8 +8243,9 @@ ${CGL_SHOW}`,
     seed: [1, 0, null, null],
     seedNoise: [0.5, 0.5, 0, 0],
     initial: o.initial,
-    // the phase round a cyclic map: a vortex is where every colour meets
-    view: { reagent: 'phase', low: 0, high: 1, palette: 145, stepsPerFrame: o.stepsPerFrame ?? 20 },
+    // the phase round a cyclic map: a vortex is where every colour meets; in the custom palette ↻, round its turn 0 to 1
+    // (else its wrap made hard outlined edges, Dan: phase turbulence)
+    view: { reagent: 'phase', low: 0, high: 1, palette: 145, stepsPerFrame: o.stepsPerFrame ?? 20, customCyclic: { phase: [0, 1] } },
   };
 }
 /** A faint noise in re and im everywhere: the oscillators start at random phases, and defects form where they disagree. */
@@ -8334,7 +8335,7 @@ ${CGL_SHOW}`,
     // two pairs gliding toward each other, and a few lone vortices of each sign
     fill: { type: 'vortices', amp: 1, core: 3, part, list: [[0.2, 0.42, 1], [0.2, 0.58, -1], [0.8, 0.45, -1], [0.8, 0.55, 1], [0.5, 0.2, 1], [0.35, 0.8, -1], [0.65, 0.82, 1], [0.5, 0.65, -1]] },
   })),
-  view: { reagent: 'phase', low: 0, high: 1, palette: 145, stepsPerFrame: 20 },
+  view: { reagent: 'phase', low: 0, high: 1, palette: 145, stepsPerFrame: 20, customCyclic: { phase: [0, 1] } },
 };
 
 // --- Gap junction (wave signals for contraptions)
