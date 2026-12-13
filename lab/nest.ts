@@ -16,7 +16,7 @@ const rule = (o: Record<string, number>): RuleDef => ({
   reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'q'],
   params: Object.entries({
     timestep: 1, D_a: 0.3, D_b: 0.15, F: 0.098, k: 0.0555, s2: 0.5, F2: 0.098, k2: 0.0555,
-    pin: 0.2, in_lo: 0.04, in_hi: 0.12, age: 0.001, n_thr: 1, kick: 0.2, window: 0.1, ...o,
+    pin: 0.2, in_lo: 0.04, in_hi: 0.12, age: 0.001, n_thr: 1, kick: 0.2, window: 0.1, D_n: 0.2, ...o,
   }).map(([name, value]) => ({ name, value, min: 0, max: 1 })),
   paramHints: {},
   paintable: [],
@@ -29,7 +29,8 @@ float hold = pin*(1.0 - in1);
 float fire = step(n_thr, n)*step(n, n_thr + window)*q;
 delta_a2 = s2*s2*D_a*laplacian_a2 - a2*b2*b2 + F2*(1.0 - a2) + hold*(1.0 - a2) + kick*fire*(${SEA_A} - a2);
 delta_b2 = s2*s2*D_b*laplacian_b2 + a2*b2*b2 - (F2 + k2)*b2 - hold*b2 + kick*fire*(${SEA_B} - b2);
-delta_n = in1*age - (1.0 - in1)*n*0.05;
+// a bubble's clock: counts up inside, spread fast through the bubble (so it fires all at once), lost in walls
+delta_n = D_n*laplacian_n + in1*age - (1.0 - in1)*n*0.05;
 delta_q = 0.0;`,
   rest: [1, 0, 1, 0, 0, 0],
   seed: [1, 0, null, null, null, null],
@@ -41,7 +42,7 @@ delta_q = 0.0;`,
 // deterministic random
 const rng = (seed: number) => { let x = seed >>> 0; return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296); };
 
-export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; holes?: number; holeR?: number; sites?: number; siteR?: number; tag?: string; seed?: number; l1full?: boolean; l2seeds?: number }) {
+export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; holes?: number; holeR?: number; sites?: number; siteR?: number; tag?: string; seed?: number; l1full?: boolean; gap?: number; l2seeds?: number }) {
   const N = cfg.N ?? 512, tag = cfg.tag ?? 'nest';
   const lab = await makeLab(rule(cfg.set ?? {}), N, {}, 'rest');
   const S4 = lab.layout.S * 4, R = rng(cfg.seed ?? 7);
@@ -57,7 +58,14 @@ export default async function (cfg: { N?: number; at?: number[]; set?: Record<st
   if (cfg.l1full) for (let i = 0; i < N * N; i++) { state[i * S4] = SEA_A; state[i * S4 + 1] = SEA_B; }
   for (let h = 0; h < (cfg.l2seeds ?? 0); h++) disk((R() * N) | 0, (R() * N) | 0, cfg.holeR ?? 8, (i) => { state[i + 2] = SEA_A; state[i + 3] = SEA_B; });
   // nucleation sites
-  for (let s = 0; s < (cfg.sites ?? Math.round(N * N / 900)); s++) disk((R() * N) | 0, (R() * N) | 0, cfg.siteR ?? 3, (i) => { state[i + 5] = 1; });
+  // (evenly spread: each at least gap apart, darts thrown till enough misses in a row)
+  const pts: [number, number][] = [], gap = cfg.gap ?? 40;
+  for (let miss = 0; miss < 3000 && pts.length < (cfg.sites ?? 1e9);) {
+    const x = R() * N, y = R() * N;
+    if (pts.some(([u, v]) => { const dx = Math.abs(u - x), dy = Math.abs(v - y); return Math.hypot(Math.min(dx, N - dx), Math.min(dy, N - dy)) < gap; })) { miss++; continue; }
+    miss = 0; pts.push([x, y]);
+  }
+  for (const [x, y] of pts) disk(x | 0, y | 0, cfg.siteR ?? 9, (i) => { state[i + 5] = 1; });
   lab.sim.writeRegion(0, 0, N, N, undefined, state);
   { let q = 0; for (let i = 0; i < N * N; i++) if (state[i * S4 + 5] > 0.5) q++; log(`${tag}: ${cfg.sites} sites asked, ${q} site cells (${(100 * q / N / N).toFixed(1)}%)`); }
   let t = 0;
