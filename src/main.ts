@@ -3,7 +3,7 @@ import { recordSection, renderStill, stillPixels } from './record';
 import { inPageTooltips } from './tooltip';
 import { FUZZ_FINDS } from './fuzz-finds';
 import { Simulation, stableAtAnySpacing, BrushMode, type BrushStroke, type CustomChannel, type ViewOptions } from './sim';
-import { buildPanel, defaultSettings, el, fleckGainFor, fmt, HEADROOM, HUE_DEFAULTS, hueOffsetFor, menuTitle, TOOLS, type RuleChoice, type Settings } from './ui';
+import { buildPanel, defaultSettings, el, fleckGainFor, fmt, HEADROOM, HUE_DEFAULTS, hueOffsetFor, menuTitle, onPhone, TOOLS, type RuleChoice, type Settings } from './ui';
 import { ProbeSet, type Rect } from './probes';
 import { StampLibrary, newStampId, stampThumbnail, transformStamp, type Stamp } from './stamps';
 import { Overlay, type Ghost } from './overlay';
@@ -228,6 +228,7 @@ async function init() {
   let lastFrameT = performance.now(), stepCarry = 0;
   // sharing the GPU: one frame's work in flight at a time, and the steps scaled by `throttle` so the GPU is busy with
   // ours (submit to done, which counts others' work queued ahead too) for at most gpuShare of the time
+  const phone = onPhone();
   let inFlight = 0, busySince = 0, lastDone = 0, busyMs = 0, stepMs = 0, stepMsSim: unknown = null, busyT = performance.now(), throttle = 1, gpuUse = 0;
   // (off when easing the steps right down didn't bring the GPU under its share: the time isn't the steps'. Firefox takes
   // ~90 ms to draw and show each frame, with almost no steps: eased for that, the field all but stopped (Dan). Back on
@@ -2332,7 +2333,9 @@ async function init() {
     // for seconds, and the page with it: Dan's, on Mud cracks' 200 a frame, more when catching up, even at 256²); a new
     // field's cost unknown, a few cycles till it's measured
     if (stepMsSim !== sim) { stepMs = 0; stepMsSim = sim; }
-    const budget = stepMs > 0 ? Math.max(cycle, Math.floor(400 / stepMs / cycle) * cycle) : 4 * cycle;
+    // (on a phone ~50 ms: its GPU isn't shared out mid-batch, so a long one holds up the screen, every app's, till it's
+    // done: Dan's phone went sluggish all over on Mud cracks)
+    const budget = stepMs > 0 ? Math.max(cycle, Math.floor((phone ? 50 : 400) / stepMs / cycle) * cycle) : 4 * cycle;
     const run = Math.min(budget, Math.floor(due / cycle) * cycle);
     stepCarry = s.running ? Math.min(due - run, s.stepsPerFrame) : 0;
     const n = settingUp ? 0 : run + pendingSteps * cycle;
