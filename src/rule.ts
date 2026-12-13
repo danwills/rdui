@@ -2397,7 +2397,7 @@ export const NESTED_BUBBLES_2: RuleDef = {
   ...NESTED_BUBBLES,
   name: 'Nested bubbles 2: grown sites',
   description: 'Nested bubbles whose sub-bubbles start from a pattern rather than placed sites: a third, slowed Gray-Scott '
-    + 'layer at mitosis (green) divides into evenly spread spots inside each big bubble as it grows. When a big bubble\'s '
+    + 'layer at mitosis (green) starts as a noisy seed in each big bubble and divides into evenly spread spots as the bubble grows, staying inside it. When a big bubble\'s '
     + 'clock fires, each spot inside it starts a sub-bubble, and the sub-bubbles, packed close, grow into a coral of '
     + 'fingers and cells with walls of their own, wiping the spots as they go.',
   reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'w', 'a3', 'b3', 's'],
