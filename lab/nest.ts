@@ -16,7 +16,7 @@ const rule = (o: Record<string, number>): RuleDef => ({
   reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'q'],
   params: Object.entries({
     timestep: 1, D_a: 0.3, D_b: 0.15, F: 0.098, k: 0.0555, s2: 0.5, F2: 0.098, k2: 0.0555,
-    pin: 0.2, in_lo: 0.04, in_hi: 0.12, age: 0.001, n_thr: 1, kick: 0.2, ...o,
+    pin: 0.2, in_lo: 0.04, in_hi: 0.12, age: 0.001, n_thr: 1, kick: 0.2, window: 0.1, ...o,
   }).map(([name, value]) => ({ name, value, min: 0, max: 1 })),
   paramHints: {},
   paintable: [],
@@ -25,7 +25,8 @@ delta_a1 = D_a*laplacian_a1 - a1*b1*b1 + F*(1.0 - a1);
 delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k)*b1;
 // level 2: free inside level 1's bubbles, held empty elsewhere
 float hold = pin*(1.0 - in1);
-float fire = smoothstep(n_thr, n_thr*1.05, n)*q;
+// (once: a short window just past n_thr, then let go, as a seed is)
+float fire = step(n_thr, n)*step(n, n_thr + window)*q;
 delta_a2 = s2*s2*D_a*laplacian_a2 - a2*b2*b2 + F2*(1.0 - a2) + hold*(1.0 - a2) + kick*fire*(${SEA_A} - a2);
 delta_b2 = s2*s2*D_b*laplacian_b2 + a2*b2*b2 - (F2 + k2)*b2 - hold*b2 + kick*fire*(${SEA_B} - b2);
 delta_n = in1*age - (1.0 - in1)*n*0.05;
