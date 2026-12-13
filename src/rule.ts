@@ -2309,7 +2309,7 @@ export const NESTED_BUBBLES: RuleDef = {
     + 'Inside each big bubble a clock (n) counts up, and once it passes n_thr, evenly spread sites (q) each start a '
     + 'sub-bubble at once: they grow and meet in walls of their own, a foam inside every bubble. Slow to fill (tens of '
     + 'thousands of steps): AFAP helps. Seed paints a new big bubble.',
-  reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'q'],
+  reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'q', 'w'],
   params: [
     { name: 'timestep', value: 1, min: 0, max: 1.5 },
     { name: 'D_a', value: 0.3, min: 0, max: 0.37 },
@@ -2323,8 +2323,10 @@ export const NESTED_BUBBLES: RuleDef = {
     { name: 'kick', value: 0.2, min: 0, max: 0.5 },
     { name: 'D_n', value: 0.2, min: 0, max: 0.24 },
     { name: 'pin', value: 0.2, min: 0, max: 0.5 },
+    { name: 'band', value: 0.25, min: 0.05, max: 0.8 },
   ],
   paramHints: {
+    band: 'How far in from a big bubble\'s wall the sub-bubbles stop, leaving a membrane of their own beside it: lower, wider',
     F: 'Gray-Scott feed, both layers: near 0.098 bubbles grow and leave walls where they meet',
     k: 'Gray-Scott kill, both layers',
     tau2: 'How fast the inner layer runs: slower lets every site fire before a neighbouring sub-bubble swallows it',
@@ -2341,26 +2343,31 @@ float in1 = smoothstep(0.04, 0.12, b1);
 delta_a1 = D_a*laplacian_a1 - a1*b1*b1 + F*(1.0 - a1);
 delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k)*b1;
 // sites fire inside a bubble for a short window once its clock passes n_thr
-float fire = clamp((n - n_thr)*100.0, 0.0, 1.0)*clamp((n_thr + win - n)*100.0, 0.0, 1.0)*q*in1;
+// near a wall: the outside (1 − in1) spread a few cells in (w); past band, the strip where sub-bubbles stop short
+float edge = smoothstep(band, band + 0.1, w)*in1;
+float fire = clamp((n - n_thr)*100.0, 0.0, 1.0)*clamp((n_thr + win - n)*100.0, 0.0, 1.0)*q*in1*(1.0 - edge);
 // the inner layer: the same chemistry slowed by tau2, kicked into its bubble state where a site fires, and outside
 // the big bubbles held to a copy of the outer layer there: in a wall, a wall's own thin gap, so a sub-bubble meets
 // it as two big bubbles meet. (Held at a = 1, a full feed, sub-bubbles grew fastest along the walls and ran round
 // each bubble's rim in one ring (Dan: the sub-bubbles want walls of their own there))
 float hold = pin*(1.0 - in1);
-delta_a2 = tau2*(D_a*laplacian_a2 - a2*b2*b2 + F*(1.0 - a2)) + hold*(a1 - a2) + kick*fire*(0.4022 - a2);
-delta_b2 = tau2*(D_b*laplacian_b2 + a2*b2*b2 - (F + k)*b2) + hold*(b1 - b2) + kick*fire*(0.3816 - b2);
+// (and in the strip inside a wall, held empty at the bubble's own feed, a1 (a full a = 1 fed them along it): a
+// sub-bubble stops at it, the strip its own membrane beside the big one's, a double membrane (Dan))
+delta_a2 = tau2*(D_a*laplacian_a2 - a2*b2*b2 + F*(1.0 - a2)) + (hold + pin*edge)*(a1 - a2) + kick*fire*(0.4022 - a2);
+delta_b2 = tau2*(D_b*laplacian_b2 + a2*b2*b2 - (F + k)*b2) + hold*(b1 - b2) - pin*edge*b2 + kick*fire*(0.3816 - b2);
 // a bubble's clock: counts up inside, spread fast so it reads much the same all over
 delta_n = D_n*laplacian_n + in1*age;
-delta_q = 0.0;`,
-  rest: [1, 0, 1, 0, 0, 0],
-  seed: [0.4022, 0.3816, null, null, null, null],
-  seedNoise: [0, 0, 0, 0, 0, 0],
+delta_q = 0.0;
+delta_w = 0.2*laplacian_w + 0.03*((1.0 - in1) - w);`,
+  rest: [1, 0, 1, 0, 0, 0, 1],
+  seed: [0.4022, 0.3816, null, null, null, null, null],
+  seedNoise: [0, 0, 0, 0, 0, 0, 0],
   initial: [
     { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     { chem: 'a2', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 0.4022 }, shape: { type: 'spots', count: 5, minSize: 8, maxSize: 8, seed: 7, gap: 90 } },
     { chem: 'b1', op: 'overwrite', fill: { type: 'constant', value: 0.3816 }, shape: { type: 'spots', count: 5, minSize: 8, maxSize: 8, seed: 7, gap: 90 } },
-    { chem: 'q', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'spots', count: 100000, minSize: 7, maxSize: 7, seed: 3, gap: 28 } },
+    { chem: 'q', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'spots', count: 100000, minSize: 7, maxSize: 7, seed: 3, gap: 36 } },
   ],
   size: { width: 384, height: 384 },
   // custom colours, added up: the big bubbles amber, the sub-bubbles a pale blue over them; the rest off
@@ -2373,6 +2380,79 @@ delta_q = 0.0;`,
       { on: true, low: 0, high: 0.4, power: 1, color: [0.25, 0.45, 0.85] },
       { on: false, low: 0, high: 20, power: 1, color: [0.5, 0.5, 0.5] },
       { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
+      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
+    ] as RuleDef['view']['custom'],
+  },
+};
+
+/**
+ * Nested bubbles 2 (lab/nest2.ts): Nested bubbles, its placed sites grown instead, by a third Gray-Scott layer (a3, b3)
+ * at mitosis (F 0.0367, k 0.0649): from a few seeds its spots divide till they fill the field, evenly spread, each
+ * holding its neighbours off. Its reactions run at r3 (its diffusion as is), so the spots come out bigger and further
+ * apart; slower still and they die. A spot (~4 across) is less than a sub-bubble needs to take (~8), so a halo s (b3
+ * spread out) marks the site round it. Sub-bubbles wipe the spots under them, once the firing's done (during it, the
+ * wipe took the very spot being fired).
+ */
+export const NESTED_BUBBLES_2: RuleDef = {
+  ...NESTED_BUBBLES,
+  name: 'Nested bubbles 2: grown sites',
+  description: 'Nested bubbles whose sub-bubbles start from a pattern rather than placed sites: a third, slowed Gray-Scott '
+    + 'layer at mitosis (green in its own view) divides into evenly spread spots under everything. When a big bubble\'s '
+    + 'clock fires, each spot inside it starts a sub-bubble, and the sub-bubbles, packed close, grow into a coral of '
+    + 'fingers and cells with walls of their own, wiping the spots as they go.',
+  reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'w', 'a3', 'b3', 's'],
+  params: [
+    ...NESTED_BUBBLES.params,
+    { name: 'r3', value: 0.25, min: 0.2, max: 1 },
+    { name: 'F3', value: 0.0367, min: 0.02, max: 0.06 },
+    { name: 'k3', value: 0.0649, min: 0.055, max: 0.07 },
+    { name: 'site_lo', value: 0.07, min: 0.01, max: 0.2 },
+    { name: 'wipe', value: 0.2, min: 0, max: 0.5 },
+    { name: 'D_s', value: 0.2, min: 0, max: 0.24 },
+    { name: 's_rate', value: 0.01, min: 0.001, max: 0.1 },
+  ],
+  paramHints: {
+    ...NESTED_BUBBLES.paramHints,
+    r3: 'How fast the spot layer reacts: slower makes bigger spots further apart (below ~0.2 they die out)',
+    F3: 'The spot layer\'s feed (mitosis: spots that divide)',
+    k3: 'The spot layer\'s kill',
+    site_lo: 'How far out round a spot its halo still counts as a site: lower, bigger sites',
+    wipe: 'How fast sub-bubbles wipe out the spots under them',
+    D_s: 'How far a spot\'s halo spreads',
+    s_rate: 'How quickly a spot\'s halo follows it',
+  },
+  formula: NESTED_BUBBLES.formula
+    .replace('*q*in1*', '*site*in1*')
+    .replace('float fire =', `// the sites: round each spot of the spot layer, its halo s
+float site = smoothstep(site_lo, site_lo + 0.03, s);
+float fire =`)
+    .replace('delta_q = 0.0;', `// the spot layer: mitosis, its reactions slowed (bigger spots, further apart), wiped under sub-bubbles once firing's done
+delta_a3 = D_a*laplacian_a3 + r3*(-a3*b3*b3 + F3*(1.0 - a3));
+delta_b3 = D_b*laplacian_b3 + r3*(a3*b3*b3 - (F3 + k3)*b3) - wipe*b2*b3*step(n_thr + win, n);
+// a spot's halo, b3 spread out
+delta_s = D_s*laplacian_s + s_rate*(b3 - s);`),
+  rest: [1, 0, 1, 0, 0, 1, 1, 0, 0],
+  seed: [0.4022, 0.3816, null, null, null, null, null, null, null],
+  seedNoise: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+  initial: [
+    ...NESTED_BUBBLES.initial.filter((x) => x.chem !== 'q'),
+    { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
+    { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 30, minSize: 5, maxSize: 5, seed: 5 } },
+    { chem: 'b3', op: 'overwrite', fill: { type: 'constant', value: 0.25 }, shape: { type: 'spots', count: 30, minSize: 5, maxSize: 5, seed: 5 } },
+  ],
+  // the big bubbles amber, the sub-bubbles pale blue, the spots green, added up
+  view: {
+    ...NESTED_BUBBLES.view,
+    custom: [
+      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
+      { on: true, low: 0, high: 0.4, power: 1, color: [0.8, 0.5, 0.15] },
+      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
+      { on: true, low: 0, high: 0.4, power: 1, color: [0.25, 0.45, 0.85] },
+      { on: false, low: 0, high: 20, power: 1, color: [0.5, 0.5, 0.5] },
+      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
+      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
+      { on: true, low: 0, high: 0.4, power: 1, color: [0.15, 0.6, 0.2] },
+      { on: false, low: 0, high: 0.3, power: 1, color: [0.5, 0.5, 0.5] },
     ] as RuleDef['view']['custom'],
   },
 };
@@ -9649,11 +9729,11 @@ export const KSE_SPIRALS = kseSpirals('KSE spirals (fuzzer f13775)', {}, 'Painti
 export const KSE_SPIRALS_2 = kseSpirals('KSE spirals 2 (slower, softer)', { g0: -0.6, k1: 1.1, sb: 0.02 },
   'Slower waves, so wider bands, and gentler cells than KSE spirals.');
 
-export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12, CORAL_SPARKS_13, CORAL_SPARKS_14, CORAL_SPARKS_15, KSE_SPIRALS, KSE_SPIRALS_2, NESTED_BUBBLES];
+export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12, CORAL_SPARKS_13, CORAL_SPARKS_14, CORAL_SPARKS_15, KSE_SPIRALS, KSE_SPIRALS_2, NESTED_BUBBLES, NESTED_BUBBLES_2];
 
 /** The Rules menu's families, in menu order (each built-in rule in one; scenes join their rule's family). */
 export const RULE_FAMILIES: [string, RuleDef[]][] = [
-  ['Gray-Scott', [GRAY_SCOTT, GRAY_SCOTT_ZOOM, GS_FLECK, GS_BUBBLES, NESTED_BUBBLES]],
+  ['Gray-Scott', [GRAY_SCOTT, GRAY_SCOTT_ZOOM, GS_FLECK, GS_BUBBLES, NESTED_BUBBLES, NESTED_BUBBLES_2]],
   ['Bubbles', [PF_BUBBLES_1, PF_BUBBLES, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13]],
   ['History + Wave', [GS_HISTORY_WAVE, GS_HW_MEMORY]],
   ['Parameters as fields', [META_GS, WEATHER_GS]],
