@@ -1301,11 +1301,34 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   function ruleLine() {
     const line = el('div', { class: 'rule-line' });
     line.addEventListener('click', () => actions.browse());
+    // too long for the line: cut in the middle, both ends kept (Dan: a scene's name is often at its end)
+    let full = '';
+    const fit = () => {
+      line.textContent = full;
+      if (line.scrollWidth <= line.clientWidth || !line.clientWidth) return;
+      let lo = 0, hi = full.length;
+      while (lo < hi) {
+        const k = (lo + hi + 1) >> 1;
+        line.textContent = `${full.slice(0, Math.ceil(k / 2)).trimEnd()}…${full.slice(full.length - Math.floor(k / 2)).trimStart()}`;
+        if (line.scrollWidth <= line.clientWidth) lo = k; else hi = k - 1;
+      }
+      line.textContent = `${full.slice(0, Math.ceil(lo / 2)).trimEnd()}…${full.slice(full.length - Math.floor(lo / 2)).trimStart()}`;
+    };
+    new ResizeObserver(fit).observe(line);
     syncers.push(() => {
       const id = rc.currentId(), text = rc.choices().find((x) => x.id === id)?.label ?? rc.rule().name;
-      if (line.textContent !== text) { line.textContent = text; line.title = `${text}\n(click to find another)`; }
+      if (full !== text) { full = text; line.title = `${text}\n(click to find another)`; fit(); }
     });
     return line;
+  }
+  // ⏩: AFAP from any tab (Dan), as the Sim tab's button does, at its frame rate
+  function afapButton() {
+    const b = button('⏩', async () => {
+      b.disabled = true;
+      b.classList.add('busy');
+      try { await actions.afap(); sync(); } finally { b.disabled = false; b.classList.remove('busy'); }
+    }, 'AFAP, as fast as possible: tries a few steps/frame on the running field and keeps as many as hold the frame rate set beside the Sim tab\'s AFAP', true);
+    return b;
   }
   // ↶ ↷, after 🎲 (greyed when there's nothing to go back or forward to)
   function undoButtons() {
@@ -1349,12 +1372,13 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       // (Dan: the rule or scene running, in a line of its own, cut to fit; the build is in About)
       ruleLine(),
       // (Dan: the always-there buttons on a row of their own, find among them)
-      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), headRun, button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
-      Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }),
-      button('◧', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns'))),
+      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), headRun, afapButton(), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
+      Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }))),
     section('Tool', toolRow, toolHint,
       // (Dan: tick on and off what each tool paints, kept per rule)
-      el('div', { class: 'buttons' }, button('Configure paint…', () => actions.configurePaint(), 'which reagents and painted parameters each tool touches (Seed, Erase, Params, Smooth), kept in this browser for this rule, with a reset')),
+      el('div', { class: 'buttons' }, button('Configure paint…', () => actions.configurePaint(), 'which reagents and painted parameters each tool touches (Seed, Erase, Params, Smooth), kept in this browser for this rule, with a reset'),
+        // (moved here from the top row for ⏩ (Dan))
+        button('◧ Live analysis', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns', true)),
       wallBoxes,
       // past 80 by dragging on or typing: a brush bigger than the field covers all of it
       logSlider('radius', 'radius', 80, 1e6, () => defaultSettings().radius),
