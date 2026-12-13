@@ -244,6 +244,8 @@ async function init() {
    *  the field runs on a little. (Comparing two short batches instead, as before, read 3-17x slow on a phone.) */
   // (one at a time: each holds the main loop's steps and puts back what it found, so one overlapping another put back
   // the pause the first had made (Dan: stuck paused after AFAP))
+  // (steps/frame for "take as many steps as possible": past anything a frame's budget runs)
+  const UNLIMITED_STEPS = 100000;
   let afapQueue: Promise<unknown> = Promise.resolve();
   // (what a finished AFAP measured, so ⏩ can show it done till something it depends on changes: the rule, the field's
   // size, steps/frame, the frame rate aimed for, the GPU share or the feature size (Dan))
@@ -265,8 +267,12 @@ async function init() {
    * cost × steps), till it lands on afapFps. Timing batches of steps by the GPU's done-signal came out several times too
    * slow in Firefox, whose signal waits on its own schedule (Dan: 26 a frame at 6 fps, 21 at 12, where 100 ran at 7 fps).
    */
+  // (afapFps 0: show every step, one step (cycle) a frame; −1: take as many steps as possible, no limit, each frame as
+  // many as its GPU budget holds (400 ms of work, 50 on a phone); neither needs timing (Dan))
   async function afapOnce(keepMore: boolean) {
     const cycle = rule.stepCycle ?? 1, cap = 5000;
+    if (s.afapFps === 0) { s.stepsPerFrame = cycle; return s.stepsPerFrame; }
+    if (s.afapFps < 0) { s.stepsPerFrame = UNLIMITED_STEPS - (UNLIMITED_STEPS % cycle); s.gpuShare = 0.98; return s.stepsPerFrame; }
     const target = 0.95 * (1000 / s.afapFps);
     const wasRunning = s.running, sim0 = sim;
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -286,7 +292,10 @@ async function init() {
     const fit = (x: number) => Math.min(cap, Math.max(cycle, Math.round(x / cycle) * cycle));
     s.gpuShare = 1;
     try {
-      let n = fit(Math.max(s.stepsPerFrame, cycle));
+      // (from "as many steps as possible", far past the cap, the frame budget hides what more steps cost: started from
+      // what a step's measured cost says fits instead)
+      const unlimited = s.stepsPerFrame > cap;
+      let n = fit(unlimited ? (stepMs > 0 ? 0.5 * target / stepMs : 10 * cycle) : Math.max(s.stepsPerFrame, cycle));
       const pts: { T: number; a: number; n: number }[] = [];
       for (let i = 0; i < 9 && sim === sim0; i++) {
         const m = { ...(await measure(n)), n };
@@ -313,7 +322,7 @@ async function init() {
         // (out of tries: the most steps that were measured to keep the fps, never a guess untried)
         if (i === 8) { const ok = pts.filter((q) => q.T <= target * 1.1); n = ok.length ? Math.max(...ok.map((q) => q.n)) : Math.min(...pts.map((q) => q.n)); }
       }
-      s.stepsPerFrame = keepMore ? Math.max(n, s.stepsPerFrame) : n;
+      s.stepsPerFrame = keepMore && !unlimited ? Math.max(n, s.stepsPerFrame) : n;
       // (no making up slow frames with more steps (up to 6×), which fed on itself: Ready's waveAndhistoryCoupling
       // crawled at 9 fps)
       easeHelps = true;

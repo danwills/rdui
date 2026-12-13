@@ -631,7 +631,9 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
         afap.textContent = 'AFAP';
       }
     }, 'as fast as possible: tries a few steps/frame on the running field, a second or so each (it says timing… meanwhile, the field speeding up and slowing down), and keeps as many as hold about the frame rate beside it; the GPU share to 98%', true);
-    const fps = el('select', { class: 'afap-fps', title: 'the frame rate AFAP aims for' }, ...[6, 12, 24, 30, 60].map((f) => el('option', { value: String(f) }, `${f} fps`)));
+    // (and two that aren't frame rates (Dan): every step shown, one a frame; or as many steps as the GPU will run)
+    const fps = el('select', { class: 'afap-fps', title: 'the frame rate AFAP aims for · show every step: one step a frame, every one drawn · take as many steps as possible: no limit, each frame as many as the GPU frame budget holds' },
+      el('option', { value: '0' }, 'show every step'), ...[6, 12, 24, 30, 60].map((f) => el('option', { value: String(f) }, `${f} fps`)), el('option', { value: '-1' }, 'take as many steps as possible'));
     // (auto AFAP on: a new frame rate timed again at once (Dan))
     fps.addEventListener('change', () => { s.afapFps = Number(fps.value); sync(); if (s.autoAfap) afap.click(); });
     syncers.push(() => (fps.value = String(s.afapFps)));
