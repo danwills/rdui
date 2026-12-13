@@ -21,7 +21,7 @@ const rule = (o: Record<string, number>): RuleDef => {
 float site = smoothstep(s_lo, s_hi, b3);
 float fire =`)
       .replace('delta_q = 0.0;', `// the spot layer: mitosis, slowed (bigger, further apart), wiped under sub-bubbles
-delta_a3 = D_a*laplacian_a3 + r3*(-a3*b3*b3 + F3*(1.0 - a3)) + wipe*b2*(1.0 - a3);
+delta_a3 = D_a*laplacian_a3 + r3*(-a3*b3*b3 + F3*(1.0 - a3));
 delta_b3 = D_b*laplacian_b3 + r3*(a3*b3*b3 - (F3 + k3)*b3) - wipe*b2*b3;`),
     rest: [1, 0, 1, 0, 0, 1, 0],
     seed: [0.4022, 0.3816, null, null, null, null, null],
