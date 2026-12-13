@@ -476,6 +476,21 @@ async function init() {
    * the `want`ed ones' (the rest empty). Typed arrays, sorted natively: with a comparator, a rule of 17 reagents took
    * ~0.5 s a fit, every 250 ms, and the frames came in bursts.
    */
+  /** How two reagents go together over the field (Pearson's r, −1 to 1; 0 for a flat one). */
+  async function correlation(r1: number, r2: number) {
+    const w = Math.min(256, sim.width), h = Math.min(256, sim.height);
+    const { state } = await sim.readRegion((sim.width - w) >> 1, (sim.height - h) >> 1, w, h);
+    const S4 = sim.layout.S * 4;
+    let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    for (let i = 0; i < w * h; i += 3) {
+      const x = state[i * S4 + r1], y = state[i * S4 + r2];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+    }
+    const vx = sxx - (sx * sx) / n, vy = syy - (sy * sy) / n;
+    return n > 1 && vx > 1e-12 && vy > 1e-12 ? (sxy - (sx * sy) / n) / Math.sqrt(vx * vy) : 0;
+  }
+
   async function reagentSamples(want: (r: number) => boolean = () => true): Promise<Float32Array[]> {
     const w = Math.min(512, sim.width), h = Math.min(512, sim.height);
     const { state } = await sim.readRegion((sim.width - w) >> 1, (sim.height - h) >> 1, w, h);
@@ -643,11 +658,15 @@ async function init() {
    * hues 0.22–0.5 of the wheel apart, strong (OKLCH chroma 0.17–0.3: he raised it on nearly every colour he adjusted),
    * one reagent reversed (all but two of his good pairs), the second more often, and that one the darker two times in three.
    */
-  function twoColours() {
+  function twoColours(corr = 0) {
     const r = (a: number, b: number) => a + Math.random() * (b - a);
     const h1 = Math.random(), h2 = (h1 + r(0.22, 0.5) * (Math.random() < 0.5 ? 1 : -1) + 1) % 1;
-    const rev = Math.random() < 0.7 ? 1 : 0, darker = Math.random() < 2 / 3;
-    const L = [0, 1].map((k) => ((k === rev) === darker ? r(0.45, 0.66) : r(0.64, 0.88)));
+    // one reversed (the second, 7 in 10), unless the two rise where the other falls (Gray-Scott's a and b, r < −0.4):
+    // reversed, they light up the same places, one colour (Dan: nearly monochrome), so then only 1 in 10
+    const rev = Math.random() < (corr < -0.4 ? 0.1 : 1) ? (Math.random() < 0.7 ? 1 : 0) : -1, darker = Math.random() < 2 / 3;
+    // (the darker of the two: the reversed one 2 in 3, or with neither reversed either)
+    const dk = rev < 0 ? (Math.random() < 0.5 ? 1 : 0) : rev;
+    const L = [0, 1].map((k) => ((k === dk) === darker ? r(0.45, 0.66) : r(0.64, 0.88)));
     return { lch: [0, 1].map((k) => [L[k], r(0.17, 0.3), k ? h2 : h1] as const), reverse: [rev === 0, rev === 1] };
   }
 
@@ -662,7 +681,7 @@ async function init() {
     const n = on.length, h0 = Math.random(), dim = Math.min(1, 2.2 / n);
     const order = on.map((_, i) => i).sort(() => Math.random() - 0.5);
     const hueRgb = (h: number) => [0, 2, 4].map((o) => Math.max(0, Math.min(1, Math.abs(((h * 6 + o) % 6) - 3) - 1)) * 1.5 / Math.sqrt(n)) as [number, number, number];
-    const pair = !clip && n === 2 ? twoColours() : null;
+    const pair = !clip && n === 2 ? twoColours(await correlation(on[0][1], on[1][1])) : null;
     // (a pair at exponent 1.3 and contrast 1, as Dan rated them, unless the rule sets its own: contrast 1.2 clipped them
     // to garish primaries)
     if (pair && rule.view.customGamma === undefined) s.customGamma = 1.3;
@@ -1363,7 +1382,7 @@ async function init() {
     Object.assign(window, {
       rdui: {
         get sim() { return sim; }, get rule() { return rule; }, get globals() { return globals; },
-        settings: s, probes, stamps, applyRule, selectRule, get ruleId() { return ruleId; }, get hover() { return hover; }, sync: () => ui.sync(),
+        settings: s, probes, stamps, applyRule, selectRule, randomiseCustom, get ruleId() { return ruleId; }, get hover() { return hover; }, sync: () => ui.sync(),
         get pace() { return { throttle, gpuUse, stepsDone, frameNo }; },
         BrushMode, set eachFrame(f: typeof recordEachFrame) { recordEachFrame = f; },
       },
