@@ -11,10 +11,10 @@ import { makeLab, saveFrame, log } from './lab';
 const MEM = ['mx', 'my', 'sx', 'sy'];
 const conserved = (q: string) => `delta_${q} = D_c*0.5*(laplacian_g${q} + g*laplacian_${q} - ${q}*laplacian_g);\ndelta_g${q} = (g*${q} - g${q})/timestep;`;
 const rule = (o: Record<string, number>, c0: number, r: number, mem: number[]): RuleDef => {
-  const extra = { target: 1, kc: 0.01, D_c: 0.2, ka: 0.003, ks: 0.002, ...o };
+  const extra = { target: 1, kc: 0.01, D_c: 0.2, ka: 0, ks: 0, kq: 0.002, Du: 0.12, al: 0.6, ur: 0.0005, ...o };
   return {
     ...NESTED_BUBBLES_2,
-    reagents: [...NESTED_BUBBLES_2.reagents, 'c', 'g', 'gc', ...MEM.flatMap((m) => [m, 'g' + m])],
+    reagents: [...NESTED_BUBBLES_2.reagents, 'c', 'g', 'gc', ...MEM.flatMap((m) => [m, 'g' + m]), 'u', 'ux', 'uy', 'pmx', 'pmy'],
     params: [...NESTED_BUBBLES_2.params.map((q) => (q.name in o ? { ...q, value: o[q.name] } : q)),
       ...Object.entries(extra).map(([name, value]) => ({ name, value, min: 0, max: 1000 }))],
     formula: NESTED_BUBBLES_2.formula
@@ -28,17 +28,27 @@ float s2 = 2.0*gx*gy/gg;
 float c4 = c2*c2 - s2*s2;
 float s4 = 2.0*c2*s2;
 float shape = ka*(clamp(mx*ci, -1.0, 1.0)*c2 + clamp(my*ci, -1.0, 1.0)*s2) + ks*(clamp(sx*ci, -1.0, 1.0)*c4 + clamp(sy*ci, -1.0, 1.0)*s4);
-float k1 = k + kc*clamp(1.0 - c/target, 0.0, 1.0) - shape;
+// the shape as an attractor: u, the bubble blurred by a kernel stretched as the memory says (pm, the memory spread out
+// past the edge); at the edge u reads ~0.5 on a flat side, less at a tip: grow where it's more, retreat where less
+float uxx = x_gradient_ux;
+float uyy = y_gradient_uy;
+float uxy = 0.5*(x_gradient_uy + y_gradient_ux);
+float k1 = k + kc*clamp(1.0 - c/target, 0.0, 1.0) - shape + kq*(0.5 - u);
 delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k1)*b1;`)
       + `
 // content: spreads inside the bubble, held in by its edge; div(g grad c) as (lap(g c) + g lap c - c lap g)/2 (none made or lost)
 delta_c = D_c*0.5*(laplacian_gc + g*laplacian_c - c*laplacian_g);
 delta_g = (max(in1, 0.001) - g)/timestep;
 delta_gc = (g*c - gc)/timestep;
+delta_u = Du*(laplacian_u + al*(pmx*(uxx - uyy) + 2.0*pmy*uxy)) + ur*(in1 - u);
+delta_ux = (x_gradient_u - ux)/timestep;
+delta_uy = (y_gradient_u - uy)/timestep;
+delta_pmx = 0.2*laplacian_pmx + 0.05*in1*(clamp(mx*ci, -1.0, 1.0) - pmx);
+delta_pmy = 0.2*laplacian_pmy + 0.05*in1*(clamp(my*ci, -1.0, 1.0) - pmy);
 ${MEM.map(conserved).join('\n')}`,
-    rest: [...NESTED_BUBBLES_2.rest, 0, 0.001, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    seed: [...NESTED_BUBBLES_2.seed, ...Array(11).fill(null)],
-    seedNoise: [...NESTED_BUBBLES_2.seedNoise, ...Array(11).fill(0)],
+    rest: [...NESTED_BUBBLES_2.rest, 0, 0.001, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    seed: [...NESTED_BUBBLES_2.seed, ...Array(16).fill(null)],
+    seedNoise: [...NESTED_BUBBLES_2.seedNoise, ...Array(16).fill(0)],
     initial: [
       { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
       { chem: 'a2', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
