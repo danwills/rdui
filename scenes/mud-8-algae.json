@@ -1,6 +1,6 @@
 {
  "name": "Mud cracks 8: algae",
- "description": "Plant cells: the layer shrinks along one direction first and across it later, so the first walls run side by side and the ones that follow split each cell across, ending in T-junctions; as it grows, cells keep dividing, each generation of walls thinner. Paint district to turn the cells' direction, cross_lag for how long the first walls run alone, grow, dry, grip or toughness. Takes a while to start: the layer has to dry quite a lot before the first cracks.",
+ "description": "Plant cells: the layer shrinks along one direction first and across it later, so the first walls run side by side and the ones that follow split each cell across, ending in T-junctions; as it grows, cells keep dividing, each generation of walls thinner. Paint district to turn the cells' direction, cross_lag for how long the first walls run alone, grow, dry, grip or toughness. Starts part-dried (damp 0.32 to 0.46 in broad patches), so the first cracks come soon, in the driest patches first.",
  "rule": "builtin:65",
  "size": 512,
  "start": "initial",
@@ -11,8 +11,12 @@
    "chem": "m",
    "op": "overwrite",
    "fill": {
-    "type": "constant",
-    "value": 1
+    "type": "smooth_noise",
+    "low": 0.32,
+    "high": 0.46,
+    "size": 96,
+    "octaves": 3,
+    "roughness": 0.5
    },
    "shape": {
     "type": "everywhere"

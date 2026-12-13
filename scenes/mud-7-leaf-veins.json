@@ -1,6 +1,6 @@
 {
  "name": "Mud cracks 7: leaf veins",
- "description": "No weather: the leaf keeps growing, so its cells keep dividing, each new generation of veins thinner, meeting the old ones at T-junctions, while the oldest veins slowly thicken: thick veins with thin ones between, down to small cells. Paint grow to change how far it divides, grain to bend the veins, dry, grip or toughness. Takes a while to start: the layer has to dry quite a lot before the first cracks.",
+ "description": "No weather: the leaf keeps growing, so its cells keep dividing, each new generation of veins thinner, meeting the old ones at T-junctions, while the oldest veins slowly thicken: thick veins with thin ones between, down to small cells. Paint grow to change how far it divides, grain to bend the veins, dry, grip or toughness. Starts part-dried (damp 0.54 to 0.68 in broad patches), so the first cracks come soon, in the driest patches first.",
  "rule": "builtin:64",
  "size": 512,
  "start": "initial",
@@ -11,8 +11,12 @@
    "chem": "m",
    "op": "overwrite",
    "fill": {
-    "type": "constant",
-    "value": 1
+    "type": "smooth_noise",
+    "low": 0.54,
+    "high": 0.68,
+    "size": 96,
+    "octaves": 3,
+    "roughness": 0.5
    },
    "shape": {
     "type": "everywhere"

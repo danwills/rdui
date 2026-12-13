@@ -1,6 +1,6 @@
 {
  "name": "Mud cracks 5: crumbly",
- "description": "Mud cracks under changing weather, in crumbly mud: cracks take rough paths, and their walls keep crumbling away unevenly, wet or dry, so the cracks that last grow ragged and wide before the rain fills them in. Paint crumble to make some places crumblier (0 is Mud cracks 4's smooth walls), grit for where it crumbles first, weather, grain, dry, grip or toughness. Takes a while to start: the layer has to dry quite a lot before the first cracks.",
+ "description": "Mud cracks under changing weather, in crumbly mud: cracks take rough paths, and their walls keep crumbling away unevenly, wet or dry, so the cracks that last grow ragged and wide before the rain fills them in. Paint crumble to make some places crumblier (0 is Mud cracks 4's smooth walls), grit for where it crumbles first, weather, grain, dry, grip or toughness. Starts part-dried (damp 0.65 to 0.79 in broad patches), so the first cracks come soon, in the driest patches first.",
  "rule": "builtin:62",
  "size": 512,
  "start": "initial",
@@ -11,8 +11,12 @@
    "chem": "m",
    "op": "overwrite",
    "fill": {
-    "type": "constant",
-    "value": 1
+    "type": "smooth_noise",
+    "low": 0.65,
+    "high": 0.79,
+    "size": 96,
+    "octaves": 3,
+    "roughness": 0.5
    },
    "shape": {
     "type": "everywhere"
