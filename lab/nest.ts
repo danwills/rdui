@@ -40,7 +40,7 @@ delta_q = 0.0;`,
 // deterministic random
 const rng = (seed: number) => { let x = seed >>> 0; return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296); };
 
-export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; holes?: number; holeR?: number; sites?: number; siteR?: number; tag?: string; seed?: number }) {
+export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; holes?: number; holeR?: number; sites?: number; siteR?: number; tag?: string; seed?: number; l1full?: boolean; l2seeds?: number }) {
   const N = cfg.N ?? 512, tag = cfg.tag ?? 'nest';
   const lab = await makeLab(rule(cfg.set ?? {}), N, {}, 'rest');
   const S4 = lab.layout.S * 4, R = rng(cfg.seed ?? 7);
@@ -52,6 +52,9 @@ export default async function (cfg: { N?: number; at?: number[]; set?: Record<st
   };
   // a few level-1 bubbles
   for (let h = 0; h < (cfg.holes ?? 5); h++) disk((R() * N) | 0, (R() * N) | 0, cfg.holeR ?? 8, (i) => { state[i] = SEA_A; state[i + 1] = SEA_B; });
+  // (a check: level 1 all bubble, level 2 seeded as level 1 is)
+  if (cfg.l1full) for (let i = 0; i < N * N; i++) { state[i * S4] = SEA_A; state[i * S4 + 1] = SEA_B; }
+  for (let h = 0; h < (cfg.l2seeds ?? 0); h++) disk((R() * N) | 0, (R() * N) | 0, cfg.holeR ?? 8, (i) => { state[i + 2] = SEA_A; state[i + 3] = SEA_B; });
   // nucleation sites
   for (let s = 0; s < (cfg.sites ?? Math.round(N * N / 900)); s++) disk((R() * N) | 0, (R() * N) | 0, cfg.siteR ?? 3, (i) => { state[i + 5] = 1; });
   lab.sim.writeRegion(0, 0, N, N, undefined, state);
