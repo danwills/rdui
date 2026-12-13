@@ -2403,7 +2403,7 @@ export const NESTED_BUBBLES_2: RuleDef = {
   reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'w', 'a3', 'b3', 's'],
   params: [
     ...NESTED_BUBBLES.params,
-    { name: 'tau_late', value: 0.4, min: 0.02, max: 1 },
+    { name: 'tau_late', value: 1, min: 0.02, max: 1 },
     { name: 'r3', value: 0.25, min: 0.2, max: 1 },
     { name: 'F3', value: 0.0367, min: 0.02, max: 0.06 },
     { name: 'k3', value: 0.0649, min: 0.055, max: 0.07 },
