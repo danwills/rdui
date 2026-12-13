@@ -2441,8 +2441,9 @@ delta_s = D_s*laplacian_s + s_rate*(b3 - s);`),
     ...NESTED_BUBBLES.initial.filter((x) => x.chem !== 'q'),
     { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     // a spot in each big bubble's seed (the same spots: the same seed, sizes and gap), dividing as the bubble grows
-    { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 5, minSize: 5, maxSize: 5, seed: 7, gap: 90 } },
-    { chem: 'b3', op: 'overwrite', fill: { type: 'constant', value: 0.25 }, shape: { type: 'spots', count: 5, minSize: 5, maxSize: 5, seed: 7, gap: 90 } },
+    { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'spots', count: 5, minSize: 8, maxSize: 8, seed: 7, gap: 90 } },
+    // (noisy: a round seed in a clean field sat as one spot and never divided)
+    { chem: 'b3', op: 'overwrite', fill: { type: 'white_noise', low: 0, high: 0.5 }, shape: { type: 'spots', count: 5, minSize: 8, maxSize: 8, seed: 7, gap: 90 } },
   ],
   // the big bubbles amber, the sub-bubbles pale blue, the spots green, added up
   view: {
