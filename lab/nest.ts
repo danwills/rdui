@@ -16,7 +16,7 @@ const rule = (o: Record<string, number>): RuleDef => ({
   reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'q'],
   params: Object.entries({
     timestep: 1, D_a: 0.3, D_b: 0.15, F: 0.098, k: 0.0555, s2: 1, F2: 0.098, k2: 0.0555,
-    pin: 0.2, in_lo: 0.04, in_hi: 0.12, age: 0.001, n_thr: 1, kick: 0.2, win: 0.1, once: 0, D_n: 0.2, ...o,
+    pin: 0.2, in_lo: 0.04, in_hi: 0.12, age: 0.001, n_thr: 1, kick: 0.2, win: 0.1, once: 0, D_n: 0.2, leak: 0.05, ...o,
   }).map(([name, value]) => ({ name, value, min: 0, max: 1 })),
   paramHints: {},
   paintable: [],
@@ -31,7 +31,7 @@ float fire = mix(smoothstep(n_thr, n_thr*1.05, n), clamp((n - n_thr)*100.0, 0.0,
 delta_a2 = s2*s2*D_a*laplacian_a2 - a2*b2*b2 + F2*(1.0 - a2) + hold*(1.0 - a2) + kick*fire*(${SEA_A} - a2);
 delta_b2 = s2*s2*D_b*laplacian_b2 + a2*b2*b2 - (F2 + k2)*b2 - hold*b2 + kick*fire*(${SEA_B} - b2);
 // a bubble's clock: counts up inside, spread fast through the bubble (so it fires all at once), lost in walls
-delta_n = D_n*laplacian_n + in1*age - (1.0 - in1)*n*0.05;
+delta_n = D_n*laplacian_n + in1*age - (1.0 - in1)*n*leak;
 delta_q = 0.0;`,
   rest: [1, 0, 1, 0, 0, 0],
   seed: [1, 0, null, null, null, null],
