@@ -5082,7 +5082,7 @@ delta_q = 0.0;`,
 
 /** Mud cracks 2: as Mud cracks, its toughness disorder smooth (large features, still rough) and gentler. */
 export const MUD_CRACKS_2: RuleDef = {
-  name: 'Mud cracks 2',
+  name: 'Mud cracks 2 (smooth disorder)',
   description:
     'A drying layer on a bed, as phase-field fracture: moisture m dries (dry), the layer shrinks with it (shrink), its displacement ux, uy ' +
     'relaxes against the stress and a spring to the bed (grip), and damage d grows where the stretch energy beats the toughness (AT1), ' +
@@ -5159,7 +5159,7 @@ delta_q = 0.0;`,
  * reopen old cracks or find new ones. The toughness disorder is now in the paintable toughness itself.
  */
 export const MUD_CRACKS_3: RuleDef = {
-  name: 'Mud cracks 3',
+  name: 'Mud cracks 3 (seasons)',
   description:
     'Mud cracks with seasons: the layer dries and cracks, then rain wets it again and the cracks fill in, weaker than before, so the ' +
     'next drying reopens some and makes new ones. Cracks are smooth bands, and a grain (paint grain, an angle) makes cracks cheaper across ' +
@@ -5259,7 +5259,7 @@ delta_m = D_m*laplacian_m - dry*mm*(1.0 + wet_cracks*d)*(1.0 - raining) + rain*r
  * slowly (drift), so later cracks find new paths rather than always the old ones. The palette's exponent starts at 1.4.
  */
 export const MUD_CRACKS_4: RuleDef = {
-  name: 'Mud cracks 4',
+  name: 'Mud cracks 4 (showers)',
   description:
     'Mud cracks with weather that comes and goes: showers swell and fade, at different times in different places (weather, a paintable ' +
     'offset in the cycle), so mud dries and cracks here while it rains there. Rain wears the crack walls away (erode), widening them, and ' +
@@ -5365,7 +5365,7 @@ delta_m = D_m*laplacian_m - dry*mm*(1.0 + wet_cracks*d) + rain*showers*(1.0 - mm
 };
 
 export const MUD_CRACKS_5: RuleDef = {
-  name: 'Mud cracks 5',
+  name: 'Mud cracks 5 (crumbly)',
   description:
     'Mud cracks with weather that comes and goes: showers swell and fade, at different times in different places (weather, a paintable ' +
     'offset in the cycle), so mud dries and cracks here while it rains there. Rain wears the crack walls away (erode), widening them, and ' +
@@ -5486,7 +5486,7 @@ delta_m = D_m*laplacian_m - dry*mm*(1.0 + wet_cracks*d) + rain*showers*(1.0 - mm
 };
 
 export const MUD_CRACKS_6: RuleDef = {
-  name: 'Mud cracks 6',
+  name: 'Mud cracks 6 (canyons)',
   description:
     'Mud cracks with weather that comes and goes: showers swell and fade, at different times in different places (weather, a paintable ' +
     'offset in the cycle), so mud dries and cracks here while it rains there. Rain wears the crack walls away (erode), widening them, and ' +
@@ -5657,7 +5657,7 @@ const LEAF_HINTS: Record<string, string> = {
 };
 
 export const MUD_CRACKS_7: RuleDef = {
-  name: 'Mud cracks 7',
+  name: 'Mud cracks 7 (leaf veins)',
   description:
     'Mud cracks as leaf veins: no weather, and the leaf keeps growing (grow), so the layer\'s grip tightens and each cell, ' +
     'under more and more stress, divides again, its new veins meeting the old ones at T-junctions: veins between veins, ' +
@@ -5719,7 +5719,7 @@ delta_m = D_m*laplacian_m - dry*mm*(1.0 + wet_cracks*d);`,
 };
 
 export const MUD_CRACKS_8: RuleDef = {
-  name: 'Mud cracks 8',
+  name: 'Mud cracks 8 (algae)',
   description:
     'Mud cracks as algae (plant cells): the layer shrinks most along one direction (district, a paintable angle in a few ' +
     'softly bounded steps), and across it only later (cross, cross_lag), so the first walls run side by side and the ones ' +
@@ -5801,7 +5801,7 @@ const START_M_LEAF = 0.7;
 const START_M_CITY = 0.45;
 
 export const MUD_CRACKS_9: RuleDef = {
-  name: 'Mud cracks 9',
+  name: 'Mud cracks 9 (leaf veins 2)',
   description:
     'Mud cracks as leaf veins: no weather, and the leaf keeps growing (grow), so the layer\'s grip tightens and each cell, ' +
     'under more and more stress, divides again, its new veins meeting the old ones at T-junctions: veins between veins, ' +
@@ -5864,7 +5864,7 @@ delta_m = D_m*laplacian_m - dry*mm*(1.0 + wet_cracks*d);`,
 };
 
 export const MUD_CRACKS_10: RuleDef = {
-  name: 'Mud cracks 10',
+  name: 'Mud cracks 10 (straight streets)',
   description:
     'Mud cracks as city streets, straight: as in Mud cracks 8 the layer shrinks along each district\'s street direction ' +
     '(district) first and across it later (cross, cross_lag), so parallel streets come first and cross streets follow at right ' +
@@ -5948,7 +5948,7 @@ delta_m = D_m*laplacian_m - dry*mm*(1.0 + wet_cracks*d);`,
 };
 
 export const MUD_CRACKS_11: RuleDef = {
-  name: 'Mud cracks 11',
+  name: 'Mud cracks 11 (square blocks)',
   description:
     'Mud cracks as city streets with straight-sided blocks: as in Mud cracks 8 the layer shrinks along each district\'s street direction ' +
     '(district) first and across it later (cross, cross_lag), so parallel streets come first and cross streets follow at right ' +
@@ -6039,7 +6039,7 @@ delta_m = D_m*laplacian_m - dry*mm*(1.0 + wet_cracks*d);`,
 };
 
 export const MUD_CRACKS_12: RuleDef = {
-  name: 'Mud cracks 12',
+  name: 'Mud cracks 12 (xylem)',
   description:
     'Mud cracks as xylem (plant cells in long files): the walls run along the simulation grid\'s own axes or its diagonals ' +
     '(district picks one, with soft bends between; the axes everywhere to start, which run straightest), the directions ' +
@@ -9574,6 +9574,35 @@ export const RULE_FAMILIES: [string, RuleDef[]][] = [
   ['Complex Ginzburg–Landau', [CGL_SPIRALS, CGL_FROZEN, CGL_PHASE_TURBULENCE, CGL_DEFECT_TURBULENCE, CGL_FROM_SCHRODINGER]],
   ['Mud cracks', [MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12]],
 ];
+
+/**
+ * Named groups inside a family's rule menu (Dan: Mud cracks were twelve bare numbers), two or more to a group; a rule
+ * not listed falls back to its numbered series (Lightning 1, 2, …) or stands alone.
+ */
+export const RULE_GROUPS = new Map<RuleDef, string>(([
+  ['Ripples', [RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS]],
+  ['Solitons', [SATURABLE_NLS, KLEIN_GORDON]],
+  ['Bubbles', [PF_BUBBLES_1, PF_BUBBLES, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5]],
+  ['Lava lamp', [PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13]],
+  ['Kuramoto–Sivashinsky', [KSE, KSE_TRIAD, KSE_OCTAVES, KSE_OCTAVES_256, KSE_FRONTS, KSE_SPIRALS, KSE_SPIRALS_2]],
+  ['Flames', [FLAME_FRONT, FLAME_RINGS, FLAME_WAVES, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5]],
+  ['Smoke', [SMOKE, SMOKE_SMOOTH, SMOKE_WIDE]],
+  ['Smoke + History', [SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2]],
+  ['Smoke + Gray-Scott', [SMOKE_GS, SMOKE_HW]],
+  ['Moving bubbles', [MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6]],
+  ['Bags, aim and launch', [MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10]],
+  ['Tracks and traps', [MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18]],
+  ['Road tips', [MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23]],
+  ['Wave doors and cavities', [GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, U_CAVITY_7, U_CAVITY_8]],
+  ['Pulse loops', [SENSOR_LOOP, FIGURE_EIGHT, PING_PONG, RELAY_FOUR]],
+  ['Coral mazes', [CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9]],
+  ['Coral ripples and fuses', [CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12, CORAL_SPARKS_13, CORAL_SPARKS_14, CORAL_SPARKS_15]],
+  ['Drying', [MUD_CRACKS, MUD_CRACKS_2]],
+  ['Rain and weather', [MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6]],
+  ['Plant cells', [MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_12]],
+  ['City streets', [MUD_CRACKS_10, MUD_CRACKS_11]],
+  ['Rules', [GS_HISTORY_WAVE, GS_HW_MEMORY]],
+] as [string, RuleDef[]][]).flatMap(([g, rs]) => rs.map((r) => [r, g] as const)));
 
 export function defaultGlobals(rule: RuleDef): Record<string, number> {
   return Object.fromEntries(rule.params.map((p) => [p.name, p.value]));

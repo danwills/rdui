@@ -10,7 +10,7 @@ import { Overlay, type Ghost } from './overlay';
 import { stampSection, probeSection } from './panels';
 import { encodeSnapshot, decodeSnapshot, download, pickFile } from './snapshot';
 import {
-  BUILTIN_RULES, MAX_REAGENTS, RULE_FAMILIES, GRAY_SCOTT, RuleError, compileRule, defaultGlobals, initialField, layoutOf, remapCells,
+  BUILTIN_RULES, MAX_REAGENTS, RULE_FAMILIES, RULE_GROUPS, GRAY_SCOTT, RuleError, compileRule, defaultGlobals, initialField, layoutOf, remapCells,
   type CompiledRule, type RuleDef,
 } from './rule';
 import { BUNDLED_PATTERNS, importReady, loadBundled } from './ready';
@@ -341,9 +341,9 @@ async function init() {
   const ruleChoices = (): RuleChoice[] => [
     ...userRules.rules.map((u) => ({ id: `user:${u.id}`, label: u.rule.name, group: 'My rules' })),
     // (the built-in names, picks, finds and scenes in Title Case (Dan); My rules, saved scenes and files as they're named)
-    ...RULE_FAMILIES.flatMap(([fam, rs]) => rs.map((r) => ({ id: `builtin:${BUILTIN_RULES.indexOf(r)}`, label: menuTitle(r.name), group: fam }))),
+    ...RULE_FAMILIES.flatMap(([fam, rs]) => rs.map((r) => ({ id: `builtin:${BUILTIN_RULES.indexOf(r)}`, label: menuTitle(r.name), group: fam, sub: RULE_GROUPS.get(r) }))),
     // (presets from the collection in a family too, family-picks.ts)
-    ...FAMILY_PICKS.map((p) => ({ id: p.id, label: menuTitle(p.label), group: p.group })),
+    ...FAMILY_PICKS.map((p) => ({ id: p.id, label: menuTitle(p.label), group: p.group, sub: p.sub })),
     // (Dan's loved rules from the rule fuzzer, lab/fuzz-finds.mjs: by their fuzz id, so more never move another)
     ...FUZZ_FINDS.map((f) => ({ id: `find:${f.id}`, label: menuTitle(f.rule.name), group: 'Fuzzer finds' })),
     // (Dan: the collection as a pretend rule among the Ready patterns, opening its browser)

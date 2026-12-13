@@ -221,7 +221,7 @@ export interface RuleContext {
 }
 
 /** A Rules menu entry: a rule, or (with `rule`, the id of the rule it runs) a scene; group = its family. */
-export interface RuleChoice { id: string; label: string; group: string; rule?: string }
+export interface RuleChoice { id: string; label: string; group: string; rule?: string; sub?: string }
 
 export const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'seed', label: 'Seed', key: '1', hint: 'inject the rule\'s seed chemistry · right-drag erases' },
@@ -911,17 +911,40 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     const order = <T,>(xs: T[]) => (s.menuNewest ? [...xs].reverse() : xs);
     const rules = order(all.filter((c) => !c.rule && c.group === family));
     const ruleId = here?.rule ?? cur;
-    // the rules, a series of two or more under its heading (in the order its first member comes)
+    // the rules: under a named group where they have one (RULE_GROUPS, a pick's sub), else a series of two or more
+    // under its heading, in the order its first member comes
     const info = rules.map((r) => ({ r, ...seriesOf(r.label) }));
-    const count = new Map<string, number>(), numbered = new Set<string>();
-    for (const i of info) { count.set(i.series, (count.get(i.series) ?? 0) + 1); if (i.numbered) numbered.add(i.series); }
-    const nodes: HTMLElement[] = [], groups = new Map<string, HTMLElement>();
+    const count = new Map<string, number>(), numbered = new Set<string>(), subSeries = new Map<string, Set<string>>();
     for (const i of info) {
-      if ((count.get(i.series) ?? 0) < 2) { nodes.push(el('option', { value: i.r.id, title: i.r.label }, i.r.label)); continue; }
-      let g = groups.get(i.series);
-      if (!g) { g = el('optgroup', { label: i.series }); groups.set(i.series, g); nodes.push(g); }
+      count.set(i.series, (count.get(i.series) ?? 0) + 1);
+      if (i.numbered) numbered.add(i.series);
+      if (i.r.sub) (subSeries.get(i.r.sub) ?? subSeries.set(i.r.sub, new Set()).get(i.r.sub)!).add(i.series);
+    }
+    const nodes: HTMLElement[] = [], groups = new Map<string, HTMLElement>();
+    const shortOf = (i: (typeof info)[number]) => {
       const first = numbered.has(i.series) && !i.numbered;
-      g.append(el('option', { value: i.r.id, title: i.r.label }, first ? (i.short ? `1 · ${i.short}` : '1') : i.short || 'plain'));
+      return first ? (i.short ? `1 · ${i.short}` : '1') : i.short || 'plain';
+    };
+    for (const i of info) {
+      const key = i.r.sub ?? i.series;
+      if (!i.r.sub && (count.get(i.series) ?? 0) < 2) { nodes.push(el('option', { value: i.r.id, title: i.r.label }, i.r.label)); continue; }
+      let g = groups.get(key);
+      if (!g) { g = el('optgroup', { label: key }); groups.set(key, g); nodes.push(g); }
+      let text = shortOf(i);
+      if (i.r.sub) {
+        // one series in the group: its numbers and subtitles, the group's own name taken off ("6 · lava lamp, even
+        // heating" under Lava lamp: "6 · even heating"); a mix: the whole names
+        // (whole names starting with the group's own, that taken off: "Ripples: damped" under Ripples, "damped")
+        if (subSeries.get(i.r.sub)!.size > 1 || (count.get(i.series) ?? 0) < 2 && !i.numbered) {
+          const lead = i.r.label.slice(0, i.r.sub.length).toLowerCase() === i.r.sub.toLowerCase() ? i.r.label.slice(i.r.sub.length).match(/^(?:: | \((.*)\)$)(.*)$/) : null;
+          text = lead ? (lead[1] ?? lead[2]) || i.r.label : i.r.label;
+        }
+        else {
+          const cut = new RegExp(`^(\\d+ · )?${i.r.sub.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\d+)?(?:, |$)`, 'i');
+          text = text.replace(cut, '$1').replace(/ · $/, '');
+        }
+      }
+      g.append(el('option', { value: i.r.id, title: i.r.label }, text));
     }
     // the current rule if it isn't one of the family's (an imported or edited one)
     if (!rules.some((c) => c.id === ruleId)) nodes.push(el('option', { value: ruleId }, rc.rule().source ?? rc.rule().name));
