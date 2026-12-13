@@ -73,7 +73,12 @@ html, body {
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 6px; }
 /* the always-there buttons, a row to themselves under the title */
 .rule-line { flex: 1 0 100%; min-width: 0; margin-top: -4px; font-size: 12px; color: var(--text); opacity: 0.8; white-space: nowrap; overflow: hidden; cursor: pointer; }
-.header-btns button.auto-off { opacity: 0.45; }
+/* ⏩ (Dan): a plain button till pressed; dark once AFAP's done, till its measure no longer holds; yellow while auto is on */
+.header-btns button.afap-btn { display: inline-flex; align-items: center; justify-content: center; }
+.header-btns button.afap-btn.done { opacity: 0.4; }
+.header-btns button.afap-btn.auto { color: var(--accent); border-color: #7a6431; }
+.header-btns button.afap-btn.auto.done { opacity: 0.55; }
+.header-btns button.afap-btn:disabled.busy { cursor: progress; }
 .header-btns button.busy { animation: afap-busy 0.8s ease-in-out infinite alternate; }
 @keyframes afap-busy { to { opacity: 0.35; } }
 .rule-line:hover { opacity: 1; }

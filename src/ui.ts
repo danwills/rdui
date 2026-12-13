@@ -186,6 +186,8 @@ export interface Actions {
   toggleUI(mode?: 'whole' | 'fill' | 'split'): void;
   /** As fast as possible: time a step on the GPU and set steps/frame to what keeps about s.afapFps; resolves to the steps set. */
   afap(): Promise<number>;
+  /** busy timing, done (what it measured still holds), or none */
+  afapStatus(): 'busy' | 'done' | 'none';
   /** Apply s.featureSize to the running sim. */
   setFeatureSize(): void;
   /** Fleck palettes: set the fleck range from the field's values. */
@@ -1322,14 +1324,15 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     return line;
   }
   // ⏩: AFAP from any tab (Dan), as the Sim tab's button does, at its frame rate; a double-click turns auto AFAP on or
-  // off, dimmed while it's off (a tap waits out a double-click's 250 ms, so a double doesn't time twice first)
+  // off (a tap waits out a double-click's 250 ms, so a double doesn't time twice first). Looks like any button till
+  // pressed, pulses while timing, goes dark once done till something its measure depends on changes; yellow while auto
+  // is on (Dan). (Drawn, not the emoji: Android's is an orange tile that can't take a colour)
   function afapButton() {
     const run = async () => {
-      b.disabled = true;
-      b.classList.add('busy');
-      try { await actions.afap(); sync(); } finally { b.disabled = false; b.classList.remove('busy'); }
+      try { await actions.afap(); } finally { sync(); }
     };
-    const b = el('button', { title: 'AFAP, as fast as possible: tries a few steps/frame on the running field and keeps as many as hold the frame rate set beside the Sim tab\'s AFAP · double-click: auto AFAP on or off (for each new rule, scene or size; dim when off)' }, '⏩');
+    const b = el('button', { class: 'afap-btn', title: 'AFAP, as fast as possible: tries a few steps/frame on the running field and keeps as many as hold the frame rate set beside the Sim tab\'s AFAP; dark once done, till the rule, size or steps change · double-click: auto AFAP on or off (yellow while on: for each new rule, scene or size)' });
+    b.innerHTML = '<svg viewBox="0 0 20 14" width="18" height="13" aria-hidden="true"><path d="M1 1.5 9.5 7 1 12.5Z M10 1.5 18.5 7 10 12.5Z" fill="currentColor"/></svg>';
     let tap = 0;
     b.addEventListener('click', () => {
       clearTimeout(tap);
@@ -1343,7 +1346,13 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       sync();
       if (s.autoAfap) void run();
     });
-    syncers.push(() => b.classList.toggle('auto-off', !s.autoAfap));
+    syncers.push(() => {
+      const st = actions.afapStatus();
+      b.classList.toggle('auto', s.autoAfap);
+      b.classList.toggle('busy', st === 'busy');
+      b.classList.toggle('done', st === 'done');
+      b.disabled = st === 'busy';
+    });
     return b;
   }
   // ↶ ↷, after 🎲 (greyed when there's nothing to go back or forward to)

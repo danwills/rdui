@@ -245,11 +245,20 @@ async function init() {
   // (one at a time: each holds the main loop's steps and puts back what it found, so one overlapping another put back
   // the pause the first had made (Dan: stuck paused after AFAP))
   let afapQueue: Promise<unknown> = Promise.resolve();
+  // (what a finished AFAP measured, so ⏩ can show it done till something it depends on changes: the rule, the field's
+  // size, steps/frame, the frame rate aimed for, the GPU share or the feature size (Dan))
+  let afapBusy = 0, afapSig = '';
+  const afapKey = () => `${ruleId}|${sim.width}x${sim.height}|${s.stepsPerFrame}|${s.afapFps}|${s.gpuShare}|${s.featureSize}`;
   function afap(keepMore = false): Promise<number> {
+    afapBusy++;
+    uiSync();
     const run = afapQueue.then(() => afapOnce(keepMore));
     afapQueue = run.catch(() => {});
+    void run.then(() => { afapSig = afapKey(); }, () => {}).finally(() => { afapBusy--; uiSync(); });
     return run;
   }
+  const uiSync = () => { try { ui.sync(); } catch { /* (the panel not built yet) */ } };
+  const afapStatus = (): 'busy' | 'done' | 'none' => (afapBusy ? 'busy' : afapSig === afapKey() ? 'done' : 'none');
   /**
    * AFAP, measured on the running sim: a steps/frame tried for most of a second, its real frame time counted (drawing,
    * the browser's own overhead and all), and the next guess from the line through the last two (frame time = overhead +
@@ -1335,6 +1344,7 @@ async function init() {
     },
     toggleUI: (mode?: 'whole' | 'fill' | 'split') => toggleUI(mode),
     afap,
+    afapStatus,
     togglePaintable: (name) => {
       const paintable = rule.paintable.includes(name) ? rule.paintable.filter((n) => n !== name) : [...rule.paintable, name];
       if (paintable.length > 7) {
