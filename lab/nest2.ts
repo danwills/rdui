@@ -4,7 +4,7 @@
 import { NESTED_BUBBLES_2, type RuleDef } from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
-export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; tag?: string; w0?: boolean }) {
+export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; tag?: string; strip?: boolean }) {
   const N = cfg.N ?? 384, tag = cfg.tag ?? 'n2', o = cfg.set ?? {};
   const rule: RuleDef = { ...NESTED_BUBBLES_2, params: NESTED_BUBBLES_2.params.map((q) => (q.name in o ? { ...q, value: o[q.name] } : q)) };
   const lab = await makeLab(rule, N, {}, 'initial');
@@ -18,7 +18,7 @@ export default async function (cfg: { N?: number; at?: number[]; set?: Record<st
     log(`${tag} t=${T}: big ${(100 * h1 / N / N).toFixed(0)}%, sub in big ${(100 * h2 / Math.max(h1, 1)).toFixed(0)}%, spots inside ${(100 * si / Math.max(h1, 1)).toFixed(1)}% of big, outside ${so}${bad ? ` NaN ${bad}` : ''}`);
     await saveFrame(`${tag}-${String(T).padStart(6, '0')}.png`, lab, {
       ri: b2, lo: 0, hi: 0.4, scale: 1, caption: `${tag} t=${T}`,
-      mix: [{ ri: 1, lo: 0.1, hi: 0.4, color: [170, 110, 40] }, { ri: b2, lo: 0.1, hi: 0.4, color: [50, 90, 190] }, { ri: b3, lo: 0.1, hi: 0.4, color: [60, 200, 60] }],
+      mix: [{ ri: 1, lo: 0.1, hi: 0.4, color: [170, 110, 40] }, { ri: b2, lo: 0.1, hi: 0.4, color: [50, 90, 190] }, { ri: b3, lo: 0.1, hi: 0.4, color: [60, 200, 60] }, ...(cfg.strip ? [{ ri: R.indexOf('w'), lo: 0.25, hi: 0.35, color: [200, 30, 30] as [number, number, number] }] : [])],
     });
   }
   log(`${tag} done`);
