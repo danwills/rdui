@@ -2403,6 +2403,7 @@ export const NESTED_BUBBLES_2: RuleDef = {
   reagents: ['a1', 'b1', 'a2', 'b2', 'n', 'w', 'a3', 'b3', 's'],
   params: [
     ...NESTED_BUBBLES.params,
+    { name: 'tau_late', value: 0.4, min: 0.02, max: 1 },
     { name: 'r3', value: 0.25, min: 0.2, max: 1 },
     { name: 'F3', value: 0.0367, min: 0.02, max: 0.06 },
     { name: 'k3', value: 0.0649, min: 0.055, max: 0.07 },
@@ -2413,6 +2414,7 @@ export const NESTED_BUBBLES_2: RuleDef = {
   ],
   paramHints: {
     ...NESTED_BUBBLES.paramHints,
+    tau_late: 'How fast the inner layer runs once its bubble has fired: faster, the sub-bubbles fill out to the bubble\'s wall sooner',
     r3: 'How fast the spot layer reacts: slower makes bigger spots further apart (below ~0.2 they die out)',
     F3: 'The spot layer\'s feed (mitosis: spots that divide)',
     k3: 'The spot layer\'s kill',
@@ -2423,6 +2425,11 @@ export const NESTED_BUBBLES_2: RuleDef = {
   },
   formula: NESTED_BUBBLES.formula
     .replace('*q*in1*', '*site*in1*')
+    // (once a bubble's fired, its inner layer speeds up to tau_late: at tau2 the sub-bubbles took ~140k steps to reach
+    // the strip inside its wall (Dan: they don't push out fully))
+    .replace('float hold =', 'float tau = mix(tau2, tau_late, smoothstep(n_thr + win, n_thr + win + 0.5, n));\nfloat hold =')
+    .replace('delta_a2 = tau2*(', 'delta_a2 = tau*(')
+    .replace('delta_b2 = tau2*(', 'delta_b2 = tau*(')
     .replace('float fire =', `// the sites: round each spot of the spot layer, its halo s
 float site = smoothstep(site_lo, site_lo + 0.03, s);
 float fire =`)
