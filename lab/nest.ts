@@ -26,7 +26,7 @@ delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k)*b1;
 // level 2: free inside level 1's bubbles, held empty elsewhere
 float hold = pin*(1.0 - in1);
 // (once: a short window just past n_thr, then let go, as a seed is)
-float fire = step(n_thr, n)*step(n, n_thr + win)*q;
+float fire = clamp((n - n_thr)*100.0, 0.0, 1.0)*clamp((n_thr + win - n)*100.0, 0.0, 1.0)*q;
 delta_a2 = s2*s2*D_a*laplacian_a2 - a2*b2*b2 + F2*(1.0 - a2) + hold*(1.0 - a2) + kick*fire*(${SEA_A} - a2);
 delta_b2 = s2*s2*D_b*laplacian_b2 + a2*b2*b2 - (F2 + k2)*b2 - hold*b2 + kick*fire*(${SEA_B} - b2);
 // a bubble's clock: counts up inside, spread fast through the bubble (so it fires all at once), lost in walls
