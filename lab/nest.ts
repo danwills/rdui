@@ -40,7 +40,7 @@ delta_q = 0.0;`,
 // deterministic random
 const rng = (seed: number) => { let x = seed >>> 0; return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296); };
 
-export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; holes?: number; sites?: number; siteR?: number; tag?: string; seed?: number }) {
+export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; holes?: number; holeR?: number; sites?: number; siteR?: number; tag?: string; seed?: number }) {
   const N = cfg.N ?? 512, tag = cfg.tag ?? 'nest';
   const lab = await makeLab(rule(cfg.set ?? {}), N, {}, 'rest');
   const S4 = lab.layout.S * 4, R = rng(cfg.seed ?? 7);
@@ -51,16 +51,20 @@ export default async function (cfg: { N?: number; at?: number[]; set?: Record<st
     for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) f(((((cy + y) % N) + N) % N * N + ((((cx + x) % N) + N) % N)) * S4);
   };
   // a few level-1 holes
-  for (let h = 0; h < (cfg.holes ?? 5); h++) disk((R() * N) | 0, (R() * N) | 0, 6, (i) => { state[i] = 1; state[i + 1] = 0; });
+  for (let h = 0; h < (cfg.holes ?? 5); h++) disk((R() * N) | 0, (R() * N) | 0, cfg.holeR ?? 12, (i) => { state[i] = 1; state[i + 1] = 0; });
   // nucleation sites
   for (let s = 0; s < (cfg.sites ?? Math.round(N * N / 900)); s++) disk((R() * N) | 0, (R() * N) | 0, cfg.siteR ?? 3, (i) => { state[i + 5] = 1; });
   lab.sim.writeRegion(0, 0, N, N, undefined, state);
   let t = 0;
   for (const T of cfg.at ?? [2000, 6000, 12000]) {
     await lab.run(T - t); t = T;
+    const st = (await lab.read()).state;
+    let h1 = 0, h2 = 0, nmax = 0, bad = 0;
+    for (let i = 0; i < N * N; i++) { const b1 = st[i * S4 + 1], b2 = st[i * S4 + 3]; if (!Number.isFinite(b1 + b2)) bad++; if (b1 < 0.1) { h1++; if (b2 < 0.1) h2++; } nmax = Math.max(nmax, st[i * S4 + 4]); }
+    log(`${tag} t=${T}: level-1 holes ${(100 * h1 / N / N).toFixed(1)}%, level-2 holes in them ${(100 * h2 / Math.max(h1, 1)).toFixed(1)}%, n max ${nmax.toFixed(2)}${bad ? ` NaN ${bad}` : ''}`);
     await saveFrame(`${tag}-${String(T).padStart(6, '0')}.png`, lab, {
       ri: 3, lo: 0, hi: 0.4, scale: 1, caption: `${tag} t=${T}`,
-      mix: [{ ri: 1, lo: 0.1, hi: 0.4, color: [255, 190, 80] }, { ri: 3, lo: 0.1, hi: 0.4, color: [60, 140, 255] }],
+      mix: [{ ri: 1, lo: 0.1, hi: 0.4, color: [200, 140, 50] }, { ri: 3, lo: 0.1, hi: 0.4, color: [40, 90, 200] }],
     });
   }
   log(`${tag} done`);
