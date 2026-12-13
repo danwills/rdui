@@ -538,6 +538,7 @@ async function init() {
     const samples = await reagentSamples();
     s.custom.forEach((c, r) => {
       if (only !== undefined && r !== only) return;
+      if (only === undefined && c.cyclic) return; // (a cyclic one keeps its turn unless fitted by itself)
       if (fitChannel(c, samples[r])) fits[r] = { touched: true };
     });
     ui.sync();
@@ -690,7 +691,8 @@ async function init() {
     on.forEach(([c, r], i) => {
       const v = samples[r];
       // the field's range as it is now (a flat one keeps the range it had): taken at once if never fitted, else eased to
-      const fitted = refit || (c.low === 0 && c.high === 1) ? fitRange(v) : null, range = fitted && floored(r, fitted);
+      // (not a cyclic one: its range is its turn, and fitted narrower its wrap came back as a hard edge, Dan: phase turbulence)
+      const fitted = !c.cyclic && (refit || (c.low === 0 && c.high === 1)) ? fitRange(v) : null, range = fitted && floored(r, fitted);
       // (a roll's fit goes in at once, before its colours blend in, rather than easing in after and muting them (Dan))
       if (range && (refit || (c.low === 0 && c.high === 1))) { writeRange(r, ...range); if (fits[r]) fits[r].target = undefined; }
       else if (range) (fits[r] ??= {}).target = range;
