@@ -1321,13 +1321,29 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     });
     return line;
   }
-  // ⏩: AFAP from any tab (Dan), as the Sim tab's button does, at its frame rate
+  // ⏩: AFAP from any tab (Dan), as the Sim tab's button does, at its frame rate; a double-click turns auto AFAP on or
+  // off, dimmed while it's off (a tap waits out a double-click's 250 ms, so a double doesn't time twice first)
   function afapButton() {
-    const b = button('⏩', async () => {
+    const run = async () => {
       b.disabled = true;
       b.classList.add('busy');
       try { await actions.afap(); sync(); } finally { b.disabled = false; b.classList.remove('busy'); }
-    }, 'AFAP, as fast as possible: tries a few steps/frame on the running field and keeps as many as hold the frame rate set beside the Sim tab\'s AFAP', true);
+    };
+    const b = el('button', { title: 'AFAP, as fast as possible: tries a few steps/frame on the running field and keeps as many as hold the frame rate set beside the Sim tab\'s AFAP · double-click: auto AFAP on or off (for each new rule, scene or size; dim when off)' }, '⏩');
+    let tap = 0;
+    b.addEventListener('click', () => {
+      clearTimeout(tap);
+      tap = window.setTimeout(() => { tap = 0; void run(); }, 250);
+    });
+    b.addEventListener('dblclick', () => {
+      clearTimeout(tap);
+      tap = 0;
+      s.autoAfap = !s.autoAfap;
+      try { localStorage.setItem('rdui.autoAfap', s.autoAfap ? '1' : ''); } catch { /* just this time */ }
+      sync();
+      if (s.autoAfap) void run();
+    });
+    syncers.push(() => b.classList.toggle('auto-off', !s.autoAfap));
     return b;
   }
   // ↶ ↷, after 🎲 (greyed when there's nothing to go back or forward to)

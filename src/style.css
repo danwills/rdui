@@ -73,6 +73,7 @@ html, body {
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 6px; }
 /* the always-there buttons, a row to themselves under the title */
 .rule-line { flex: 1 0 100%; min-width: 0; margin-top: -4px; font-size: 12px; color: var(--text); opacity: 0.8; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.header-btns button.auto-off { opacity: 0.45; }
 .header-btns button.busy { animation: afap-busy 0.8s ease-in-out infinite alternate; }
 @keyframes afap-busy { to { opacity: 0.35; } }
 .rule-line:hover { opacity: 1; }
@@ -327,9 +328,10 @@ header button.narrow span { display: inline-block; transform: scaleX(0.5); margi
 /* tabs that look like tabs (Dan): joined to the line under them, the chosen one open onto the panel below, lit along
    its top; the rest set back (and over the line by a pixel, so the chosen one's missing bottom edge breaks it) */
 .tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 0 0; margin-bottom: -1px; }
-.tabs button { padding: 4px 12px 5px; font-size: 12px; border-radius: 7px 7px 0 0; background: #0c0f14; color: var(--muted); border-color: var(--line); }
-.tabs button:hover { color: var(--text); background: var(--btn); }
-.tabs button.active { background: var(--panel); color: var(--accent); border-bottom-color: var(--panel); box-shadow: inset 0 2px 0 var(--accent); }
+/* (brighter than they were, Dan: the inactive tabs a lighter grey on a button's ground, the line round them lifted) */
+.tabs button { padding: 4px 12px 5px; font-size: 12px; border-radius: 7px 7px 0 0; background: var(--btn); color: #a3adbb; border-color: #2f3746; }
+.tabs button:hover { color: #e3e9f2; background: #222936; }
+.tabs button.active { background: var(--panel); color: var(--accent); border-color: #3a4357; border-bottom-color: var(--panel); box-shadow: inset 0 2px 0 var(--accent); font-weight: 600; }
 /* (the tab's line is the section's top: no second one under it) */
 .panel-top ~ section { border-top: 0; }
 section > h2 { display: none; }
