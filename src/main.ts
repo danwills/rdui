@@ -110,9 +110,21 @@ async function init() {
   }
   const adapter = gotAdapter, device = gotDevice;
   splash('starting the simulation…');
+  // A lost device (a phone short of memory takes it back: Dan's, Android killing apps the moment before) can't be got
+  // back by this page's objects: the page reloads itself onto the same rule, unless it did that under 30 s ago (a loop)
+  let deviceLost = false;
   device.lost.then((info) => {
+    deviceLost = true;
     console.error(`GPU device lost (${info.reason}):`, info.message);
-    readout.textContent = 'GPU device lost — reload the page';
+    if (info.reason === 'destroyed') return;
+    let last = 0;
+    try { last = Number(sessionStorage.getItem('rdui-lost-reload') ?? 0); sessionStorage.setItem('rdui-lost-reload', String(Date.now())); } catch { /* (no storage: one try) */ }
+    if (Date.now() - last < 30000) { readout.textContent = 'GPU device lost again — reload the page'; return; }
+    readout.textContent = 'GPU device lost — restarting…';
+    splash('the GPU dropped this page (low on memory?): restarting…');
+    // (onto the last rule that loaded, rather than a #rule= link it was opened by)
+    try { const id = localStorage.getItem(LAST_RULE_KEY); if (id) history.replaceState(null, '', `#rule=${encodeURIComponent(id)}`); } catch { /* (the link's rule, then) */ }
+    setTimeout(() => location.reload(), 600);
   });
   device.addEventListener('uncapturederror', (e) => console.error((e as GPUUncapturedErrorEvent).error.message));
 
@@ -1079,7 +1091,8 @@ async function init() {
       }
     } catch (e) {
       done();
-      alert(`Couldn't load ${id}: ${(e as Error).message}`);
+      // (not when the device went: the page is restarting)
+      if (!deviceLost) alert(`Couldn't load ${id}: ${(e as Error).message}`);
       ui.rebuildRule();
     } finally {
       done();
