@@ -691,7 +691,7 @@ export class Simulation {
     });
     f[36] = v.fleckLow ?? 0; f[37] = v.fleckHigh ?? 1; f[38] = v.fleckGain ?? 1;
     v.custom?.slice(0, MAX_REAGENTS).forEach((c, r) => {
-      f.set([c.low, c.high, c.power, c.on ? (c.cyclic ? 2 : 1) : 0, ...c.color, c.flip ?? (c.reverse ? 1 : 0)], V_CUSTOM + 8 * r);
+      f.set([c.low, c.high, c.power, c.on ? (c.cyclic ? 2 : 1) : c.cyclic ? -1 : 0, ...c.color, c.flip ?? (c.reverse ? 1 : 0)], V_CUSTOM + 8 * r);
     });
     f[V_GRADE] = v.customContrast ?? 1; f[V_GRADE + 1] = v.customSaturation ?? 1; f[V_GRADE + 2] = v.customGamma ?? 1;
     f[V_GRADE + 3] = v.brightness ?? 1;

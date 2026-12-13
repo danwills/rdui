@@ -84,6 +84,21 @@ fn sampleCyclic(g: vec2<f32>, r: u32, low: f32, high: f32) -> f32 {
   return 0.5 - 0.5 * v.x / max(length(v), 1e-6);
 }
 
+// A cyclic reagent as a turn, 0 to 1 from low round to high, its four cells blended as angles (for a palette's map: blending
+// the values across the wrap drew a line along it, Dan: Schrödinger to Ginzburg–Landau)
+fn sampleTurn(g: vec2<f32>, r: u32, low: f32, high: f32) -> f32 {
+  let p = g - 0.5;
+  let base = vec2<i32>(floor(p));
+  let f = fract(p);
+  let k = 6.2831853 / max(high - low, 1e-6);
+  let a = (reagentAt(cellIdx(base), r) - low) * k;
+  let b = (reagentAt(cellIdx(base + vec2<i32>(1, 0)), r) - low) * k;
+  let c = (reagentAt(cellIdx(base + vec2<i32>(0, 1)), r) - low) * k;
+  let d = (reagentAt(cellIdx(base + vec2<i32>(1, 1)), r) - low) * k;
+  let v = mix(mix(vec2(cos(a), sin(a)), vec2(cos(b), sin(b)), f.x), mix(vec2(cos(c), sin(c)), vec2(cos(d), sin(d)), f.x), f.y);
+  return fract(atan2(v.y, v.x) / 6.2831853 + 1.0);
+}
+
 fn paramAt(cell: u32, slot: u32) -> f32 {
   return params[cell * P + (slot >> 2u)][slot & 3u];
 }
@@ -305,7 +320,10 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let cell = cellIdx(vec2<i32>(floor(g)));
 
   var col: vec3<f32>;
-  let t = norm(sampleReagent(g, view.reagent), view.low, view.high);
+  // (a ↻ cyclic reagent, its custom channel's w 2, or −1 while off, blended as a turn round the map)
+  let cw = view.custom[2u * min(view.reagent, 31u)].w;
+  var t: f32;
+  if (cw > 1.5 || cw < -0.5) { t = sampleTurn(g, view.reagent, view.low, view.high); } else { t = norm(sampleReagent(g, view.reagent), view.low, view.high); }
   if (view.mode == 1u) {
     var pc = vec3<f32>(0.0);
     for (var k = 0u; k < 3u; k++) {
