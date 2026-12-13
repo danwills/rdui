@@ -889,6 +889,9 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   const ruleSel = el('select', { class: 'rule-select', title: 'rule (a numbered series under its name)' });
   const sceneSel = el('select', { class: 'rule-select', title: 'one of this rule\'s scenes, or none: the rule\'s own start' });
   let shownFamily = '';
+  // a family picked to look through: its rules listed, none loaded till one's chosen (Dan: a heavy first rule, Mud
+  // cracks on the phone, loaded by itself and crashed it)
+  let browsing: string | null = null;
   // "Momentum Bubbles 12 (soft gates)" → series "Momentum Bubbles", "12 · soft gates"; "Sand dunes (ever deeper)" →
   // "Sand dunes", "ever deeper"; "Fluid swirls: upwind" → "Fluid swirls", "upwind". An unnumbered name is its
   // series' first: "1" in a numbered one ("Mud cracks"; "Flame waves (self-lighting)" → "1 · self-lighting"), else "plain"
@@ -901,7 +904,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   function fillRules() {
     const all = rc.choices(), cur = rc.currentId();
     const here = all.find((c) => c.id === cur);
-    const family = here?.group ?? (shownFamily || 'Imported');
+    if (browsing === here?.group) browsing = null;
+    const family = browsing ?? here?.group ?? (shownFamily || 'Imported');
     shownFamily = family;
     const families = [...new Set(all.map((c) => c.group))];
     if (!families.includes(family)) families.push(family);
@@ -946,10 +950,11 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       }
       g.append(el('option', { value: i.r.id, title: i.r.label }, text));
     }
-    // the current rule if it isn't one of the family's (an imported or edited one)
-    if (!rules.some((c) => c.id === ruleId)) nodes.push(el('option', { value: ruleId }, rc.rule().source ?? rc.rule().name));
+    // the current rule if it isn't one of the family's (an imported or edited one); browsing another, a prompt
+    if (browsing) nodes.unshift(el('option', { value: '', disabled: '' }, `Choose a rule (${rules.length})…`));
+    else if (!rules.some((c) => c.id === ruleId)) nodes.push(el('option', { value: ruleId }, rc.rule().source ?? rc.rule().name));
     ruleSel.replaceChildren(...nodes);
-    ruleSel.value = ruleId;
+    ruleSel.value = browsing ? '' : ruleId;
     // its scenes
     const rl = all.find((c) => c.id === ruleId)?.label ?? rc.rule().name;
     const scenes = order(all.filter((c) => c.rule === ruleId));
@@ -957,14 +962,14 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       ...scenes.map((c) => el('option', { value: c.id, title: c.label }, shortScene(c.label, rl, family))));
     sceneSel.value = cur;
     sceneSel.disabled = !scenes.length;
+    if (browsing) { sceneSel.replaceChildren(el('option', { value: '' }, 'Choose a rule first')); sceneSel.disabled = true; }
   }
   fillRules();
   familySel.addEventListener('change', () => {
-    const inFamily = rc.choices().filter((c) => !c.rule && c.group === familySel.value);
-    const first = s.menuNewest ? inFamily[inFamily.length - 1] : inFamily[0];
-    if (first) actions.selectRule(first.id);
+    browsing = familySel.value;
+    fillRules();
   });
-  ruleSel.addEventListener('change', () => actions.selectRule(ruleSel.value));
+  ruleSel.addEventListener('change', () => { if (!ruleSel.value) return; browsing = null; actions.selectRule(ruleSel.value); });
   sceneSel.addEventListener('change', () => actions.selectRule(sceneSel.value));
   const ruleBody = el('div');
   // what the Seed and Params tools paint, on the Tool tab (rebuilt with the rule, as ruleBody is)

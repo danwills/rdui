@@ -228,7 +228,7 @@ async function init() {
   let lastFrameT = performance.now(), stepCarry = 0;
   // sharing the GPU: one frame's work in flight at a time, and the steps scaled by `throttle` so the GPU is busy with
   // ours (submit to done, which counts others' work queued ahead too) for at most gpuShare of the time
-  let inFlight = 0, busySince = 0, lastDone = 0, busyMs = 0, busyT = performance.now(), throttle = 1, gpuUse = 0;
+  let inFlight = 0, busySince = 0, lastDone = 0, busyMs = 0, stepMs = 0, stepMsSim: unknown = null, busyT = performance.now(), throttle = 1, gpuUse = 0;
   // (off when easing the steps right down didn't bring the GPU under its share: the time isn't the steps'. Firefox takes
   // ~90 ms to draw and show each frame, with almost no steps: eased for that, the field all but stopped (Dan). Back on
   // with each new start)
@@ -2327,8 +2327,14 @@ async function init() {
     const most = s.stepsPerFrame * (easeHelps ? 1 : 6);
     const due = s.running ? Math.min(most, s.stepsPerFrame * throttle * elapsed / (1000 / 60) + stepCarry) : 0;
     // (whole cycles only, for a rule that takes turns at passes)
-    const cycle = rule.stepCycle ?? 1, run = Math.floor(due / cycle) * cycle;
-    stepCarry = s.running ? due - run : 0;
+    const cycle = rule.stepCycle ?? 1;
+    // no frame's steps over ~400 ms of GPU work, by what a step has taken (a phone's GPU driver kills a batch that runs
+    // for seconds, and the page with it: Dan's, on Mud cracks' 200 a frame, more when catching up, even at 256²); a new
+    // field's cost unknown, a few cycles till it's measured
+    if (stepMsSim !== sim) { stepMs = 0; stepMsSim = sim; }
+    const budget = stepMs > 0 ? Math.max(cycle, Math.floor(400 / stepMs / cycle) * cycle) : 4 * cycle;
+    const run = Math.min(budget, Math.floor(due / cycle) * cycle);
+    stepCarry = s.running ? Math.min(due - run, s.stepsPerFrame) : 0;
     const n = settingUp ? 0 : run + pendingSteps * cycle;
     pendingSteps = 0;
     sim.step(enc, n);
@@ -2340,8 +2346,15 @@ async function init() {
     const sent = performance.now();
     if (inFlight++ === 0) busySince = sent;
     // (the GPU's busy time as the union of the frames' spans, not their sum: two in flight overlap)
+    const stepped = n, onSim = sim;
     void device.queue.onSubmittedWorkDone().then(() => {
       const done = performance.now();
+      // (a step's cost, from frames with enough steps that the draw and the wait don't swamp it; high-side biased: an
+      // over-estimate only slows things, an under-estimate can hang the GPU)
+      if (stepped >= 4 * (rule.stepCycle ?? 1) && onSim === stepMsSim) {
+        const per = (done - Math.max(sent, lastDone)) / stepped;
+        stepMs = stepMs > 0 ? (per > stepMs ? per : stepMs + (per - stepMs) * 0.2) : per;
+      }
       busyMs += done - Math.max(sent, lastDone);
       lastDone = done;
       inFlight = Math.max(0, inFlight - 1);
