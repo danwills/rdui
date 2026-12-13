@@ -113,18 +113,25 @@ async function init() {
   // A lost device (a phone short of memory takes it back: Dan's, Android killing apps the moment before) can't be got
   // back by this page's objects: the page reloads itself onto the same rule, unless it did that under 30 s ago (a loop)
   let deviceLost = false;
+  const restartOn = (id: string) => {
+    history.replaceState(null, '', `#rule=${encodeURIComponent(id)}`);
+    setTimeout(() => location.reload(), 600);
+  };
   device.lost.then((info) => {
     deviceLost = true;
     console.error(`GPU device lost (${info.reason}):`, info.message);
     if (info.reason === 'destroyed') return;
     let last = 0;
     try { last = Number(sessionStorage.getItem('rdui-lost-reload') ?? 0); sessionStorage.setItem('rdui-lost-reload', String(Date.now())); } catch { /* (no storage: one try) */ }
-    if (Date.now() - last < 30000) { readout.textContent = 'GPU device lost again — reload the page'; return; }
+    // onto the last rule that loaded, rather than a #rule= link it was opened by; lost again within 30 s, that rule's
+    // too much for the device just now: plain Gray-Scott, light anywhere (Dan: the phone kept coming back to Mud cracks
+    // 12, losing it again, and then no other rule would load)
+    const again = Date.now() - last < 30000;
+    let id = 'builtin:0';
+    try { if (!again) id = localStorage.getItem(LAST_RULE_KEY) || id; } catch { /* (Gray-Scott) */ }
     readout.textContent = 'GPU device lost — restarting…';
-    splash('the GPU dropped this page (low on memory?): restarting…');
-    // (onto the last rule that loaded, rather than a #rule= link it was opened by)
-    try { const id = localStorage.getItem(LAST_RULE_KEY); if (id) history.replaceState(null, '', `#rule=${encodeURIComponent(id)}`); } catch { /* (the link's rule, then) */ }
-    setTimeout(() => location.reload(), 600);
+    splash(again ? 'the GPU dropped this page again: restarting on plain Gray-Scott…' : 'the GPU dropped this page (low on memory?): restarting…');
+    restartOn(id);
   });
   device.addEventListener('uncapturederror', (e) => console.error((e as GPUUncapturedErrorEvent).error.message));
 
@@ -1045,6 +1052,8 @@ async function init() {
   }
 
   async function selectRule(id: string) {
+    // (the device gone, nothing loads on it: the page restarts on the rule asked for)
+    if (deviceLost && id !== 'collection') { splash('restarting the GPU…'); restartOn(id); return; }
     if (id === 'collection') {
       // (not a rule: the menus go back to the one running)
       ui.rebuildRule();
