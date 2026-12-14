@@ -8,7 +8,7 @@ import { ladder, onLadderClaim } from './ladder';
 import { openColourPicker } from './colourpick';
 import { solitonSizes } from './stamps';
 
-export type Tool = 'seed' | 'erase' | 'params' | 'wall' | 'unwall' | 'smooth' | 'push' | 'move' | 'capture' | 'stamp' | 'probe';
+export type Tool = 'seed' | 'erase' | 'params' | 'wall' | 'unwall' | 'smooth' | 'push' | 'move' | 'shape' | 'capture' | 'stamp' | 'probe';
 
 /** Fleck palettes' default hue shape and offset (Dan's picks), the offset per palette: HSV fleck (5), OKLCH fleck (6). */
 export const HUE_DEFAULTS = { shape: 1.2, offset: 0.6, offsets: { 5: 0.39, 6: 0.6 } as Record<number, number> };
@@ -135,6 +135,12 @@ export interface Settings {
   solGap: number;
   solPairPhase: number;
   solMotion: 'still' | 'together' | 'headon' | 'spiral';
+  /** The Shape tool: the picked window's remembered shape (its template's half-size in cells, aspect, angle in degrees
+   * clockwise from east, and squareness: the superellipse's power, 1 a diamond, 2 an ellipse, higher a squarer box) */
+  winSize: number;
+  winAspect: number;
+  winAngle: number;
+  winSquare: number;
 }
 
 export interface Actions {
@@ -142,6 +148,8 @@ export interface Actions {
   /** What each paint tool touches: the menu (paintcfg.ts), and keeping the ticks after a change made in the panel. */
   configurePaint(): void;
   savePaint(): void;
+  /** The Shape tool's sliders moved: the picked window's memory rewritten to them. */
+  shapeWindow(): void;
   reset(): void;
   /** Reload the current rule or scene from scratch, as if picked from the menu. */
   restart(): void;
@@ -234,6 +242,7 @@ export const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'smooth', label: 'Smooth', key: '9', hint: 'blur the pattern, rounding off walls and blurring painted params too · right-drag does just walls and painted params · walls thinner than about a sixth of the brush go · strength 0.5 is one full pass a dab, up to 8 at 1' },
   { id: 'push', label: 'Push', key: '0', hint: 'drag across a bubble to send it that way (its momentum set to its content × the rule\'s speed); in a fluid, drag to shove the fluid itself that way (Schrödinger\'s Smoke too, shedding vortices off the brush\'s sides; the line shape launches one vortex pair as wide as the brush instead); on sand, drag to bulldoze it along, piling up ahead · right-drag brakes it · strength up to 1: how far each dab goes; above 1 (up to 10): that many times the speed; negative: the other way · rules with momentum, fluids and sand only' },
   { id: 'move', label: 'Move', key: 'm', hint: 'pick up a window, drag it and let go: it crawls to where you put it, keeping its shape (rules with windows only)' },
+  { id: 'shape', label: 'Shape', key: 'n', hint: 'click a window to pick it, then set the shape it remembers with the sliders below: it regrows into it where it stands (rules with windows only)' },
   { id: 'capture', label: 'Capture', key: '5', hint: 'drag a rectangle to capture it as a stamp' },
   { id: 'stamp', label: 'Stamp', key: '6', hint: 'click to place the selected stamp · Q/E rotate · X mirror' },
   { id: 'probe', label: 'Probe', key: '7', hint: 'drag a rectangle to measure it · right-click a probe removes it' },
@@ -310,6 +319,10 @@ export function defaultSettings(): Settings {
     solSize: 4,
     solSpeed: 0.15,
     solPhase: 0,
+    winSize: 50,
+    winAspect: 1,
+    winAngle: 0,
+    winSquare: 2,
     solHeading: 0,
     solKind: 'single',
     solBreathe: 1,
@@ -483,6 +496,10 @@ export function guardSliders() {
 
 /** Tooltips for the panel's own controls, by the setting each one sets. */
 const SETTING_HINTS: Partial<Record<keyof Settings, string>> = {
+  winSize: 'the window\'s size: its template\'s half-width, in cells (for a long one, the mean of its two)',
+  winAspect: 'how long it is for its width',
+  winAngle: 'its long side\'s angle, in degrees clockwise from east',
+  winSquare: 'its corners: 1 a diamond, 2 an ellipse, higher a box with ever tighter corners',
   reagent: 'which reagent the palette colours',
   low: 'the value shown as the bottom of the palette',
   high: 'the value shown as the top of the palette',
@@ -658,6 +675,19 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
    * a Negative tick there (pushes away from the target: seeds the opposite way, erase exaggerates, smooth sharpens),
    * so the sign stays out of the way; the box shows and takes the total, from -1 to 1 (10 for Push).
    */
+  // the Shape tool's sliders: the picked window's remembered shape, rewritten as they move
+  function shapeRows() {
+    const change = () => actions.shapeWindow();
+    const box = el('div', { class: 'subsection' },
+      el('p', { class: 'hint' }, 'Click a window to pick it; its outline shows the shape it remembers.'),
+      slider('size', 'winSize', 10, 150, 1, 0, change),
+      slider('aspect', 'winAspect', 1, 4, 0.01, 2, change),
+      slider('angle', 'winAngle', -90, 90, 1, 0, change),
+      slider('squareness', 'winSquare', 1, 12, 0.1, 1, change));
+    syncers.push(() => (box.style.display = s.tool === 'shape' && rc.rule().windows ? '' : 'none'));
+    return box;
+  }
+
   function strengthRow() {
     const POW = [1, 0, -1, -2, -3, -4, -5, -6, -7];
     const MULTS = POW.map((e) => 10 ** e);
@@ -864,8 +894,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     syncers.push(() => b.classList.toggle('active', s.tool === t.id));
     // Push only for rules with momentum, and fluids
     if (t.id === 'push') syncers.push(() => { const r = rc.rule(); b.style.display = r.momentum || r.stir || r.vortexPush || r.doze ? '' : 'none'; });
-    // Move only for rules with windows
-    if (t.id === 'move') syncers.push(() => { b.style.display = rc.rule().windows ? '' : 'none'; });
+    // Move and Shape only for rules with windows
+    if (t.id === 'move' || t.id === 'shape') syncers.push(() => { b.style.display = rc.rule().windows ? '' : 'none'; });
     toolRow.append(b);
   }
   syncers.push(() => (toolHint.textContent = TOOLS.find((t) => t.id === s.tool)!.hint));
@@ -1415,6 +1445,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       logSlider('radius', 'radius', 80, 1e6, () => defaultSettings().radius),
       strengthRow(),
       slider('hardness', 'hardness', 0, 1, 0.01, 2),
+      shapeRows(),
       select('shape', 'brushShape', () => [['free', 'freehand'], ['line', 'line (press, drag to the end)'], ['circle', 'circle (press the centre, drag out)']]).row,
       paintBody,
     ),

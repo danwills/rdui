@@ -36,7 +36,8 @@ export class Overlay {
 
   /** ring: the brush's size, shown for a moment while its radius changes (grid cells; a = its opacity, fading out). */
   draw(gridW: number, gridH: number, probes: Probe[], reagent: number, drag: Rect | null, dragColor: string, ghost: Ghost | null, shape: ShapePreview | null = null,
-    ring: { x: number; y: number; r: number; a: number } | null = null, view: { span: [number, number]; offset: [number, number] } = { span: [gridW, gridH], offset: [0, 0] }) {
+    ring: { x: number; y: number; r: number; a: number } | null = null, view: { span: [number, number]; offset: [number, number] } = { span: [gridW, gridH], offset: [0, 0] },
+    outline: [number, number][] | null = null) {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     // once for each copy of the field the view shows (one, unless it's panned or tiled)
@@ -46,9 +47,26 @@ export class Overlay {
         ctx.save();
         ctx.translate(((i * gridW - ox) / sw) * canvas.width, ((j * gridH - oy) / sh) * canvas.height);
         this.drawOnce(sw, sh, probes, reagent, drag, dragColor, ghost, shape, ring);
+        if (outline) this.drawOutline(outline, sw, sh, gridW, gridH);
         ctx.restore();
       }
     }
+  }
+
+  /** A closed path in grid cells (a window's template, say), and its copies a field away (it may cross the wrap). */
+  private drawOutline(pts: [number, number][], sw: number, sh: number, gridW: number, gridH: number) {
+    const { ctx, canvas } = this;
+    const sx = canvas.width / sw, sy = canvas.height / sh, dpr = window.devicePixelRatio || 1;
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.strokeStyle = '#ffffffcc';
+    ctx.setLineDash([5 * dpr, 4 * dpr]);
+    for (const di of [-1, 0, 1]) for (const dj of [-1, 0, 1]) {
+      ctx.beginPath();
+      pts.forEach(([x, y], k) => (k ? ctx.lineTo : ctx.moveTo).call(ctx, (x + di * gridW) * sx, (y + dj * gridH) * sy));
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
   }
 
   private drawOnce(sw: number, sh: number, probes: Probe[], reagent: number, drag: Rect | null, dragColor: string, ghost: Ghost | null,
