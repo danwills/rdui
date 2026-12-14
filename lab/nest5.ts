@@ -59,7 +59,7 @@ export default async function (cfg: { N?: number; at?: number[]; tag?: string; s
     if (cfg.probe) { const [x, y0, y1] = cfg.probe; log('b1 ' + Array.from({ length: y1 - y0 + 1 }, (_, k) => st[((y0 + k) * N + x) * S4 + b1].toFixed(2)).join(' ')); log('ea/one ' + Array.from({ length: y1 - y0 + 1 }, (_, k) => { const i = ((y0 + k) * N + x) * S4; return (st[i + ix('ea')] / Math.max(st[i + one], 1e-6)).toFixed(2); }).join(' ')); }
     await saveFrame(`${tag}-${String(T).padStart(6, '0')}.png`, lab, {
       ri: b2, lo: 0, hi: 0.4, scale: 1, caption: `${tag} t=${T}`,
-      mix: [{ ri: b1, lo: 0.1, hi: 0.4, color: [170, 110, 40] }, { ri: b2, lo: 0.1, hi: 0.4, color: [50, 90, 190] }, { ri: b3, lo: 0.1, hi: 0.4, color: [60, 200, 60] }],
+      mix: [{ ri: b1, lo: 0.1, hi: 0.4, color: [170, 110, 40] }, { ri: b2, lo: 0.1, hi: 0.4, color: [50, 90, 190] }, { ri: b3, lo: 0.1, hi: 0.4, color: [60, 200, 60] }, { ri: ix('pop'), lo: 0, hi: 0.3, color: [150, 200, 255] }],
     });
   }
   log(`${tag} done`);
