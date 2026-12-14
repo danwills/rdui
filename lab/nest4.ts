@@ -64,15 +64,27 @@ ${MEM.map(spread).join('\n')}`,
   };
 };
 
-export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; tag?: string; cx?: number; cy?: number; size?: number; aspect?: number; angle?: number; round?: number; r?: number; probe?: boolean }) {
+export default async function (cfg: { N?: number; at?: number[]; set?: Record<string, number>; tag?: string; cx?: number; cy?: number; size?: number; aspect?: number; angle?: number; round?: number; r?: number; probe?: boolean; cut?: { at: number; disks: [number, number, number][]; all?: boolean } }) {
   const N = cfg.N ?? 384, tag = cfg.tag ?? 'n4';
   const L = Math.log(cfg.aspect ?? 1), th = ((cfg.angle ?? 0) * Math.PI) / 180;
   const mem = [1, (cfg.cx ?? 0.5) * N, (cfg.cy ?? 0.5) * N, cfg.size ?? 100, L * Math.cos(2 * th), L * Math.sin(2 * th), cfg.round ?? 2];
-  const lab = await makeLab(rule(cfg.set ?? {}, N, mem, cfg.r ?? 0.025), N, {}, 'initial');
+  const def = rule(cfg.set ?? {}, N, mem, cfg.r ?? 0.025);
+  const lab = await makeLab(def, N, {}, 'initial');
   const S4 = lab.layout.S * 4, R = lab.layout.reagents, ix = (n: string) => R.indexOf(n);
   const [b1, b2, b3, ms, one] = ['b1', 'b2', 'b3', 'ms', 'one'].map(ix);
   let t = 0;
   for (const T of cfg.at ?? [10000, 30000]) {
+    // (a cut, as Erase makes one: every reagent but where the cell is back to rest, in disks)
+    if (cfg.cut && t < cfg.cut.at && T >= cfg.cut.at) {
+      await lab.run(cfg.cut.at - t); t = cfg.cut.at;
+      const { state } = await lab.read(), keep = cfg.cut.all ? [] : [ix('X'), ix('Y')];
+      for (const [cx, cy, r] of cfg.cut.disks) for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) {
+        const i = (((cy + y + N) % N) * N + ((cx + x + N) % N)) * S4;
+        def.rest.forEach((v, j) => { if (!keep.includes(j)) state[i + j] = v ?? 0; });
+      }
+      lab.sim.writeRegion(0, 0, N, N, undefined, state);
+      log(`${tag} cut at ${t}`);
+    }
     await lab.run(T - t); t = T;
     const st = (await lab.read()).state;
     if (cfg.probe) log('NaN by reagent ' + R.map((n, j) => { let k = 0; for (let i = 0; i < N * N; i++) if (!Number.isFinite(st[i * S4 + j])) k++; return k ? n + ':' + k : ''; }).filter(Boolean).join(' '));

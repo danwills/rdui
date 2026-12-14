@@ -124,6 +124,8 @@ export interface RuleDef {
   paramHints?: Record<string, string>;
   /** Parameter names stored per cell (paintable). Up to 7. */
   paintable: string[];
+  /** Reagents that are fixed fields (where each cell is, say): Erase and Smooth leave them be. */
+  fixed?: string[];
   /**
    * The custom palette's fit floors (fit v3), by reagent: the narrowest range a fit that follows the field will show,
    * about the span the reagent's values have once things get going, so near-flat noise before then isn't stretched to
@@ -2566,6 +2568,7 @@ export const NESTED_BUBBLES_4: RuleDef = {
     + 'round-cornered rectangle and a square), and inside, as in Nested bubbles 2, sub-bubbles grow from dividing spots, '
     + 'each with its own membrane.',
   reagents: [...NESTED_BUBBLES_2.reagents, 'X', 'Y', 'g', ...WINDOW_MEM.flatMap((m) => [m, 'g' + m])],
+  fixed: ['X', 'Y'],
   params: [
     ...NESTED_BUBBLES_2.params,
     { name: 'kt', value: 0.01, min: 0, max: 0.03 },

@@ -1945,8 +1945,9 @@ async function init() {
       // (Smooth: the left-drag blurs the pattern, which people try first; the right, walls and painted params only (Dan))
       ...(mode === BrushMode.Smooth ? { clear: !alt } : mode === BrushMode.Push || mode === BrushMode.Stir ? { clear: alt } : {}),
       // (what Erase and Smooth touch, as Configure paint has them; Erase's right-drag erases everything)
-      ...(mode === BrushMode.Erase && !(s.tool === 'erase' && alt) ? { mask: rule.reagents.map((r) => !s.eraseSkip[r]) } : {}),
-      ...(mode === BrushMode.Smooth ? { mask: rule.reagents.map((r) => !s.smoothSkip[r]), skipParams: rule.paintable.filter((n) => s.smoothParamSkip[n]) } : {}),
+      // (a rule's fixed fields, such as where each cell is, never: erased, they'd be lost)
+      ...(mode === BrushMode.Erase ? { mask: rule.reagents.map((r) => !rule.fixed?.includes(r) && ((s.tool === 'erase' && alt) || !s.eraseSkip[r])) } : {}),
+      ...(mode === BrushMode.Smooth ? { mask: rule.reagents.map((r) => !rule.fixed?.includes(r) && !s.smoothSkip[r]), skipParams: rule.paintable.filter((n) => s.smoothParamSkip[n]) } : {}),
     }];
   }
 
