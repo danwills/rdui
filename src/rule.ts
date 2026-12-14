@@ -2535,18 +2535,20 @@ delta_gc = (g*c - gc)/timestep;`,
   seed: [...NESTED_BUBBLES_2.seed, 100, 1, 100],
   seedNoise: [...NESTED_BUBBLES_2.seedNoise, 0, 0, 0],
   // one seed in the middle, its content enough for a window ~270 across
+  // (a seed ~9.6 cells across at 256², its content 88.9: the same in all as 200 over 6.4, the window's size as it was;
+  // at 6.4 the noisy spot seed sometimes died, leaving the window no sites)
   initial: [
     { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     { chem: 'a2', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     { chem: 'g', op: 'overwrite', fill: { type: 'constant', value: 0.001 }, shape: { type: 'everywhere' } },
-    { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 0.4022 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.025 } },
-    { chem: 'b1', op: 'overwrite', fill: { type: 'constant', value: 0.3816 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.025 } },
-    { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.025 } },
-    { chem: 'b3', op: 'overwrite', fill: { type: 'white_noise', low: 0, high: 0.5 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.025 } },
-    { chem: 'c', op: 'overwrite', fill: { type: 'constant', value: 200 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.025 } },
-    { chem: 'g', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.025 } },
-    { chem: 'gc', op: 'overwrite', fill: { type: 'constant', value: 200 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.025 } },
+    { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 0.4022 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.0375 } },
+    { chem: 'b1', op: 'overwrite', fill: { type: 'constant', value: 0.3816 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.0375 } },
+    { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.0375 } },
+    { chem: 'b3', op: 'overwrite', fill: { type: 'white_noise', low: 0, high: 0.5 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.0375 } },
+    { chem: 'c', op: 'overwrite', fill: { type: 'constant', value: 88.9 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.0375 } },
+    { chem: 'g', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.0375 } },
+    { chem: 'gc', op: 'overwrite', fill: { type: 'constant', value: 88.9 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.0375 } },
   ],
   view: {
     ...NESTED_BUBBLES_2.view,
@@ -2578,7 +2580,8 @@ const windowSpread = (q: string, drift = true) => `delta_${q} = Dm*(fe*(east_${q
 // a window's seed: (cx, cy) as fractions, size in cells (the geometric mean of its half-widths), angle in degrees
 // (target: with a target too, where it's to go, here where it is)
 const windowSeed = (cx: number, cy: number, size: number, aspect: number, angle: number, round: number, target = false): RuleDef['initial'] => {
-  const shape = { type: 'circle' as const, cx, cy, r: 0.025 }, L = Math.log(aspect), th = (angle * Math.PI) / 180;
+  // (~9.6 cells across at 256²: at 6.4 the noisy spot seed sometimes died, leaving the window with no sites at all)
+  const shape = { type: 'circle' as const, cx, cy, r: 0.0375 }, L = Math.log(aspect), th = (angle * Math.PI) / 180;
   const mem = [1, cx * 384, cy * 384, size, L * Math.cos(2 * th), L * Math.sin(2 * th), round];
   const tgt = target ? [['tx', cx * 384], ['ty', cy * 384]] as const : [];
   return [
