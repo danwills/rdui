@@ -214,6 +214,12 @@ export interface RuleDef {
    */
   momentum?: { x: string; y: string; mass?: string; speed: number; /** a reagent holding the momentum's size, set with it */ size?: string };
   /**
+   * Windows that remember where they're going, for the Move tool: a window is the cells where `body` is over `core`
+   * (flood-filled from where it's picked up); let go, its target (`tx`, `ty`: amounts over its `carrier`, in the units
+   * of `x`, `y`, where each cell is) moves by the drag.
+   */
+  windows?: { body: string; core: number; carrier: string; x: string; y: string; tx: string; ty: string };
+  /**
    * A vorticity fluid's spin reagent, for the Push tool without a momentum: a drag adds the spin of a flow along the
    * stroke at `speed` (cells per time), so the fluid itself is shoved, nothing painted in (right-drag stills it).
    */
@@ -2547,7 +2553,10 @@ delta_gc = (g*c - gc)/timestep;`,
 const WINDOW_MEM = ['one', 'ox', 'oy', 'ms', 'ea', 'eb', 'mn'];
 // spread through the window's core as flows to and from each neighbour, each face's gate the two cells' cores averaged
 // (so none is made or lost, and none crosses into a cell outside the core but the one just past its edge)
-const windowSpread = (q: string) => `delta_${q} = Dm*(fe*(east_${q} - ${q}) + fw*(west_${q} - ${q}) + fn*(north_${q} - ${q}) + fs*(south_${q} - ${q}));`;
+// (with a drift up the window's slope (sc_ here, se_ east of here …), each face's flow one way: so the cells its back leaves behind, as it
+// moves or shrinks, hand their memory on inwards rather than keeping it, stranded, the window's whole memory thinning)
+const windowSpread = (q: string, drift = true) => `delta_${q} = Dm*(fe*(east_${q} - ${q}) + fw*(west_${q} - ${q}) + fn*(north_${q} - ${q}) + fs*(south_${q} - ${q}))`
+  + (drift ? '' : ';') + (!drift ? '' : ['east', 'west', 'north', 'south'].map((d) => ` + Ad*(max(sc_ - s${d[0]}_, 0.0)*${d}_${q} - max(s${d[0]}_ - sc_, 0.0)*${q})`).join('') + ';');
 // a window's seed: (cx, cy) as fractions, size in cells (the geometric mean of its half-widths), angle in degrees
 // (target: with a target too, where it's to go, here where it is)
 const windowSeed = (cx: number, cy: number, size: number, aspect: number, angle: number, round: number, target = false): RuleDef['initial'] => {
@@ -2578,11 +2587,13 @@ export const NESTED_BUBBLES_4: RuleDef = {
     ...NESTED_BUBBLES_2.params,
     { name: 'kt', value: 0.01, min: 0, max: 0.03 },
     { name: 'Dm', value: 0.2, min: 0.01, max: 0.24 },
+    { name: 'Ad', value: 0.5, min: 0, max: 1 },
   ],
   paramHints: {
     ...NESTED_BUBBLES_2.paramHints,
     kt: 'How hard a window is held to its remembered shape (its kill raised outside it)',
     Dm: 'How fast a window\'s memory spreads through it (it must keep up with the window\'s growth)',
+    Ad: 'How fast a window\'s memory is drawn inwards, out of the cells its edge leaves as it moves or shrinks (so none is left behind)',
   },
   formula: NESTED_BUBBLES_2.formula
     .replace('delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k)*b1;', `// the window's memory, each amount over the carrier one (where it hasn't reached yet, no say)
@@ -2615,9 +2626,14 @@ float fe = 0.5*(core + smoothstep(0.2, 0.3, east_b1));
 float fw = 0.5*(core + smoothstep(0.2, 0.3, west_b1));
 float fn = 0.5*(core + smoothstep(0.2, 0.3, north_b1));
 float fs = 0.5*(core + smoothstep(0.2, 0.3, south_b1));
+float sc_ = smoothstep(0.0, 0.3, b1);
+float se_ = smoothstep(0.0, 0.3, east_b1);
+float sw_ = smoothstep(0.0, 0.3, west_b1);
+float sn_ = smoothstep(0.0, 0.3, north_b1);
+float ss_ = smoothstep(0.0, 0.3, south_b1);
 delta_X = 0.0;
 delta_Y = 0.0;
-${WINDOW_MEM.map(windowSpread).join('\n')}`,
+${WINDOW_MEM.map((q) => windowSpread(q)).join('\n')}`,
   rest: [...NESTED_BUBBLES_2.rest, 0, 0, ...WINDOW_MEM.map(() => 0)],
   seed: [...NESTED_BUBBLES_2.seed, ...Array(2 + WINDOW_MEM.length).fill(null)],
   seedNoise: [...NESTED_BUBBLES_2.seedNoise, ...Array(2 + WINDOW_MEM.length).fill(0)],
@@ -2653,42 +2669,68 @@ export const NESTED_BUBBLES_5: RuleDef = {
     + 'memory; its remembered centre moves with it, and the window crawls after: it grows at the front and draws back at '
     + 'the back, as it heals a notch, keeping its shape (and its sub-bubbles, regrown at the front). Let go, friction '
     + 'stops it.',
-  reagents: [...NESTED_BUBBLES_4.reagents, 'px', 'py'],
+  reagents: [...NESTED_BUBBLES_4.reagents, 'px', 'py', 'tx', 'ty'],
   params: [
     ...NESTED_BUBBLES_4.params,
     { name: 'v_max', value: 0.004, min: 0, max: 0.02 },
     { name: 'friction', value: 0.0005, min: 0, max: 0.01 },
     { name: 'lag', value: 0.05, min: 0, max: 0.5 },
+    { name: 'seek', value: 0.0005, min: 0, max: 0.01 },
+    { name: 'v_seek', value: 0.002, min: 0, max: 0.01 },
+    { name: 'giveup', value: 0.05, min: 0, max: 0.5 },
+    { name: 'stuck_at', value: 0.65, min: 0.3, max: 1 },
   ],
   paramHints: {
     ...NESTED_BUBBLES_4.paramHints,
     v_max: 'Top speed of a dragged window, cells a step: faster than its edge can grow (~0.004) and it leaves its body behind',
     friction: 'How fast a window\'s momentum dies once let go',
     lag: 'How hard a window brakes where its body lags behind its template: it goes only as fast as its body can follow, and stops when blocked',
+    v_seek: 'The fastest a window crawls to its target (cells a step): slow enough that its body keeps up',
+    stuck_at: 'How far short of its template a window\'s edge must fall (on the template\'s scale, 1 its edge) before it counts as blocked',
+    giveup: 'How soon a blocked window gives up on its target: where its edge falls well short of its template (pressed against something), the target comes back towards where it is',
+    seek: 'How eagerly a window heads for its target (set with Move): its speed, cells a step, per cell still to go (up to v_max)',
   },
   momentum: { x: 'px', y: 'py', mass: 'one', speed: 0.004 },
+  windows: { body: 'b1', core: 0.2, carrier: 'one', x: 'X', y: 'Y', tx: 'tx', ty: 'ty' },
   formula: NESTED_BUBBLES_4.formula
-    .replace('delta_X = 0.0;', `// the window's velocity (its momentum over one; y up, as Push's), capped
+    .replace('delta_X = 0.0;', `// the window's velocity: its momentum over one (y up, as Push's), and towards its target (tx, ty, also over one:
+// where Move put it), the short way round, faster the further it has to go; capped, in X and Y (y down)
 float wvx = clamp(px*io, -v_max, v_max);
 float wvy = clamp(py*io, -v_max, v_max);
+float gx = (tx - ox)*io;
+float gy = (ty - oy)*io;
+gx = gx - 384.0*floor(gx/384.0 + 0.5);
+gy = gy - 384.0*floor(gy/384.0 + 0.5);
+float mvx = clamp(wvx + clamp(seek*gx, -v_seek, v_seek), -v_max, v_max);
+float mvy = clamp(-wvy + clamp(seek*gy, -v_seek, v_seek), -v_max, v_max);
 delta_X = 0.0;`)
-    // its remembered centre moves with it (Y down, so against vy)
-    .replace('delta_ox = Dm', 'delta_ox = one*wvx + Dm')
-    .replace('delta_oy = Dm', 'delta_oy = -one*wvy + Dm')
+    // its remembered centre moves with it, and its target with its momentum (pushed, it isn't pulled back); where its
+    // edge falls short (blocked), the target comes back towards where it is (it can't be sent through a neighbour)
+    .replace('delta_ox = Dm', 'delta_ox = one*mvx + Dm')
+    .replace('delta_oy = Dm', 'delta_oy = one*mvy + Dm')
     + `
 // (where the window's edge falls short of its template, its body not keeping up, there blocked by a neighbour, say, its
 // momentum drains: spread through it, the whole window slows, so it goes only as fast as its body can follow, and
 // stops when blocked rather than its back retreating to nothing; the edge: in1 on, core not yet)
 float lagging = in1*(1.0 - core)*known*smoothstep(0.97, 0.85, fr);
-${['px', 'py'].map((q) => windowSpread(q).replace(/;$/, ` - (friction + lag*lagging)*${q};`)).join('\n')}`,
-  rest: [...NESTED_BUBBLES_4.rest, 0, 0],
-  seed: [...NESTED_BUBBLES_4.seed, null, null],
-  seedNoise: [...NESTED_BUBBLES_4.seedNoise, 0, 0],
+// (and where it falls far short, not just trailing as it moves but held back, its target gives way)
+float stuck = in1*(1.0 - core)*known*smoothstep(stuck_at, stuck_at - 0.15, fr);
+// (its momentum not drawn inwards: left at its edge, where the brake drains it)
+${['px', 'py'].map((q) => windowSpread(q, false).replace(/;$/, ` - (friction + lag*lagging)*${q};`)).join('\n')}
+${windowSpread('tx').replace('= Dm', '= one*wvx - giveup*stuck*one*gx + Dm')}
+${windowSpread('ty').replace('= Dm', '= -one*wvy - giveup*stuck*one*gy + Dm')}`,
+  rest: [...NESTED_BUBBLES_4.rest, 0, 0, 0, 0],
+  seed: [...NESTED_BUBBLES_4.seed, null, null, null, null],
+  seedNoise: [...NESTED_BUBBLES_4.seedNoise, 0, 0, 0, 0],
+  initial: [
+    ...NESTED_BUBBLES_4.initial.filter((x) => x.shape.type === 'everywhere'),
+    ...WINDOWS.flatMap((w) => windowSeed(...w, true)),
+  ],
   view: {
     ...NESTED_BUBBLES_4.view,
     custom: [
       ...(NESTED_BUBBLES_4.view.custom ?? []),
-      ...Array.from({ length: 2 }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
+      ...Array.from({ length: 4 }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
     ] as RuleDef['view']['custom'],
   },
 };

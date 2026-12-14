@@ -4,7 +4,7 @@
 import { NESTED_BUBBLES_5 } from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
-export default async function (cfg: { N?: number; at?: number[]; tag?: string; set?: Record<string, number>; push?: { at: number; x: number; y: number; vx: number; vy: number }; probe?: [number, number, number] }) {
+export default async function (cfg: { N?: number; at?: number[]; tag?: string; set?: Record<string, number>; push?: { at: number; x: number; y: number; vx: number; vy: number; to?: [number, number] }; probe?: [number, number, number]; mem?: [number, number][] }) {
   const N = 384, tag = cfg.tag ?? 'n5', o = cfg.set ?? {};
   const lab = await makeLab({ ...NESTED_BUBBLES_5, params: NESTED_BUBBLES_5.params.map((q) => (q.name in o ? { ...q, value: o[q.name] } : q)) }, N, {}, 'initial');
   const S4 = lab.layout.S * 4, R = lab.layout.reagents, ix = (n: string) => R.indexOf(n);
@@ -28,7 +28,8 @@ export default async function (cfg: { N?: number; at?: number[]; tag?: string; s
       // the whole window under the point (as a long drag over it would)
       let n = 0;
       while (q.length) { const i = q.pop()!; if (seen[i] || state[i * S4 + b1] < 0.05) continue; seen[i] = 1; n++;
-        state[i * S4 + px] = state[i * S4 + one] * cfg.push.vx; state[i * S4 + py] = state[i * S4 + one] * cfg.push.vy;
+        if (cfg.push.to) { state[i * S4 + ix('tx')] = state[i * S4 + one] * cfg.push.to[0]; state[i * S4 + ix('ty')] = state[i * S4 + one] * cfg.push.to[1]; }
+        else { state[i * S4 + px] = state[i * S4 + one] * cfg.push.vx; state[i * S4 + py] = state[i * S4 + one] * cfg.push.vy; }
         const x = i % N, y = (i / N) | 0; q.push(y * N + (x + 1) % N, y * N + (x + N - 1) % N, ((y + 1) % N) * N + x, ((y + N - 1) % N) * N + x); }
       lab.sim.writeRegion(0, 0, N, N, undefined, state);
       log(`${tag} pushed ${n} cells at ${t}`);
@@ -36,6 +37,7 @@ export default async function (cfg: { N?: number; at?: number[]; tag?: string; s
     await lab.run(T - t); t = T;
     const st = (await lab.read()).state;
     log(`${tag} t=${T}: ${blobs(st)}`);
+    if (cfg.mem) for (const [x, y] of cfg.mem) { const i = (y * N + x) * S4, o = Math.max(st[i + ix('one')], 1e-9); log(`  mem (${x},${y}): b1 ${st[i + b1].toFixed(2)} centre (${(st[i + ix('ox')] / o).toFixed(1)}, ${(st[i + ix('oy')] / o).toFixed(1)}) target (${(st[i + ix('tx')] / o).toFixed(1)}, ${(st[i + ix('ty')] / o).toFixed(1)}) one ${o.toExponential(2)}`); }
     if (cfg.probe) { const [x, y0, y1] = cfg.probe; log('b1 ' + Array.from({ length: y1 - y0 + 1 }, (_, k) => st[((y0 + k) * N + x) * S4 + b1].toFixed(2)).join(' ')); log('ea/one ' + Array.from({ length: y1 - y0 + 1 }, (_, k) => { const i = ((y0 + k) * N + x) * S4; return (st[i + ix('ea')] / Math.max(st[i + one], 1e-6)).toFixed(2); }).join(' ')); }
     await saveFrame(`${tag}-${String(T).padStart(6, '0')}.png`, lab, {
       ri: b2, lo: 0, hi: 0.4, scale: 1, caption: `${tag} t=${T}`,

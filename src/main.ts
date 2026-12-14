@@ -1721,6 +1721,54 @@ async function init() {
   /** A line or circle being dragged out (brushShape), painted on release. */
   let shapeDrag: { kind: 'line' | 'circle'; x0: number; y0: number; x1: number; y1: number; alt: boolean } | null = null;
   let hover: [number, number] | null = null;
+  // Move (Dan): a window picked up (its cells, flood-filled from where it was grabbed), dragged, and given a new target
+  // where it's let go, which it crawls to; its ghost follows the pointer meanwhile
+  let moveDrag: { cells: number[]; x0: number; y0: number; x: number; y: number; box: [number, number, number, number]; image: HTMLCanvasElement } | null = null;
+  async function pickWindow(gx: number, gy: number) {
+    const win = rule.windows;
+    if (!win) return;
+    const W = sim.width, H = sim.height, S4 = sim.layout.S * 4, body = rule.reagents.indexOf(win.body);
+    const { state } = await sim.readRegion(0, 0, W, H);
+    const at = (Math.floor(gy) % H) * W + (Math.floor(gx) % W);
+    if (!(state[at * S4 + body] > win.core)) return;
+    const seen = new Uint8Array(W * H), cells: number[] = [], q = [at];
+    seen[at] = 1;
+    let x0 = W, y0 = H, x1 = 0, y1 = 0;
+    while (q.length) {
+      const i = q.pop()!, x = i % W, y = (i / W) | 0;
+      cells.push(i);
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      for (const j of [y * W + (x + 1) % W, y * W + (x + W - 1) % W, ((y + 1) % H) * W + x, ((y + H - 1) % H) * W + x]) {
+        if (!seen[j] && state[j * S4 + body] > win.core) { seen[j] = 1; q.push(j); }
+      }
+    }
+    // its ghost: the window's cells, faintly
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, image = document.createElement('canvas');
+    image.width = w; image.height = h;
+    const ctx = image.getContext('2d')!, img = ctx.createImageData(w, h);
+    for (const i of cells) { const k = (((i / W) | 0) - y0) * w + (i % W) - x0; img.data.set([102, 217, 255, 90], 4 * k); }
+    ctx.putImageData(img, 0, 0);
+    moveDrag = { cells, x0: gx, y0: gy, x: gx, y: gy, box: [x0, y0, w, h], image };
+  }
+  // let go: the window's target moved by the drag (in its own units, the X, Y it measures where it is with), written
+  // into each of its cells' memory (as amounts: over the carrier); paused meanwhile, so nothing runs between the read
+  // and the write
+  async function dropWindow(d: NonNullable<typeof moveDrag>) {
+    const win = rule.windows;
+    if (!win || (d.x === d.x0 && d.y === d.y0)) return;
+    const W = sim.width, H = sim.height, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
+    const was = s.running;
+    s.running = false;
+    try {
+      const { state } = await sim.readRegion(0, 0, W, H);
+      const kx = state[1 * S4 + ix(win.x)] - state[ix(win.x)], ky = state[W * S4 + ix(win.y)] - state[ix(win.y)];
+      const dx = (d.x - d.x0) * kx, dy = (d.y - d.y0) * ky, one = ix(win.carrier), tx = ix(win.tx), ty = ix(win.ty);
+      for (const i of d.cells) { state[i * S4 + tx] += state[i * S4 + one] * dx; state[i * S4 + ty] += state[i * S4 + one] * dy; }
+      sim.writeRegion(0, 0, W, H, undefined, state);
+    } finally {
+      s.running = was;
+    }
+  }
   let ringRadius = s.radius, ringUntil = 0; // the radius last shown, and until when
 
   const dragRect = (): Rect | null => {
@@ -1779,6 +1827,10 @@ async function init() {
       }
       return;
     }
+    if (s.tool === 'move') {
+      if (!alt) void pickWindow(x, y);
+      return;
+    }
     if (s.tool === 'stamp') {
       if (alt) {
         s.tool = 'seed';
@@ -1815,6 +1867,11 @@ async function init() {
     canvas.style.cursor = e.ctrlKey ? 'grab' : '';
     const [x, y] = toGrid(e);
     hover = [x, y];
+    if (moveDrag) {
+      moveDrag.x = x;
+      moveDrag.y = y;
+      return;
+    }
     if (rectDrag) {
       [rectDrag.x1, rectDrag.y1] = clampToGrid(x, y);
       return;
@@ -1839,6 +1896,12 @@ async function init() {
     if (e.pointerType === 'touch' && touchPan) { liftTouch(e); return; }
     if (e.pointerType === 'touch') touches.delete(e.pointerId);
     if (panFrom) { panFrom = null; return; }
+    if (moveDrag) {
+      const d = moveDrag;
+      moveDrag = null;
+      void dropWindow(d);
+      return;
+    }
     if (drag) dragEnd();
     drag = null;
     if (shapeDrag) {
@@ -1872,6 +1935,7 @@ async function init() {
     drag = null;
     shapeDrag = null;
     rectDrag = null;
+    moveDrag = null;
   });
   canvas.addEventListener('pointerleave', () => (hover = null));
   canvas.addEventListener('wheel', (e) => {
@@ -2389,6 +2453,10 @@ async function init() {
     if (++frameNo % PROBE_SAMPLE_EVERY === 0) probes.sample(sim);
 
     let ghost: Ghost | null = null;
+    if (moveDrag) {
+      const [bx, by, bw, bh] = moveDrag.box;
+      ghost = { x: bx + moveDrag.x - moveDrag.x0, y: by + moveDrag.y - moveDrag.y0, w: bw, h: bh, image: moveDrag.image };
+    }
     if (s.tool === 'stamp' && hover) {
       const g = placedStamp();
       if (g) {
