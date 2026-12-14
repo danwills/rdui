@@ -1834,6 +1834,77 @@ async function init() {
       shaping = false;
     }
   }
+  // Join (Dan: merging not the default, but on purpose, a bridge): two windows made one. Their memories rewritten to one
+  // shape: its template's area theirs added, its aspect and angle the spread of their cells together, its squareness
+  // theirs weighted by area, centred on them both (and its target there, still); the wall between them (and, apart, a
+  // strip from one to the other) filled with the window's state, so the two run together rather than meeting in a wall
+  let joinDrag: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  async function joinWindows(d: NonNullable<typeof joinDrag>) {
+    const win = rule.windows;
+    if (!win) return;
+    const W = sim.width, H = sim.height, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
+    const was = s.running;
+    s.running = false;
+    try {
+      const { state } = await sim.readRegion(0, 0, W, H);
+      const A = windowAt(state, d.x0, d.y0), B = windowAt(state, d.x1, d.y1);
+      if (!A || !B || A.cells.includes(B.at)) return;
+      const one = ix(win.carrier), m = (i: number, n: string) => state[i * S4 + ix(n)] / state[i * S4 + one];
+      const x0 = state[ix(win.x)], kx = state[S4 + ix(win.x)] - x0, y0 = state[ix(win.y)], ky = state[W * S4 + ix(win.y)] - y0;
+      // a unit superellipse's area (power p): 4 ∫₀¹ (1 − uᵖ)^(1/p) du
+      const unit = (p: number) => { let a = 0; for (let k = 0; k < 400; k++) a += (1 - ((k + 0.5) / 400) ** p) ** (1 / p) / 100; return a; };
+      const tmpl = (w: typeof A) => { const sz = m(w.at, win.size), p = m(w.at, win.power); return { area: sz * sz * unit(p), p }; };
+      const ta = tmpl(A), tb = tmpl(B), area = ta.area + tb.area, p = (ta.p * ta.area + tb.p * tb.area) / area;
+      // their cells' spread, about A's centre (the short way round), in the memory's units
+      let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+      for (const i of [...A.cells, ...B.cells]) {
+        let dx = x0 + kx * (i % W) - A.cx, dy = y0 + ky * ((i / W) | 0) - A.cy;
+        dx -= W * kx * Math.round(dx / (W * kx)); dy -= H * ky * Math.round(dy / (H * ky));
+        n++; sx += dx; sy += dy; sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+      }
+      const mx = sx / n, my = sy / n, cxx = sxx / n - mx * mx, cyy = syy / n - my * my, cxy = sxy / n - mx * my;
+      const tr = (cxx + cyy) / 2, dd = Math.hypot((cxx - cyy) / 2, cxy);
+      const L = 0.5 * Math.log((tr + dd) / Math.max(tr - dd, 1e-9)), th = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+      const cx = A.cx + mx, cy = A.cy + my, size = Math.sqrt(area / unit(p));
+      const mem: [string, number][] = [[win.ox, cx], [win.oy, cy], [win.tx, cx], [win.ty, cy], [win.size, size], [win.ea, L * Math.cos(2 * th)], [win.eb, L * Math.sin(2 * th)], [win.power, p]];
+      for (const i of [...A.cells, ...B.cells]) for (const [r, v] of mem) state[i * S4 + ix(r)] = state[i * S4 + one] * v;
+      // the bridge: cells outside both, near both (the wall where they touch), or on the way from one to the other
+      const near = (cells: number[], r: number) => {
+        const out = new Uint8Array(W * H);
+        for (const i of cells) {
+          const x = i % W, y = (i / W) | 0;
+          for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) if (u * u + v * v <= r * r) out[((y + v + H) % H) * W + ((x + u + W) % W)] = 1;
+        }
+        return out;
+      };
+      const inA = new Uint8Array(W * H), inB = new Uint8Array(W * H);
+      A.cells.forEach((i) => (inA[i] = 1)); B.cells.forEach((i) => (inB[i] = 1));
+      const nA = near(A.cells, 6), nB = near(B.cells, 6), bridge: number[] = [];
+      for (let i = 0; i < W * H; i++) if (nA[i] && nB[i] && !inA[i] && !inB[i]) bridge.push(i);
+      let ddx = d.x1 - d.x0, ddy = d.y1 - d.y0;
+      ddx -= W * Math.round(ddx / W); ddy -= H * Math.round(ddy / H);
+      const len = Math.ceil(Math.hypot(ddx, ddy));
+      for (let k = 0; k <= len; k++) {
+        const px = Math.round(d.x0 + (ddx * k) / len), py = Math.round(d.y0 + (ddy * k) / len);
+        for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) {
+          const i = (((py + v) % H + H) % H) * W + (((px + u) % W + W) % W);
+          if (u * u + v * v <= 9 && !inA[i] && !inB[i]) bridge.push(i);
+        }
+      }
+      // (the window's own state, as inside A, in what's even through a window; the rest at rest, its inside empty)
+      const oneA = state[A.at * S4 + one], memIx = mem.map(([r]) => ix(r));
+      const fill = rule.reagents.map((r, j) => [j, win.fill.includes(r) ? state[A.at * S4 + j] : rule.rest[j] ?? 0] as [number, number])
+        .filter(([j]) => !rule.fixed?.includes(rule.reagents[j]) && j !== one && !memIx.includes(j));
+      for (const i of bridge) {
+        for (const [j, v] of fill) state[i * S4 + j] = v;
+        state[i * S4 + one] = oneA;
+        for (const [r, v] of mem) state[i * S4 + ix(r)] = oneA * v;
+      }
+      sim.writeRegion(0, 0, W, H, undefined, state);
+    } finally {
+      s.running = was;
+    }
+  }
   // let go: the window's target moved by the drag (in its own units, the X, Y it measures where it is with), written
   // into each of its cells' memory (as amounts: over the carrier); paused meanwhile, so nothing runs between the read
   // and the write
@@ -1919,6 +1990,10 @@ async function init() {
       if (!alt) void pickShape(x, y);
       return;
     }
+    if (s.tool === 'join') {
+      if (!alt) joinDrag = { x0: x, y0: y, x1: x, y1: y };
+      return;
+    }
     if (s.tool === 'stamp') {
       if (alt) {
         s.tool = 'seed';
@@ -1960,6 +2035,11 @@ async function init() {
       moveDrag.y = y;
       return;
     }
+    if (joinDrag) {
+      joinDrag.x1 = x;
+      joinDrag.y1 = y;
+      return;
+    }
     if (rectDrag) {
       [rectDrag.x1, rectDrag.y1] = clampToGrid(x, y);
       return;
@@ -1988,6 +2068,12 @@ async function init() {
       const d = moveDrag;
       moveDrag = null;
       void dropWindow(d);
+      return;
+    }
+    if (joinDrag) {
+      const d = joinDrag;
+      joinDrag = null;
+      void joinWindows(d);
       return;
     }
     if (drag) dragEnd();
@@ -2024,6 +2110,7 @@ async function init() {
     shapeDrag = null;
     rectDrag = null;
     moveDrag = null;
+    joinDrag = null;
   });
   canvas.addEventListener('pointerleave', () => (hover = null));
   canvas.addEventListener('wheel', (e) => {
@@ -2552,7 +2639,7 @@ async function init() {
         ghost = { x, y, w: g.stamp.w, h: g.stamp.h, image: g.image };
       }
     }
-    const shape = shapeDrag && { ...shapeDrag, r: s.radius / cellScale };
+    const shape = shapeDrag ? { ...shapeDrag, r: s.radius / cellScale } : joinDrag ? { kind: 'line' as const, ...joinDrag, r: 2 } : null;
     // the brush's size, for a moment after its radius changes (at the pointer, or the field's middle), fading out
     const tNow = performance.now();
     if (s.radius !== ringRadius) { ringRadius = s.radius; ringUntil = tNow + 1500; }

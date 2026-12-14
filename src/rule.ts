@@ -220,7 +220,9 @@ export interface RuleDef {
    */
   windows?: { body: string; core: number; carrier: string; x: string; y: string; tx: string; ty: string;
     /** and its shape, for the Shape tool (amounts too): its centre, size, ln aspect × (cos, sin) 2θ, superellipse power */
-    ox: string; oy: string; size: string; ea: string; eb: string; power: string };
+    ox: string; oy: string; size: string; ea: string; eb: string; power: string;
+    /** for Join: what's even through a window, copied from inside one into the bridge it lays (the rest set to rest) */
+    fill: string[] };
   /**
    * A vorticity fluid's spin reagent, for the Push tool without a momentum: a drag adds the spin of a flow along the
    * stroke at `speed` (cells per time), so the fluid itself is shoved, nothing painted in (right-drag stills it).
@@ -2693,7 +2695,7 @@ export const NESTED_BUBBLES_5: RuleDef = {
     seek: 'How eagerly a window heads for its target (set with Move): its speed, cells a step, per cell still to go (up to v_max)',
   },
   momentum: { x: 'px', y: 'py', mass: 'one', speed: 0.004 },
-  windows: { body: 'b1', core: 0.2, carrier: 'one', x: 'X', y: 'Y', tx: 'tx', ty: 'ty', ox: 'ox', oy: 'oy', size: 'ms', ea: 'ea', eb: 'eb', power: 'mn' },
+  windows: { body: 'b1', core: 0.2, carrier: 'one', x: 'X', y: 'Y', tx: 'tx', ty: 'ty', ox: 'ox', oy: 'oy', size: 'ms', ea: 'ea', eb: 'eb', power: 'mn', fill: ['a1', 'b1', 'n'] },
   formula: NESTED_BUBBLES_4.formula
     .replace('float io = 1.0/max(one, 1e-6);', `float io = 1.0/max(one, 1e-6);
 // the window's velocity: its momentum over one (y up, as Push's), and towards its target (tx, ty, also over one:
