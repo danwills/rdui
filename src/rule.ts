@@ -2693,7 +2693,8 @@ export const NESTED_BUBBLES_5: RuleDef = {
   momentum: { x: 'px', y: 'py', mass: 'one', speed: 0.004 },
   windows: { body: 'b1', core: 0.2, carrier: 'one', x: 'X', y: 'Y', tx: 'tx', ty: 'ty' },
   formula: NESTED_BUBBLES_4.formula
-    .replace('delta_X = 0.0;', `// the window's velocity: its momentum over one (y up, as Push's), and towards its target (tx, ty, also over one:
+    .replace('float io = 1.0/max(one, 1e-6);', `float io = 1.0/max(one, 1e-6);
+// the window's velocity: its momentum over one (y up, as Push's), and towards its target (tx, ty, also over one:
 // where Move put it), the short way round, faster the further it has to go; capped, in X and Y (y down)
 float wvx = clamp(px*io, -v_max, v_max);
 float wvy = clamp(py*io, -v_max, v_max);
@@ -2703,7 +2704,15 @@ gx = gx - 384.0*floor(gx/384.0 + 0.5);
 gy = gy - 384.0*floor(gy/384.0 + 0.5);
 float mvx = clamp(wvx + clamp(seek*gx, -v_seek, v_seek), -v_max, v_max);
 float mvy = clamp(-wvy + clamp(seek*gy, -v_seek, v_seek), -v_max, v_max);
-delta_X = 0.0;`)
+// (its inside carried along with it: the sub-bubbles, spots and halos ride in it rather than its back eating them and
+// its front's sub-bubbles stretching to fill it (Dan: a moved window arrived empty); only where it's known, in it)
+float ux = known*in1*mvx;
+float uy = -known*in1*mvy;`)
+    .replace('delta_a2 = tau*(', 'delta_a2 = (advect_a2(ux, uy) - a2)/timestep + tau*(')
+    .replace('delta_b2 = tau*(', 'delta_b2 = (advect_b2(ux, uy) - b2)/timestep + tau*(')
+    .replace('delta_a3 = D_a', 'delta_a3 = (advect_a3(ux, uy) - a3)/timestep + D_a')
+    .replace('delta_b3 = D_b', 'delta_b3 = (advect_b3(ux, uy) - b3)/timestep + D_b')
+    .replace('delta_s = D_s', 'delta_s = (advect_s(ux, uy) - s)/timestep + D_s')
     // its remembered centre moves with it, and its target with its momentum (pushed, it isn't pulled back); where its
     // edge falls short (blocked), the target comes back towards where it is (it can't be sent through a neighbour)
     .replace('delta_ox = Dm', 'delta_ox = one*mvx + Dm')
