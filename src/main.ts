@@ -171,6 +171,8 @@ async function init() {
     if (session.settings.gpuShare === 0.75) session.settings.gpuShare = defs.gpuShare;
     // only known keys of the right type (a setting renamed since is left at its default)
     for (const [k, v] of Object.entries(session.settings)) if (k in defs && k !== 'running' && typeof v === typeof (defs as unknown as Record<string, unknown>)[k]) (s as unknown as Record<string, unknown>)[k] = v;
+    // (and a tool since taken away, back to the default: Move and Shape, made the Window tool, broke the start (Dan))
+    if (!TOOLS.some((t) => t.id === s.tool)) s.tool = defs.tool;
   }
   let sessionSaved = '';
   let sessionT = 0;

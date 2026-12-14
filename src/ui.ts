@@ -902,7 +902,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     if (t.id === 'window' || t.id === 'join') syncers.push(() => { b.style.display = rc.rule().windows ? '' : 'none'; });
     toolRow.append(b);
   }
-  syncers.push(() => (toolHint.textContent = TOOLS.find((t) => t.id === s.tool)!.hint));
+  syncers.push(() => (toolHint.textContent = TOOLS.find((t) => t.id === s.tool)?.hint ?? ''));
 
   /**
    * A scene's name as listed under its rule, in its family's menu: without what the menus already say. The rule's
