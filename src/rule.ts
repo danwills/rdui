@@ -2708,7 +2708,7 @@ export const NESTED_BUBBLES_5: RuleDef = {
     + 'memory; its remembered centre moves with it, and the window crawls after: it grows at the front and draws back at '
     + 'the back, as it heals a notch, keeping its shape (and its sub-bubbles, regrown at the front). Let go, friction '
     + 'stops it.',
-  reagents: [...NESTED_BUBBLES_4.reagents, 'px', 'py', 'tx', 'ty', 'die', 'pop', 'popv'],
+  reagents: [...NESTED_BUBBLES_4.reagents, 'px', 'py', 'tx', 'ty', 'die'],
   params: [
     ...NESTED_BUBBLES_4.params,
     { name: 'v_max', value: 0.004, min: 0, max: 0.02 },
@@ -2718,9 +2718,6 @@ export const NESTED_BUBBLES_5: RuleDef = {
     { name: 'v_seek', value: 0.002, min: 0, max: 0.01 },
     { name: 'giveup', value: 0.05, min: 0, max: 0.5 },
     { name: 'die_rate', value: 0.00015, min: 0.00001, max: 0.002 },
-    { name: 'pop_c', value: 0.015, min: 0.002, max: 0.1 },
-    { name: 'pop_fade', value: 0.0004, min: 0, max: 0.01 },
-    { name: 'pop_amp', value: 0.003, min: 0, max: 0.01 },
     { name: 'stuck_at', value: 0.65, min: 0.3, max: 1 },
   ],
   paramHints: {
@@ -2731,9 +2728,6 @@ export const NESTED_BUBBLES_5: RuleDef = {
     v_seek: 'The fastest a window crawls to its target (cells a step): slow enough that its body keeps up',
     stuck_at: 'How far short of its template a window\'s edge must fall (on the template\'s scale, 1 its edge) before it counts as blocked',
     die_rate: 'How fast a window deleted with the Window tool\'s × shrinks away (its remembered size, a share a step): slower, a longer send-off',
-    pop_c: 'How fast the ring a deleted window lets out as it goes spreads (cells a step)',
-    pop_fade: 'How soon that ring fades',
-    pop_amp: 'How bright that ring is',
     giveup: 'How soon a blocked window gives up on its target: where its edge falls well short of its template (pressed against something), the target comes back towards where it is',
     seek: 'How eagerly a window heads for its target (set with Move): its speed, cells a step, per cell still to go (up to v_max)',
   },
@@ -2784,18 +2778,10 @@ float stuck = in1*(1.0 - core)*known*smoothstep(stuck_at, stuck_at - 0.15, fr);
 ${['px', 'py'].map((q) => windowSpread(q, false).replace(/;$/, ` - (friction + lag*lagging)*${q};`)).join('\n')}
 ${windowSpread('tx').replace('= Dm', '= one*wvx - giveup*stuck*one*gx + Dm')}
 ${windowSpread('ty').replace('= Dm', '= -one*wvy - giveup*stuck*one*gy + Dm')}
-${windowSpread('die').replace('= Dm', '= one*die_rate*step(1e-12, die) + Dm')}
-// the pop (Dan: a little one at the end): as a deleted window all but goes, it gives a ring a kick, a slow damped wave
-// spreading out from where it was (only to see: nothing else reads it); stepped symplectically (pop by the new popv),
-// so it holds steady at any speed
-// (a bump raised in its height, briefly, then let go: it runs out as a ring. Pushed on its speed instead, the bump only
-// rose and spread as a disc)
-float pacc = pop_c*pop_c*laplacian_pop - pop_fade*popv;
-delta_popv = pacc;
-delta_pop = popv + pacc + pop_amp*in1*smoothstep(0.87, 0.88, dying)*(1.0 - smoothstep(0.91, 0.92, dying));`),
-  rest: [...NESTED_BUBBLES_4.rest, 0, 0, 0, 0, 0, 0, 0],
-  seed: [...NESTED_BUBBLES_4.seed, null, null, null, null, null, null, null],
-  seedNoise: [...NESTED_BUBBLES_4.seedNoise, 0, 0, 0, 0, 0, 0, 0],
+${windowSpread('die').replace('= Dm', '= one*die_rate*step(1e-12, die) + Dm')}`),
+  rest: [...NESTED_BUBBLES_4.rest, 0, 0, 0, 0, 0],
+  seed: [...NESTED_BUBBLES_4.seed, null, null, null, null, null],
+  seedNoise: [...NESTED_BUBBLES_4.seedNoise, 0, 0, 0, 0, 0],
   initial: [
     ...NESTED_BUBBLES_4.initial.filter((x) => x.shape.type === 'everywhere'),
     ...WINDOWS.flatMap((w) => windowSeed(...w, true)),
@@ -2805,9 +2791,6 @@ delta_pop = popv + pacc + pop_amp*in1*smoothstep(0.87, 0.88, dying)*(1.0 - smoot
     custom: [
       ...(NESTED_BUBBLES_4.view.custom ?? []),
       ...Array.from({ length: 5 }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
-      // (the pop's ring, a pale glow)
-      { on: true, low: 0, high: 0.3, power: 1, color: [0.6, 0.8, 1] },
-      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
     ] as RuleDef['view']['custom'],
   },
 };
