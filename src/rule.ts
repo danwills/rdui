@@ -2545,7 +2545,7 @@ delta_gc = (g*c - gc)/timestep;`,
  * and measures itself against the template; outside it the window's kill rises, so it fills the template and stops.
  */
 const WINDOW_MEM = ['one', 'ox', 'oy', 'ms', 'ea', 'eb', 'mn'];
-const windowSpread = (q: string) => `delta_${q} = Dm*0.5*(laplacian_g${q} + g*laplacian_${q} - ${q}*laplacian_g);\ndelta_g${q} = (in1*${q} - g${q})/timestep;`;
+const windowSpread = (q: string) => `delta_${q} = Dm*0.5*(laplacian_g${q} + g*laplacian_${q} - ${q}*laplacian_g);\ndelta_g${q} = (core*${q} - g${q})/timestep;`;
 // a window's seed: (cx, cy) as fractions, size in cells (the geometric mean of its half-widths), angle in degrees
 const windowSeed = (cx: number, cy: number, size: number, aspect: number, angle: number, round: number): RuleDef['initial'] => {
   const shape = { type: 'circle' as const, cx, cy, r: 0.025 }, L = Math.log(aspect), th = (angle * Math.PI) / 180;
@@ -2584,8 +2584,11 @@ export const NESTED_BUBBLES_4: RuleDef = {
 float known = step(1e-6, one);
 float io = 1.0/max(one, 1e-6);
 // this cell's place relative to the window's centre, turned to its angle, as a superellipse radius
+// (the short way round: the grid wraps, X and Y jump back to 0 at its edge)
 float dx = X - ox*io;
 float dy = Y - oy*io;
+dx = dx - 384.0*floor(dx/384.0 + 0.5);
+dy = dy - 384.0*floor(dy/384.0 + 0.5);
 float e1 = ea*io;
 float e2 = eb*io;
 float th = 0.5*atan2(e2, e1 + 1e-9);
@@ -2599,10 +2602,13 @@ float fr = pow(pow(abs(u), pw) + pow(abs(v), pw), 1.0/pw);
 float k1 = k + kt*known*smoothstep(1.0, 1.04, fr);
 delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k1)*b1;`)
     + `
-// where each cell is (fixed), the window's edge (g, ~1 inside), and the memory, spread through each window
+// where each cell is (fixed), the window's core (g: only its solid inside, so the memory can't seep through the thin
+// wall between two windows pressed together, as it did through in1, which isn't quite 0 there), and the memory, spread
+// through each window
+float core = smoothstep(0.2, 0.3, b1);
 delta_X = 0.0;
 delta_Y = 0.0;
-delta_g = (in1 - g)/timestep;
+delta_g = (core - g)/timestep;
 ${WINDOW_MEM.map(windowSpread).join('\n')}`,
   rest: [...NESTED_BUBBLES_2.rest, 0, 0, 0, ...WINDOW_MEM.flatMap(() => [0, 0])],
   seed: [...NESTED_BUBBLES_2.seed, ...Array(3 + 2 * WINDOW_MEM.length).fill(null)],
@@ -2622,6 +2628,64 @@ ${WINDOW_MEM.map(windowSpread).join('\n')}`,
     custom: [
       ...(NESTED_BUBBLES_2.view.custom ?? []),
       ...Array.from({ length: 3 + 2 * WINDOW_MEM.length }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
+    ] as RuleDef['view']['custom'],
+  },
+};
+
+/**
+ * Nested bubbles 5, draggable windows (Dan: windows that move, keeping their memory; dragged with Push first): Nested
+ * bubbles 4 with a momentum (px, py) carried in each window like its memory (amounts over the carrier one: Push sets
+ * it to one × its velocity, so read over one it's the window's velocity, spread through the window). The window's
+ * remembered centre moves at that velocity (capped at v_max, slower than its edge can grow), and the window crawls
+ * after it: its template moves on, so it grows at the front and draws back at the back, as it heals a notch. Friction
+ * stops it once it's let go.
+ */
+export const NESTED_BUBBLES_5: RuleDef = {
+  ...NESTED_BUBBLES_4,
+  name: 'Nested bubbles 5: draggable windows',
+  description: 'Shaped windows you can drag with Push. A push sets a window\'s momentum, which spreads through it like its '
+    + 'memory; its remembered centre moves with it, and the window crawls after: it grows at the front and draws back at '
+    + 'the back, as it heals a notch, keeping its shape (and its sub-bubbles, regrown at the front). Let go, friction '
+    + 'stops it.',
+  reagents: [...NESTED_BUBBLES_4.reagents, 'px', 'gpx', 'py', 'gpy'],
+  params: [
+    ...NESTED_BUBBLES_4.params,
+    { name: 'v_max', value: 0.004, min: 0, max: 0.02 },
+    { name: 'friction', value: 0.0005, min: 0, max: 0.01 },
+    { name: 'lag', value: 0.05, min: 0, max: 0.5 },
+  ],
+  paramHints: {
+    ...NESTED_BUBBLES_4.paramHints,
+    v_max: 'Top speed of a dragged window, cells a step: faster than its edge can grow (~0.004) and it leaves its body behind',
+    friction: 'How fast a window\'s momentum dies once let go',
+    lag: 'How hard a window brakes where its body lags behind its template: it goes only as fast as its body can follow, and stops when blocked',
+  },
+  momentum: { x: 'px', y: 'py', mass: 'one', speed: 0.004 },
+  formula: NESTED_BUBBLES_4.formula
+    .replace('delta_X = 0.0;', `// the window's velocity (its momentum over one; y up, as Push's), capped
+float wvx = clamp(px*io, -v_max, v_max);
+float wvy = clamp(py*io, -v_max, v_max);
+delta_X = 0.0;`)
+    // its remembered centre moves with it (Y down, so against vy)
+    .replace('delta_ox = Dm', 'delta_ox = one*wvx + Dm')
+    .replace('delta_oy = Dm', 'delta_oy = -one*wvy + Dm')
+    + `
+// (where the window's edge falls short of its template, its body not keeping up, there blocked by a neighbour, say, its
+// momentum drains: spread through it, the whole window slows, so it goes only as fast as its body can follow, and
+// stops when blocked rather than its back retreating to nothing; the edge: in1 on, core not yet)
+float lagging = in1*(1.0 - core)*known*smoothstep(0.97, 0.85, fr);
+delta_px = Dm*0.5*(laplacian_gpx + g*laplacian_px - px*laplacian_g) - (friction + lag*lagging)*px;
+delta_gpx = (core*px - gpx)/timestep;
+delta_py = Dm*0.5*(laplacian_gpy + g*laplacian_py - py*laplacian_g) - (friction + lag*lagging)*py;
+delta_gpy = (core*py - gpy)/timestep;`,
+  rest: [...NESTED_BUBBLES_4.rest, 0, 0, 0, 0],
+  seed: [...NESTED_BUBBLES_4.seed, null, null, null, null],
+  seedNoise: [...NESTED_BUBBLES_4.seedNoise, 0, 0, 0, 0],
+  view: {
+    ...NESTED_BUBBLES_4.view,
+    custom: [
+      ...(NESTED_BUBBLES_4.view.custom ?? []),
+      ...Array.from({ length: 4 }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
     ] as RuleDef['view']['custom'],
   },
 };
@@ -9898,11 +9962,11 @@ export const KSE_SPIRALS = kseSpirals('KSE spirals (fuzzer f13775)', {}, 'Painti
 export const KSE_SPIRALS_2 = kseSpirals('KSE spirals 2 (slower, softer)', { g0: -0.6, k1: 1.1, sb: 0.02 },
   'Slower waves, so wider bands, and gentler cells than KSE spirals.');
 
-export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12, CORAL_SPARKS_13, CORAL_SPARKS_14, CORAL_SPARKS_15, KSE_SPIRALS, KSE_SPIRALS_2, NESTED_BUBBLES, NESTED_BUBBLES_2, NESTED_BUBBLES_3, NESTED_BUBBLES_4];
+export const BUILTIN_RULES = [GRAY_SCOTT, GS_HISTORY_WAVE, GS_HW_MEMORY, PHYLLOTAXIS, OREGONATOR, KLEIN_GORDON, SWIFT_HOHENBERG_FB, NEURAL_FIELD, SATURABLE_NLS, GRAY_SCOTT_ZOOM, GS_FLECK, META_GS, WEATHER_GS, GS_LINEAGES, GS_SELECTION, GS_SPECIES, GS_NICHES, GS_HW_NICHES, GS_BUBBLES, PF_BUBBLES, PF_BUBBLES_1, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13, SMOKE, SMOKE_SMOOTH, SMOKE_WIDE, SMOKE_GS, SMOKE_HW, SMOKE_HISTORY, SMOKE_HISTORY_WAVE, SMOKE_HISTORY_WAVE_2, MOMENTUM_BUBBLES, MOMENTUM_BUBBLES_2, MOMENTUM_BUBBLES_3, MOMENTUM_BUBBLES_4, MOMENTUM_BUBBLES_5, MOMENTUM_BUBBLES_6, MOMENTUM_BUBBLES_7, MOMENTUM_BUBBLES_8, MOMENTUM_BUBBLES_9, MOMENTUM_BUBBLES_10, MOMENTUM_BUBBLES_11, MOMENTUM_BUBBLES_12, MOMENTUM_BUBBLES_13, MOMENTUM_BUBBLES_14, MOMENTUM_BUBBLES_15, MOMENTUM_BUBBLES_16, MOMENTUM_BUBBLES_17, MOMENTUM_BUBBLES_18, MUD_CRACKS, MUD_CRACKS_2, MUD_CRACKS_3, MUD_CRACKS_4, MUD_CRACKS_5, MUD_CRACKS_6, MUD_CRACKS_7, MUD_CRACKS_8, MUD_CRACKS_9, MUD_CRACKS_10, MUD_CRACKS_11, MUD_CRACKS_12, MOMENTUM_BUBBLES_19, MOMENTUM_BUBBLES_20, MOMENTUM_BUBBLES_21, MOMENTUM_BUBBLES_22, MOMENTUM_BUBBLES_23, LIGHTNING_1, LIGHTNING_2, LIGHTNING_3, LIGHTNING_4, LIGHTNING_5, LIGHTNING_6, RIPPLES, RIPPLES_DAMPED, RIPPLES_LENS, RIPPLES_VISCOUS, KSE, KSE_TRIAD, FLAME_FRONT, FLAME_RINGS, KSE_OCTAVES, KSE_FRONTS, FLAME_WAVES, KSE_OCTAVES_256, FLAME_WAVES_2, FLAME_WAVES_3, FLAME_WAVES_4, FLAME_WAVES_5, STABLE_FLUIDS, STABLE_SMOKE, SCHRODINGER_SMOKE, SCHRODINGER_SMOKE_PAIRS, SCHRODINGER_SMOKE_SWARM, FLUID_UPWIND, FLUID_LAX_WENDROFF, FLUID_LIMITED, FLUID_BILINEAR, SAND_RIPPLES, SAND_DUNES, SAND_DUNES_DEEPER, SAND_RIPPLES_WIND, SAND_RIPPLES_LONG, SAND_DUNES_WIND, SAND_DUNES_GUSTY, SAND_DUNES_GUSTY_LONG, SCHRODINGER_SMOKE_LEAPFROG_SWARM, CGL_SPIRALS, CGL_DEFECT_TURBULENCE, CGL_PHASE_TURBULENCE, CGL_FROZEN, CGL_FROM_SCHRODINGER, SAND_DUNES_FADING, SAND_DUNES_FADING_2, GAP_JUNCTION, GAP_JUNCTION_2, U_CAVITY, U_CAVITY_2, U_CAVITY_3, SENSOR_LOOP, FIGURE_EIGHT, U_CAVITY_4, U_CAVITY_5, U_CAVITY_6, PING_PONG, RELAY_FOUR, U_CAVITY_7, U_CAVITY_8, CORAL_RUNNER, CORAL_SPARKS, CORAL_SPARKS_2, CORAL_SPARKS_3, CORAL_SPARKS_4, CORAL_SPARKS_5, CORAL_SPARKS_6, CORAL_SPARKS_7, CORAL_SPARKS_8, CORAL_SPARKS_9, CORAL_SPARKS_10, CORAL_SPARKS_11, CORAL_SPARKS_12, CORAL_SPARKS_13, CORAL_SPARKS_14, CORAL_SPARKS_15, KSE_SPIRALS, KSE_SPIRALS_2, NESTED_BUBBLES, NESTED_BUBBLES_2, NESTED_BUBBLES_3, NESTED_BUBBLES_4, NESTED_BUBBLES_5];
 
 /** The Rules menu's families, in menu order (each built-in rule in one; scenes join their rule's family). */
 export const RULE_FAMILIES: [string, RuleDef[]][] = [
-  ['Gray-Scott', [GRAY_SCOTT, GRAY_SCOTT_ZOOM, GS_FLECK, GS_BUBBLES, NESTED_BUBBLES, NESTED_BUBBLES_2, NESTED_BUBBLES_3, NESTED_BUBBLES_4]],
+  ['Gray-Scott', [GRAY_SCOTT, GRAY_SCOTT_ZOOM, GS_FLECK, GS_BUBBLES, NESTED_BUBBLES, NESTED_BUBBLES_2, NESTED_BUBBLES_3, NESTED_BUBBLES_4, NESTED_BUBBLES_5]],
   ['Bubbles', [PF_BUBBLES_1, PF_BUBBLES, PF_BUBBLES_3, PF_BUBBLES_4, PF_BUBBLES_5, PF_BUBBLES_6, PF_BUBBLES_7, PF_BUBBLES_8, PF_BUBBLES_9, PF_BUBBLES_10, PF_BUBBLES_11, PF_BUBBLES_12, PF_BUBBLES_13]],
   ['History + Wave', [GS_HISTORY_WAVE, GS_HW_MEMORY]],
   ['Parameters as fields', [META_GS, WEATHER_GS]],
