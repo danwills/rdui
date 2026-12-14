@@ -1815,15 +1815,16 @@ async function init() {
   // (measured against the axes it had when the drag began, so it never swaps which side it's on part way; the side
   // handle only on its own side: past the centre it stays at the least, rather than flipping over through a sliver
   // (Dan: it popped to the other side and went really thin))
-  function dragHandle(kind: Handle, gx: number, gy: number, ax: ReturnType<typeof axes>) {
+  // (with Shift, a round handle scales it whole, its aspect kept (Dan))
+  function dragHandle(kind: Handle, gx: number, gy: number, ax: ReturnType<typeof axes>, keep = false) {
     const p = picked!, { th, a, b, pw } = ax, c = Math.cos(th), sn = Math.sin(th);
     let dx = p.x0 + p.kx * gx - p.cx, dy = p.y0 + p.ky * gy - p.cy;
     dx -= sim.width * p.kx * Math.round(dx / (sim.width * p.kx)); dy -= sim.height * p.ky * Math.round(dy / (sim.height * p.ky));
     // (no half-axis under the rule's least: the window would shrink to nothing and vanish)
     const least = (rule.windows?.min && globals[rule.windows.min]) || 16;
     let A = a, B = b, T = th, P = pw;
-    if (kind === 'long') { A = Math.max(least, Math.hypot(dx, dy)); T = Math.atan2(dy, dx); }
-    else if (kind === 'short') B = Math.max(least, -sn * dx + c * dy);
+    if (kind === 'long') { A = Math.max(least, Math.hypot(dx, dy)); T = Math.atan2(dy, dx); if (keep) B = Math.max(least, (A * b) / a); }
+    else if (kind === 'short') { B = Math.max(least, -sn * dx + c * dy); if (keep) A = Math.max(least, (B * a) / b); }
     else {
       const k = Math.min(0.97, Math.max(0.5, 0.5 * ((c * dx + sn * dy) / a + (-sn * dx + c * dy) / b)));
       P = Math.min(12, Math.max(1, -Math.LN2 / Math.log(k)));
@@ -1855,8 +1856,9 @@ async function init() {
     for (let i = 0; i < W * H; i++) if (ours(i)) return windowAt(state, i % W, (i / W) | 0);
     return null;
   }
-  // × (or the panel's Delete): the picked window cleared, its cells and a few round them (none another window's) back to
-  // rest, memory and all
+  // × (or the panel's Delete): the picked window sent off: where the rule has a dying, set going in its memory (it
+  // shrinks away and pops, Dan: a final fanfare); else its cells and a few round them (none another window's) cleared
+  // back to rest, memory and all
   async function deleteWindow() {
     const win = rule.windows;
     if (!win || !picked) return;
@@ -1867,6 +1869,13 @@ async function init() {
       const { state } = await sim.readRegion(0, 0, W, H);
       const w = findPicked(state);
       if (!w) return;
+      if (win.die) {
+        const die = rule.reagents.indexOf(win.die);
+        for (const i of w.cells) state[i * S4 + die] = state[i * S4 + one] * 0.001;
+        sim.writeRegion(0, 0, W, H, undefined, state);
+        picked = null;
+        return;
+      }
       const mine = new Uint8Array(W * H);
       w.cells.forEach((i) => (mine[i] = 1));
       const clear = new Uint8Array(W * H), R = 5;
@@ -2114,7 +2123,7 @@ async function init() {
     if (winDrag) {
       winDrag.x = x;
       winDrag.y = y;
-      if (winDrag.kind !== 'move') dragHandle(winDrag.kind, x, y, winDrag.ax!);
+      if (winDrag.kind !== 'move') dragHandle(winDrag.kind, x, y, winDrag.ax!, e.shiftKey);
       return;
     }
     if (joinDrag) {

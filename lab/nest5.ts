@@ -4,7 +4,7 @@
 import { NESTED_BUBBLES_5 } from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
-export default async function (cfg: { N?: number; at?: number[]; tag?: string; set?: Record<string, number>; push?: { at: number; x: number; y: number; vx: number; vy: number; to?: [number, number]; empty?: boolean; size?: number }; probe?: [number, number, number]; mem?: [number, number][] }) {
+export default async function (cfg: { N?: number; at?: number[]; tag?: string; set?: Record<string, number>; push?: { at: number; x: number; y: number; vx: number; vy: number; to?: [number, number]; empty?: boolean; size?: number; die?: boolean }; probe?: [number, number, number]; mem?: [number, number][] }) {
   const N = cfg.N ?? NESTED_BUBBLES_5.size!.width, tag = cfg.tag ?? 'n5', o = cfg.set ?? {};
   const lab = await makeLab({ ...NESTED_BUBBLES_5, params: NESTED_BUBBLES_5.params.map((q) => (q.name in o ? { ...q, value: o[q.name] } : q)) }, N, {}, 'initial');
   const S4 = lab.layout.S * 4, R = lab.layout.reagents, ix = (n: string) => R.indexOf(n);
@@ -42,7 +42,8 @@ export default async function (cfg: { N?: number; at?: number[]; tag?: string; s
       // the whole window under the point (as a long drag over it would)
       let n = 0;
       while (q.length) { const i = q.pop()!; if (seen[i] || state[i * S4 + b1] < 0.05) continue; seen[i] = 1; n++;
-        if (cfg.push.size) state[i * S4 + ix('ms')] = state[i * S4 + one] * cfg.push.size;
+        if (cfg.push.die) state[i * S4 + ix('die')] = state[i * S4 + one] * 0.001;
+        else if (cfg.push.size) state[i * S4 + ix('ms')] = state[i * S4 + one] * cfg.push.size;
         else if (cfg.push.empty) { state[i * S4 + ix('a2')] = 1; state[i * S4 + ix('b2')] = 0; if (Math.hypot(i % N - cfg.push.x, ((i / N) | 0) - cfg.push.y) < 5) { state[i * S4 + ix('a3')] = 0.5; state[i * S4 + ix('b3')] = 0.5 * Math.random(); } }
         else if (cfg.push.to) { state[i * S4 + ix('tx')] = state[i * S4 + one] * cfg.push.to[0]; state[i * S4 + ix('ty')] = state[i * S4 + one] * cfg.push.to[1]; }
         else { state[i * S4 + px] = state[i * S4 + one] * cfg.push.vx; state[i * S4 + py] = state[i * S4 + one] * cfg.push.vy; }

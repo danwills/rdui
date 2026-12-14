@@ -220,6 +220,8 @@ export interface RuleDef {
    */
   windows?: { body: string; core: number; carrier: string; /** the param holding its least half-width */ min?: string; x: string; y: string; tx: string; ty: string;
     /** and its shape, for the Shape tool (amounts too): its centre, size, ln aspect × (cos, sin) 2θ, superellipse power */
+    /** (optional) its dying: an amount the ×'s send-off sets going, over the carrier 0 to 1 as it shrinks away */
+    die?: string;
     ox: string; oy: string; size: string; ea: string; eb: string; power: string;
     /** for Join: what's even through a window, copied from inside one into the bridge it lays (the rest set to rest) */
     fill: string[] };
@@ -2693,6 +2695,9 @@ ${WINDOW_MEM.map((q) => windowSpread(q)).join('\n')}`,
  * after it: its template moves on, so it grows at the front and draws back at the back, as it heals a notch. Friction
  * stops it once it's let go.
  */
+// every amount a window remembers fades where it's died (gone, from its dying), as it's left behind in empty sea
+const withFade = (f: string) => [...WINDOW_MEM, 'px', 'py', 'tx', 'ty', 'die'].reduce((g, q) => g.replace(`delta_${q} = `, `delta_${q} = -gone*${q} + `), f);
+
 export const NESTED_BUBBLES_5: RuleDef = {
   ...NESTED_BUBBLES_4,
   name: 'Nested bubbles 5: draggable windows',
@@ -2700,7 +2705,7 @@ export const NESTED_BUBBLES_5: RuleDef = {
     + 'memory; its remembered centre moves with it, and the window crawls after: it grows at the front and draws back at '
     + 'the back, as it heals a notch, keeping its shape (and its sub-bubbles, regrown at the front). Let go, friction '
     + 'stops it.',
-  reagents: [...NESTED_BUBBLES_4.reagents, 'px', 'py', 'tx', 'ty'],
+  reagents: [...NESTED_BUBBLES_4.reagents, 'px', 'py', 'tx', 'ty', 'die'],
   params: [
     ...NESTED_BUBBLES_4.params,
     { name: 'v_max', value: 0.004, min: 0, max: 0.02 },
@@ -2709,6 +2714,7 @@ export const NESTED_BUBBLES_5: RuleDef = {
     { name: 'seek', value: 0.0005, min: 0, max: 0.01 },
     { name: 'v_seek', value: 0.002, min: 0, max: 0.01 },
     { name: 'giveup', value: 0.05, min: 0, max: 0.5 },
+    { name: 'die_rate', value: 0.00005, min: 0.00001, max: 0.002 },
     { name: 'stuck_at', value: 0.65, min: 0.3, max: 1 },
   ],
   paramHints: {
@@ -2718,13 +2724,21 @@ export const NESTED_BUBBLES_5: RuleDef = {
     lag: 'How hard a window brakes where its body lags behind its template: it goes only as fast as its body can follow, and stops when blocked',
     v_seek: 'The fastest a window crawls to its target (cells a step): slow enough that its body keeps up',
     stuck_at: 'How far short of its template a window\'s edge must fall (on the template\'s scale, 1 its edge) before it counts as blocked',
+    die_rate: 'How fast a window deleted with the Window tool\'s × shrinks away (its remembered size, a share a step): slower, a longer send-off',
     giveup: 'How soon a blocked window gives up on its target: where its edge falls well short of its template (pressed against something), the target comes back towards where it is',
     seek: 'How eagerly a window heads for its target (set with Move): its speed, cells a step, per cell still to go (up to v_max)',
   },
   momentum: { x: 'px', y: 'py', mass: 'one', speed: 0.004 },
-  windows: { body: 'b1', core: 0.2, carrier: 'one', min: 'w_min', x: 'X', y: 'Y', tx: 'tx', ty: 'ty', ox: 'ox', oy: 'oy', size: 'ms', ea: 'ea', eb: 'eb', power: 'mn', fill: ['a1', 'b1', 'n'] },
-  formula: NESTED_BUBBLES_4.formula
+  windows: { body: 'b1', core: 0.2, carrier: 'one', min: 'w_min', x: 'X', y: 'Y', tx: 'tx', ty: 'ty', die: 'die', ox: 'ox', oy: 'oy', size: 'ms', ea: 'ea', eb: 'eb', power: 'mn', fill: ['a1', 'b1', 'n'] },
+  formula: withFade(NESTED_BUBBLES_4.formula
+    // (deleted with the ×: its dying, 0 up to 1 as it goes, its template shrinking to nothing with it (Dan: a final
+    // fanfare rather than blinking out), and its memory, gone on past that, fading away, so none's left for another
+    // window to pick up and die of)
+    .replace('float ha = max(sz*sqrt(asp), w_min);', 'float ha = max(max(sz*sqrt(asp), w_min)*(1.0 - dying), 0.001);')
+    .replace('float hb = max(sz/sqrt(asp), w_min);', 'float hb = max(max(sz/sqrt(asp), w_min)*(1.0 - dying), 0.001);')
     .replace('float io = 1.0/max(one, 1e-6);', `float io = 1.0/max(one, 1e-6);
+float dying = clamp(die*io, 0.0, 2.0);
+float gone = 0.01*step(1.0, dying);
 // the window's velocity: its momentum over one (y up, as Push's), and towards its target (tx, ty, also over one:
 // where Move put it), the short way round, faster the further it has to go; capped, in X and Y (y down)
 float wvx = clamp(px*io, -v_max, v_max);
@@ -2758,10 +2772,11 @@ float stuck = in1*(1.0 - core)*known*smoothstep(stuck_at, stuck_at - 0.15, fr);
 // (its momentum not drawn inwards: left at its edge, where the brake drains it)
 ${['px', 'py'].map((q) => windowSpread(q, false).replace(/;$/, ` - (friction + lag*lagging)*${q};`)).join('\n')}
 ${windowSpread('tx').replace('= Dm', '= one*wvx - giveup*stuck*one*gx + Dm')}
-${windowSpread('ty').replace('= Dm', '= -one*wvy - giveup*stuck*one*gy + Dm')}`,
-  rest: [...NESTED_BUBBLES_4.rest, 0, 0, 0, 0],
-  seed: [...NESTED_BUBBLES_4.seed, null, null, null, null],
-  seedNoise: [...NESTED_BUBBLES_4.seedNoise, 0, 0, 0, 0],
+${windowSpread('ty').replace('= Dm', '= -one*wvy - giveup*stuck*one*gy + Dm')}
+${windowSpread('die').replace('= Dm', '= one*die_rate*step(1e-12, die) + Dm')}`),
+  rest: [...NESTED_BUBBLES_4.rest, 0, 0, 0, 0, 0],
+  seed: [...NESTED_BUBBLES_4.seed, null, null, null, null, null],
+  seedNoise: [...NESTED_BUBBLES_4.seedNoise, 0, 0, 0, 0, 0],
   initial: [
     ...NESTED_BUBBLES_4.initial.filter((x) => x.shape.type === 'everywhere'),
     ...WINDOWS.flatMap((w) => windowSeed(...w, true)),
@@ -2770,7 +2785,7 @@ ${windowSpread('ty').replace('= Dm', '= -one*wvy - giveup*stuck*one*gy + Dm')}`,
     ...NESTED_BUBBLES_4.view,
     custom: [
       ...(NESTED_BUBBLES_4.view.custom ?? []),
-      ...Array.from({ length: 4 }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
+      ...Array.from({ length: 5 }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
     ] as RuleDef['view']['custom'],
   },
 };
