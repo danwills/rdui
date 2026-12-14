@@ -8,7 +8,7 @@ import { ladder, onLadderClaim } from './ladder';
 import { openColourPicker } from './colourpick';
 import { solitonSizes } from './stamps';
 
-export type Tool = 'seed' | 'erase' | 'params' | 'wall' | 'unwall' | 'smooth' | 'push' | 'move' | 'shape' | 'join' | 'capture' | 'stamp' | 'probe';
+export type Tool = 'seed' | 'erase' | 'params' | 'wall' | 'unwall' | 'smooth' | 'push' | 'window' | 'join' | 'capture' | 'stamp' | 'probe';
 
 /** Fleck palettes' default hue shape and offset (Dan's picks), the offset per palette: HSV fleck (5), OKLCH fleck (6). */
 export const HUE_DEFAULTS = { shape: 1.2, offset: 0.6, offsets: { 5: 0.39, 6: 0.6 } as Record<number, number> };
@@ -241,8 +241,7 @@ export const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: 'unwall', label: 'Unwall', key: '8', hint: 'remove walls (e.g. open a door)' },
   { id: 'smooth', label: 'Smooth', key: '9', hint: 'blur the pattern, rounding off walls and blurring painted params too · right-drag does just walls and painted params · walls thinner than about a sixth of the brush go · strength 0.5 is one full pass a dab, up to 8 at 1' },
   { id: 'push', label: 'Push', key: '0', hint: 'drag across a bubble to send it that way (its momentum set to its content × the rule\'s speed); in a fluid, drag to shove the fluid itself that way (Schrödinger\'s Smoke too, shedding vortices off the brush\'s sides; the line shape launches one vortex pair as wide as the brush instead); on sand, drag to bulldoze it along, piling up ahead · right-drag brakes it · strength up to 1: how far each dab goes; above 1 (up to 10): that many times the speed; negative: the other way · rules with momentum, fluids and sand only' },
-  { id: 'move', label: 'Move', key: 'm', hint: 'pick up a window, drag it and let go: it crawls to where you put it, keeping its shape (rules with windows only)' },
-  { id: 'shape', label: 'Shape', key: 'n', hint: 'click a window to pick it, then set the shape it remembers with the sliders below: it regrows into it where it stands (rules with windows only)' },
+  { id: 'window', label: 'Window', key: 'm', hint: 'press on a window to pick it: its remembered shape shows as an outline where it\'s going. Drag it to move it (it crawls there); drag the round handle at the end of its long side to stretch and turn it, the one on its side to widen it, the square one at its corner to round or square it; or use the sliders below (rules with windows only)' },
   { id: 'join', label: 'Join', key: 'j', hint: 'press on a window and drag to another: the wall between them is bridged and they become one window, remembering one shape that holds them both (rules with windows only)' },
   { id: 'capture', label: 'Capture', key: '5', hint: 'drag a rectangle to capture it as a stamp' },
   { id: 'stamp', label: 'Stamp', key: '6', hint: 'click to place the selected stamp · Q/E rotate · X mirror' },
@@ -680,12 +679,12 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   function shapeRows() {
     const change = () => actions.shapeWindow();
     const box = el('div', { class: 'subsection' },
-      el('p', { class: 'hint' }, 'Click a window to pick it; its outline shows the shape it remembers.'),
+      el('p', { class: 'hint' }, 'Press on a window to pick it; its outline shows the shape it remembers, with handles to drag.'),
       slider('size', 'winSize', 10, 150, 1, 0, change),
       slider('aspect', 'winAspect', 1, 4, 0.01, 2, change),
       slider('angle', 'winAngle', -90, 90, 1, 0, change),
       slider('squareness', 'winSquare', 1, 12, 0.1, 1, change));
-    syncers.push(() => (box.style.display = s.tool === 'shape' && rc.rule().windows ? '' : 'none'));
+    syncers.push(() => (box.style.display = s.tool === 'window' && rc.rule().windows ? '' : 'none'));
     return box;
   }
 
@@ -900,7 +899,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     // Push only for rules with momentum, and fluids
     if (t.id === 'push') syncers.push(() => { const r = rc.rule(); b.style.display = r.momentum || r.stir || r.vortexPush || r.doze ? '' : 'none'; });
     // Move and Shape only for rules with windows
-    if (t.id === 'move' || t.id === 'shape' || t.id === 'join') syncers.push(() => { b.style.display = rc.rule().windows ? '' : 'none'; });
+    if (t.id === 'window' || t.id === 'join') syncers.push(() => { b.style.display = rc.rule().windows ? '' : 'none'; });
     toolRow.append(b);
   }
   syncers.push(() => (toolHint.textContent = TOOLS.find((t) => t.id === s.tool)!.hint));

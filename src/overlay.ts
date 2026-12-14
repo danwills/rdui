@@ -37,7 +37,7 @@ export class Overlay {
   /** ring: the brush's size, shown for a moment while its radius changes (grid cells; a = its opacity, fading out). */
   draw(gridW: number, gridH: number, probes: Probe[], reagent: number, drag: Rect | null, dragColor: string, ghost: Ghost | null, shape: ShapePreview | null = null,
     ring: { x: number; y: number; r: number; a: number } | null = null, view: { span: [number, number]; offset: [number, number] } = { span: [gridW, gridH], offset: [0, 0] },
-    outline: [number, number][] | null = null) {
+    outline: { pts: [number, number][]; handles: [number, number][] } | null = null) {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     // once for each copy of the field the view shows (one, unless it's panned or tiled)
@@ -53,8 +53,11 @@ export class Overlay {
     }
   }
 
-  /** A closed path in grid cells (a window's template, say), and its copies a field away (it may cross the wrap). */
-  private drawOutline(pts: [number, number][], sw: number, sh: number, gridW: number, gridH: number) {
+  /**
+   * A closed path in grid cells (a window's template, say), and its copies a field away (it may cross the wrap), with
+   * handles on it: round ones, and the last square.
+   */
+  private drawOutline({ pts, handles }: { pts: [number, number][]; handles: [number, number][] }, sw: number, sh: number, gridW: number, gridH: number) {
     const { ctx, canvas } = this;
     const sx = canvas.width / sw, sy = canvas.height / sh, dpr = window.devicePixelRatio || 1;
     ctx.lineWidth = 1.5 * dpr;
@@ -67,6 +70,18 @@ export class Overlay {
       ctx.stroke();
     }
     ctx.setLineDash([]);
+    const r = 5 * dpr;
+    ctx.fillStyle = '#ffffffdd';
+    ctx.strokeStyle = '#000000aa';
+    ctx.lineWidth = dpr;
+    for (const di of [-1, 0, 1]) for (const dj of [-1, 0, 1]) handles.forEach(([x, y], k) => {
+      const hx = (x + di * gridW) * sx, hy = (y + dj * gridH) * sy;
+      ctx.beginPath();
+      if (k === handles.length - 1) ctx.rect(hx - r, hy - r, 2 * r, 2 * r);
+      else ctx.arc(hx, hy, r, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    });
   }
 
   private drawOnce(sw: number, sh: number, probes: Probe[], reagent: number, drag: Rect | null, dragColor: string, ghost: Ghost | null,

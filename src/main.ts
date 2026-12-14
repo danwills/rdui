@@ -1722,38 +1722,16 @@ async function init() {
   /** A line or circle being dragged out (brushShape), painted on release. */
   let shapeDrag: { kind: 'line' | 'circle'; x0: number; y0: number; x1: number; y1: number; alt: boolean } | null = null;
   let hover: [number, number] | null = null;
-  // Move (Dan): a window picked up (its cells, flood-filled from where it was grabbed), dragged, and given a new target
-  // where it's let go, which it crawls to; its ghost follows the pointer meanwhile
-  let moveDrag: { cells: number[]; x0: number; y0: number; x: number; y: number; box: [number, number, number, number]; image: HTMLCanvasElement } | null = null;
-  async function pickWindow(gx: number, gy: number) {
-    const win = rule.windows;
-    if (!win) return;
-    const W = sim.width, H = sim.height, S4 = sim.layout.S * 4, body = rule.reagents.indexOf(win.body);
-    const { state } = await sim.readRegion(0, 0, W, H);
-    const at = (Math.floor(gy) % H) * W + (Math.floor(gx) % W);
-    if (!(state[at * S4 + body] > win.core)) return;
-    const seen = new Uint8Array(W * H), cells: number[] = [], q = [at];
-    seen[at] = 1;
-    let x0 = W, y0 = H, x1 = 0, y1 = 0;
-    while (q.length) {
-      const i = q.pop()!, x = i % W, y = (i / W) | 0;
-      cells.push(i);
-      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-      for (const j of [y * W + (x + 1) % W, y * W + (x + W - 1) % W, ((y + 1) % H) * W + x, ((y + H - 1) % H) * W + x]) {
-        if (!seen[j] && state[j * S4 + body] > win.core) { seen[j] = 1; q.push(j); }
-      }
-    }
-    // its ghost: the window's cells, faintly
-    const w = x1 - x0 + 1, h = y1 - y0 + 1, image = document.createElement('canvas');
-    image.width = w; image.height = h;
-    const ctx = image.getContext('2d')!, img = ctx.createImageData(w, h);
-    for (const i of cells) { const k = (((i / W) | 0) - y0) * w + (i % W) - x0; img.data.set([102, 217, 255, 90], 4 * k); }
-    ctx.putImageData(img, 0, 0);
-    moveDrag = { cells, x0: gx, y0: gy, x: gx, y: gy, box: [x0, y0, w, h], image };
-  }
-  // Shape (Dan): a window picked (by its memory: the cells that remember the same centre as where it was clicked, so
-  // none of a neighbour pressed against it), its remembered shape shown as an outline and set with the sliders
-  let shapePick: { x: number; y: number; outline: [number, number][] } | null = null;
+  // Window (Dan: Move and Shape as one tool, with handles): press on a window to pick it (its cells: those remembering
+  // the same centre as where it was pressed, so none of a neighbour pressed against it). Its remembered shape shows as a
+  // dashed outline where it's going, with handles, and its size, aspect, angle and squareness go on the sliders. Drag
+  // it to move it (its ghost follows; let go, its target moves by the drag, and it crawls there); drag the round handle
+  // at the end of its long side to stretch and turn it, the one on its short side to widen it, the square one at its
+  // corner to round or square it; or move the sliders. Each writes its memory, and it regrows into it.
+  interface Picked { x: number; y: number; cx: number; cy: number; x0: number; kx: number; y0: number; ky: number }
+  type Handle = 'long' | 'short' | 'corner';
+  let picked: Picked | null = null, picking: Promise<void> | null = null;
+  let winDrag: { kind: 'move' | Handle; x0: number; y0: number; x: number; y: number; cells?: number[]; box?: [number, number, number, number]; image?: HTMLCanvasElement } | null = null;
   let shaping = false, shapeAgain = false;
   function windowAt(state: Float32Array, gx: number, gy: number) {
     const win = rule.windows!, W = sim.width, H = sim.height, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
@@ -1777,40 +1755,85 @@ async function init() {
         if (!seen[j] && same(j)) { seen[j] = 1; q.push(j); }
       }
     }
-    return { at, cells, cx, cy };
+    // (and where it's going: its target, if it remembers one, else where it is)
+    const tq = win.tx ? ix(win.tx) : -1, tcx = tq >= 0 ? state[at * S4 + tq] / state[at * S4 + one] : cx, tcy = tq >= 0 ? state[at * S4 + ix(win.ty)] / state[at * S4 + one] : cy;
+    return { at, cells, cx, cy, tcx, tcy };
   }
-  // its template's edge, in grid cells (the memory's X, Y back to cells), from the sliders
-  function shapeOutline(state: Float32Array, cx: number, cy: number): [number, number][] {
-    const win = rule.windows!, S4 = sim.layout.S * 4, W = sim.width, ix = (n: string) => rule.reagents.indexOf(n);
-    const x0 = state[ix(win.x)], kx = state[S4 + ix(win.x)] - x0, y0 = state[ix(win.y)], ky = state[W * S4 + ix(win.y)] - y0;
-    const th = (s.winAngle * Math.PI) / 180, ra = Math.sqrt(s.winAspect), p = s.winSquare, pts: [number, number][] = [];
+  // the template's half-axes (in the memory's units): a along its angle, b across, and its power
+  const axes = () => { const ra = Math.sqrt(s.winAspect); return { th: (s.winAngle * Math.PI) / 180, a: s.winSize * ra, b: s.winSize / ra, pw: s.winSquare }; };
+  // its outline and handles in grid cells, where it's going (moved along by a drag under way)
+  function windowOverlay() {
+    if (!picked || !rule.windows || s.tool !== 'window') return null;
+    const p = picked, { th, a, b, pw } = axes(), c = Math.cos(th), sn = Math.sin(th);
+    const mv = winDrag?.kind === 'move', cx = p.cx + (mv ? (winDrag!.x - winDrag!.x0) * p.kx : 0), cy = p.cy + (mv ? (winDrag!.y - winDrag!.y0) * p.ky : 0);
+    const at = (u: number, v: number): [number, number] => [(cx + c * u - sn * v - p.x0) / p.kx, (cy + sn * u + c * v - p.y0) / p.ky];
+    const pts: [number, number][] = [];
     for (let k = 0; k < 120; k++) {
-      const t = (2 * Math.PI * k) / 120, c = Math.cos(t), sn = Math.sin(t);
-      const u = Math.sign(c) * Math.abs(c) ** (2 / p) * s.winSize * ra, v = Math.sign(sn) * Math.abs(sn) ** (2 / p) * s.winSize / ra;
-      pts.push([(cx + Math.cos(th) * u - Math.sin(th) * v - x0) / kx, (cy + Math.sin(th) * u + Math.cos(th) * v - y0) / ky]);
+      const t = (2 * Math.PI * k) / 120, ct = Math.cos(t), st = Math.sin(t);
+      pts.push(at(Math.sign(ct) * Math.abs(ct) ** (2 / pw) * a, Math.sign(st) * Math.abs(st) ** (2 / pw) * b));
     }
-    return pts;
+    const k = 2 ** (-1 / pw);
+    return { pts, handles: [at(a, 0), at(0, b), at(k * a, k * b)] as [number, number][] };
   }
-  async function pickShape(gx: number, gy: number) {
+  const memUnits = (state: Float32Array) => {
+    const win = rule.windows!, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
+    const x0 = state[ix(win.x)], y0 = state[ix(win.y)];
+    return { x0, kx: state[S4 + ix(win.x)] - x0, y0, ky: state[sim.width * S4 + ix(win.y)] - y0 };
+  };
+  // pressed on a window: picked (its shape onto the sliders), its cells ready to move
+  async function pickAt(gx: number, gy: number) {
     const win = rule.windows;
     if (!win) return;
     const { state } = await sim.readRegion(0, 0, sim.width, sim.height);
     const w = windowAt(state, gx, gy);
-    if (!w) { shapePick = null; return; }
-    const S4 = sim.layout.S * 4, m = (n: string) => state[w.at * S4 + rule.reagents.indexOf(n)] / state[w.at * S4 + rule.reagents.indexOf(win.carrier)];
+    if (!w) { picked = null; winDrag = null; return; }
+    const S4 = sim.layout.S * 4, W = sim.width, m = (n: string) => state[w.at * S4 + rule.reagents.indexOf(n)] / state[w.at * S4 + rule.reagents.indexOf(win.carrier)];
     const e1 = m(win.ea), e2 = m(win.eb);
     s.winSize = Math.round(m(win.size));
     s.winAspect = Math.round(100 * Math.exp(Math.hypot(e1, e2))) / 100;
     s.winAngle = Math.round((0.5 * Math.atan2(e2, e1) * 180) / Math.PI);
     s.winSquare = Math.round(10 * m(win.power)) / 10;
-    shapePick = { x: gx, y: gy, outline: shapeOutline(state, w.cx, w.cy) };
+    picked = { x: gx, y: gy, cx: w.tcx, cy: w.tcy, ...memUnits(state) };
     ui.sync();
+    if (winDrag?.kind === 'move') {
+      // its ghost: the window's cells, faintly
+      let x0 = W, y0 = sim.height, x1 = 0, y1 = 0;
+      for (const i of w.cells) { const x = i % W, y = (i / W) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, image = document.createElement('canvas');
+      image.width = bw; image.height = bh;
+      const ctx = image.getContext('2d')!, img = ctx.createImageData(bw, bh);
+      for (const i of w.cells) img.data.set([102, 217, 255, 90], 4 * ((((i / W) | 0) - y0) * bw + (i % W) - x0));
+      ctx.putImageData(img, 0, 0);
+      Object.assign(winDrag, { cells: w.cells, box: [x0, y0, bw, bh], image });
+    }
   }
-  // the sliders moved: the picked window's shape memory rewritten (amounts: × its carrier), in each of its cells;
-  // paused between the read and the write, and one at a time (a slider sends many)
+  // a handle dragged to (gx, gy): the sliders from where it is (relative to the centre, the short way round)
+  function dragHandle(kind: Handle, gx: number, gy: number) {
+    const p = picked!, { th, a, b, pw } = axes(), c = Math.cos(th), sn = Math.sin(th);
+    let dx = p.x0 + p.kx * gx - p.cx, dy = p.y0 + p.ky * gy - p.cy;
+    dx -= sim.width * p.kx * Math.round(dx / (sim.width * p.kx)); dy -= sim.height * p.ky * Math.round(dy / (sim.height * p.ky));
+    let A = a, B = b, T = th, P = pw;
+    if (kind === 'long') { A = Math.max(3, Math.hypot(dx, dy)); T = Math.atan2(dy, dx); }
+    else if (kind === 'short') B = Math.max(3, Math.abs(-sn * dx + c * dy));
+    else {
+      const k = Math.min(0.97, Math.max(0.5, 0.5 * ((c * dx + sn * dy) / a + (-sn * dx + c * dy) / b)));
+      P = Math.min(12, Math.max(1, -Math.LN2 / Math.log(k)));
+    }
+    // (the long side kept the long one: past square, it turns a quarter)
+    if (B > A) { [A, B] = [B, A]; T += Math.PI / 2; }
+    const deg = (T * 180) / Math.PI;
+    s.winSize = Math.round(Math.sqrt(A * B));
+    s.winAspect = Math.min(4, Math.round((100 * A) / B) / 100);
+    s.winAngle = Math.round((((deg + 90) % 180) + 180) % 180 - 90);
+    s.winSquare = Math.round(10 * P) / 10;
+    ui.sync();
+    void shapeWindow();
+  }
+  // the sliders (or a handle) moved: the picked window's shape memory rewritten (amounts: × its carrier), in each of its
+  // cells; paused between the read and the write, and one at a time (a drag sends many)
   async function shapeWindow() {
     const win = rule.windows;
-    if (!win || !shapePick) return;
+    if (!win || !picked) return;
     if (shaping) { shapeAgain = true; return; }
     shaping = true;
     const was = s.running;
@@ -1819,19 +1842,37 @@ async function init() {
       do {
         shapeAgain = false;
         const { state } = await sim.readRegion(0, 0, sim.width, sim.height);
-        const w = windowAt(state, shapePick.x, shapePick.y);
-        if (!w) { shapePick = null; break; }
+        const w = windowAt(state, picked.x, picked.y);
+        if (!w) { picked = null; break; }
         const S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n), one = ix(win.carrier), L = Math.log(s.winAspect), th = (s.winAngle * Math.PI) / 180;
         const vals: [number, number][] = [[ix(win.size), s.winSize], [ix(win.ea), L * Math.cos(2 * th)], [ix(win.eb), L * Math.sin(2 * th)], [ix(win.power), s.winSquare]];
         for (const i of w.cells) for (const [r, v] of vals) state[i * S4 + r] = state[i * S4 + one] * v;
         sim.writeRegion(0, 0, sim.width, sim.height, undefined, state);
-        // (picked again where its centre is: as it reshapes, where it was clicked may fall outside it)
-        const W = sim.width, H = sim.height, x0 = state[ix(win.x)], kx = state[S4 + ix(win.x)] - x0, y0 = state[ix(win.y)], ky = state[W * S4 + ix(win.y)] - y0;
-        shapePick = { x: (((w.cx - x0) / kx) % W + W) % W, y: (((w.cy - y0) / ky) % H + H) % H, outline: shapeOutline(state, w.cx, w.cy) };
+        // (picked again where it is now: as it reshapes or moves, where it was pressed may fall outside it)
+        const u = memUnits(state), W = sim.width, H = sim.height;
+        picked = { ...u, x: (((w.cx - u.x0) / u.kx) % W + W) % W, y: (((w.cy - u.y0) / u.ky) % H + H) % H, cx: w.tcx, cy: w.tcy };
       } while (shapeAgain);
     } finally {
       s.running = was;
       shaping = false;
+    }
+  }
+  // let go after dragging it: its target moved by the drag (in its own units, the X, Y it measures where it is with),
+  // written into each of its cells' memory (amounts: over the carrier); paused between the read and the write
+  async function dropWindow(d: NonNullable<typeof winDrag>) {
+    const win = rule.windows;
+    if (!win || !d.cells || !picked || Math.hypot(d.x - d.x0, d.y - d.y0) < 0.5) return;
+    const W = sim.width, H = sim.height, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
+    const was = s.running;
+    s.running = false;
+    try {
+      const { state } = await sim.readRegion(0, 0, W, H);
+      const dx = (d.x - d.x0) * picked.kx, dy = (d.y - d.y0) * picked.ky, one = ix(win.carrier), tx = ix(win.tx), ty = ix(win.ty);
+      for (const i of d.cells) { state[i * S4 + tx] += state[i * S4 + one] * dx; state[i * S4 + ty] += state[i * S4 + one] * dy; }
+      sim.writeRegion(0, 0, W, H, undefined, state);
+      picked = { ...picked, cx: picked.cx + dx, cy: picked.cy + dy };
+    } finally {
+      s.running = was;
     }
   }
   // Join (Dan: merging not the default, but on purpose, a bridge): two windows made one. Their memories rewritten to one
@@ -1905,25 +1946,6 @@ async function init() {
       s.running = was;
     }
   }
-  // let go: the window's target moved by the drag (in its own units, the X, Y it measures where it is with), written
-  // into each of its cells' memory (as amounts: over the carrier); paused meanwhile, so nothing runs between the read
-  // and the write
-  async function dropWindow(d: NonNullable<typeof moveDrag>) {
-    const win = rule.windows;
-    if (!win || (d.x === d.x0 && d.y === d.y0)) return;
-    const W = sim.width, H = sim.height, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
-    const was = s.running;
-    s.running = false;
-    try {
-      const { state } = await sim.readRegion(0, 0, W, H);
-      const kx = state[1 * S4 + ix(win.x)] - state[ix(win.x)], ky = state[W * S4 + ix(win.y)] - state[ix(win.y)];
-      const dx = (d.x - d.x0) * kx, dy = (d.y - d.y0) * ky, one = ix(win.carrier), tx = ix(win.tx), ty = ix(win.ty);
-      for (const i of d.cells) { state[i * S4 + tx] += state[i * S4 + one] * dx; state[i * S4 + ty] += state[i * S4 + one] * dy; }
-      sim.writeRegion(0, 0, W, H, undefined, state);
-    } finally {
-      s.running = was;
-    }
-  }
   let ringRadius = s.radius, ringUntil = 0; // the radius last shown, and until when
 
   const dragRect = (): Rect | null => {
@@ -1982,12 +2004,14 @@ async function init() {
       }
       return;
     }
-    if (s.tool === 'move') {
-      if (!alt) void pickWindow(x, y);
-      return;
-    }
-    if (s.tool === 'shape') {
-      if (!alt) void pickShape(x, y);
+    if (s.tool === 'window') {
+      if (alt) return;
+      // a handle of the window picked (within ~12 pixels), else a window to pick and maybe drag
+      const o = windowOverlay(), tol = 12 / (canvas.clientWidth / viewSpan()[0]), kinds: Handle[] = ['long', 'short', 'corner'];
+      const hit = o?.handles.findIndex(([hx, hy]) => Math.hypot(hx - x, hy - y) < tol) ?? -1;
+      if (hit >= 0) { winDrag = { kind: kinds[hit], x0: x, y0: y, x, y }; return; }
+      winDrag = { kind: 'move', x0: x, y0: y, x, y };
+      picking = pickAt(x, y);
       return;
     }
     if (s.tool === 'join') {
@@ -2030,9 +2054,10 @@ async function init() {
     canvas.style.cursor = e.ctrlKey ? 'grab' : '';
     const [x, y] = toGrid(e);
     hover = [x, y];
-    if (moveDrag) {
-      moveDrag.x = x;
-      moveDrag.y = y;
+    if (winDrag) {
+      winDrag.x = x;
+      winDrag.y = y;
+      if (winDrag.kind !== 'move') dragHandle(winDrag.kind, x, y);
       return;
     }
     if (joinDrag) {
@@ -2064,10 +2089,10 @@ async function init() {
     if (e.pointerType === 'touch' && touchPan) { liftTouch(e); return; }
     if (e.pointerType === 'touch') touches.delete(e.pointerId);
     if (panFrom) { panFrom = null; return; }
-    if (moveDrag) {
-      const d = moveDrag;
-      moveDrag = null;
-      void dropWindow(d);
+    if (winDrag) {
+      const d = winDrag, p = picking;
+      winDrag = null;
+      if (d.kind === 'move') void (async () => { await p; await dropWindow(d); })();
       return;
     }
     if (joinDrag) {
@@ -2109,7 +2134,7 @@ async function init() {
     drag = null;
     shapeDrag = null;
     rectDrag = null;
-    moveDrag = null;
+    winDrag = null;
     joinDrag = null;
   });
   canvas.addEventListener('pointerleave', () => (hover = null));
@@ -2628,9 +2653,9 @@ async function init() {
     if (++frameNo % PROBE_SAMPLE_EVERY === 0) probes.sample(sim);
 
     let ghost: Ghost | null = null;
-    if (moveDrag) {
-      const [bx, by, bw, bh] = moveDrag.box;
-      ghost = { x: bx + moveDrag.x - moveDrag.x0, y: by + moveDrag.y - moveDrag.y0, w: bw, h: bh, image: moveDrag.image };
+    if (winDrag?.image) {
+      const [bx, by, bw, bh] = winDrag.box!;
+      ghost = { x: bx + winDrag.x - winDrag.x0, y: by + winDrag.y - winDrag.y0, w: bw, h: bh, image: winDrag.image };
     }
     if (s.tool === 'stamp' && hover) {
       const g = placedStamp();
@@ -2646,7 +2671,7 @@ async function init() {
     const ring = tNow < ringUntil && !shapeDrag
       ? { x: hover ? hover[0] : sim.width / 2, y: hover ? hover[1] : sim.height / 2, r: s.radius / cellScale, a: Math.min(1, (ringUntil - tNow) / 500) } : null;
     overlay.draw(sim.width, sim.height, probes.probes, s.reagent, dragRect(), s.tool === 'probe' ? '#ffcc66' : '#66d9ff', ghost, shape, ring, { span: viewSpan(), offset: pan },
-      s.tool === 'shape' && rule.windows && shapePick ? shapePick.outline : null);
+      windowOverlay());
 
     frames++;
     const now = performance.now();
