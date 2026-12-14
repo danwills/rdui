@@ -763,7 +763,11 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       onChange?.();
       sync();
     });
-    syncers.push(() => (sel.value = String(s[key])));
+    // (options made afresh if the value isn't among them: a list that adds it (the grid's, for a rule's own size) does)
+    syncers.push(() => {
+      if (![...sel.options].some((o) => o.value === String(s[key]))) fill();
+      sel.value = String(s[key]);
+    });
     return { row: el('label', { class: 'row', title: SETTING_HINTS[key] ?? label }, el('span', {}, titleCase(label)), sel), fill };
   }
 
@@ -1457,7 +1461,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       stepsSlider(() => rc.rule().view.stepsPerFrame ?? defaultSettings().stepsPerFrame), // the rule's own speed, else the app's
       slider('GPU share', 'gpuShare', 0.1, 1, 0.05, 2),
       checkbox('rules set steps/frame', 'ruleSpeed', 'untick to keep your own steps/frame when you load a rule or scene (e.g. to watch a fast one start slowly)'),
-      select('grid', 'gridSize', () => [[128, '128²'], [256, '256²'], [512, '512²'], [1024, '1024²'], [2048, '2048²']], () => actions.resize(s.gridSize)).row,
+      // (and a rule's own size if it's none of these: Nested bubbles' 384 showed an empty box (Dan))
+      select('grid', 'gridSize', () => [...new Set([128, 256, 512, 1024, 2048, s.gridSize])].sort((a, b) => a - b).map((v) => [v, `${v}²`] as [number, string]), () => actions.resize(s.gridSize)).row,
       // (Dan)
       checkbox('rules set res', 'ruleSize', 'untick to keep this grid size when you load a rule or Collection preset (scenes still bring their own, being laid out for it)'),
       select('resolution', 'resScale', () => [[1, 'full'], [0.5, '½'], [0.25, '¼'], [0.125, '⅛']], () => actions.resize(s.gridSize)).row,

@@ -2488,6 +2488,16 @@ delta_s = D_s*laplacian_s + s_rate*(b3 - s);`),
  * outside, written conservatively, none made or lost); diluted below target, the bubble's kill rises, and it stops:
  * its area is the content it was seeded with ÷ target.
  */
+// Late firing (Dan: a window can end up with just spots inside, never turning into sub-windows): once its clock has
+// passed, a spot also fires wherever no sub-bubble lies within 6 cells (here or 6 cells off in any of 8 ways), not
+// just in the short window as the clock passes: a window that missed it (emptied, or grown into new room) fills in
+// still, and none is kicked into a wall between sub-bubbles. Rules after Nested bubbles 2 (deployed as is).
+const lateFire = (f: string) => f.replace('float fire = clamp((n - n_thr)*100.0, 0.0, 1.0)*clamp((n_thr + win - n)*100.0, 0.0, 1.0)*site',
+  `float near2 = max(b2, max(max(max(sample_b2(6.0, 0.0), sample_b2(-6.0, 0.0)), max(sample_b2(0.0, 6.0), sample_b2(0.0, -6.0))),
+  max(max(sample_b2(4.2, 4.2), sample_b2(-4.2, 4.2)), max(sample_b2(4.2, -4.2), sample_b2(-4.2, -4.2)))));
+float late = refire*step(n_thr + win, n)*(1.0 - smoothstep(0.1, 0.2, near2));
+float fire = clamp((n - n_thr)*100.0, 0.0, 1.0)*max(clamp((n_thr + win - n)*100.0, 0.0, 1.0), late)*site`);
+
 export const NESTED_BUBBLES_3: RuleDef = {
   ...NESTED_BUBBLES_2,
   name: 'Nested bubbles 3: a window',
@@ -2498,17 +2508,21 @@ export const NESTED_BUBBLES_3: RuleDef = {
   reagents: [...NESTED_BUBBLES_2.reagents, 'c', 'g', 'gc'],
   params: [
     ...NESTED_BUBBLES_2.params,
+    { name: 'refire', value: 1, min: 0, max: 1 },
     { name: 'target', value: 1, min: 0.1, max: 10 },
     { name: 'kc', value: 0.01, min: 0, max: 0.03 },
     { name: 'D_c', value: 0.2, min: 0, max: 0.24 },
   ],
   paramHints: {
     ...NESTED_BUBBLES_2.paramHints,
+    refire: 'After its clock has fired, whether spots still start sub-bubbles where none is near (1), so a window left with only spots fills in; 0: only as the clock passes',
     target: 'How thin the content gets before the window stops growing: lower, bigger windows',
     kc: 'How hard thinned content holds the window back',
     D_c: 'How fast content spreads through the window',
   },
-  formula: NESTED_BUBBLES_2.formula
+  // (256², Dan: a more reasonable speed; the memory's in X, Y, 0–384 across whatever the grid, so the layout's the same)
+  size: { width: 256, height: 256 },
+  formula: lateFire(NESTED_BUBBLES_2.formula)
     .replace('delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k)*b1;', `// diluted below target, the window's kill rises: it stops growing
 float k1 = k + kc*clamp(1.0 - c/target, 0.0, 1.0);
 delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k1)*b1;`)
@@ -2589,17 +2603,21 @@ export const NESTED_BUBBLES_4: RuleDef = {
   fixed: ['X', 'Y'],
   params: [
     ...NESTED_BUBBLES_2.params,
+    { name: 'refire', value: 1, min: 0, max: 1 },
     { name: 'kt', value: 0.01, min: 0, max: 0.03 },
     { name: 'Dm', value: 0.2, min: 0.01, max: 0.24 },
     { name: 'Ad', value: 0.5, min: 0, max: 1 },
   ],
   paramHints: {
     ...NESTED_BUBBLES_2.paramHints,
+    refire: 'After its clock has fired, whether spots still start sub-bubbles where none is near (1), so a window left with only spots fills in; 0: only as the clock passes',
     kt: 'How hard a window is held to its remembered shape (its kill raised outside it)',
     Dm: 'How fast a window\'s memory spreads through it (it must keep up with the window\'s growth)',
     Ad: 'How fast a window\'s memory is drawn inwards, out of the cells its edge leaves as it moves or shrinks (so none is left behind)',
   },
-  formula: NESTED_BUBBLES_2.formula
+  // (256², Dan: a more reasonable speed; the memory's in X, Y, 0–384 across whatever the grid, so the layout's the same)
+  size: { width: 256, height: 256 },
+  formula: lateFire(NESTED_BUBBLES_2.formula)
     .replace('delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k)*b1;', `// the window's memory, each amount over the carrier one (where it hasn't reached yet, no say)
 float known = step(1e-6, one);
 float io = 1.0/max(one, 1e-6);
