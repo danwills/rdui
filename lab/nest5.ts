@@ -16,7 +16,21 @@ export default async function (cfg: { N?: number; at?: number[]; tag?: string; s
       const q = [s0]; seen[s0] = 1; let n = 0, sx = 0, sy = 0;
       while (q.length) { const i = q.pop()!; n++; sx += i % N; sy += (i / N) | 0; const x = i % N, y = (i / N) | 0;
         for (const j of [y * N + (x + 1) % N, y * N + (x + N - 1) % N, ((y + 1) % N) * N + x, ((y + N - 1) % N) * N + x]) if (!seen[j] && st[j * S4 + b1] >= 0.12) { seen[j] = 1; q.push(j); } }
-      if (n > 200) out.push(`(${(sx / n).toFixed(0)},${(sy / n).toFixed(0)}) ${n}`);
+      if (n > 200) {
+        // its sub-bubbles: b2 blobs (over 15 cells) inside it
+        const mine = new Uint8Array(N * N), q2 = [s0]; mine[s0] = 1;
+        while (q2.length) { const i = q2.pop()!; const x = i % N, y = (i / N) | 0;
+          for (const j of [y * N + (x + 1) % N, y * N + (x + N - 1) % N, ((y + 1) % N) * N + x, ((y + N - 1) % N) * N + x]) if (!mine[j] && st[j * S4 + b1] >= 0.12) { mine[j] = 1; q2.push(j); } }
+        const seen2 = new Uint8Array(N * N); let subs = 0, small = 0, mb2 = 0; for (let k = 0; k < N * N; k++) if (mine[k]) mb2 = Math.max(mb2, st[k * S4 + b2]);
+        for (let k = 0; k < N * N; k++) {
+          if (!mine[k] || seen2[k] || st[k * S4 + b2] < 0.12) continue;
+          const q3 = [k]; seen2[k] = 1; let m = 0;
+          while (q3.length) { const i = q3.pop()!; m++; const x = i % N, y = (i / N) | 0;
+            for (const j of [y * N + (x + 1) % N, y * N + (x + N - 1) % N, ((y + 1) % N) * N + x, ((y + N - 1) % N) * N + x]) if (mine[j] && !seen2[j] && st[j * S4 + b2] >= 0.12) { seen2[j] = 1; q3.push(j); } }
+          if (m > 15) subs++; else if (m > 0) small++;
+        }
+        out.push(`(${(sx / n).toFixed(0)},${(sy / n).toFixed(0)}) ${n} sub ${subs} (small ${small}, max b2 ${mb2.toFixed(2)})`);
+      }
     }
     return out.join('  ');
   };
