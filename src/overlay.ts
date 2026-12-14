@@ -37,7 +37,7 @@ export class Overlay {
   /** ring: the brush's size, shown for a moment while its radius changes (grid cells; a = its opacity, fading out). */
   draw(gridW: number, gridH: number, probes: Probe[], reagent: number, drag: Rect | null, dragColor: string, ghost: Ghost | null, shape: ShapePreview | null = null,
     ring: { x: number; y: number; r: number; a: number } | null = null, view: { span: [number, number]; offset: [number, number] } = { span: [gridW, gridH], offset: [0, 0] },
-    outline: { pts: [number, number][]; handles: [number, number][] } | null = null) {
+    outline: { pts: [number, number][]; handles: [number, number, 'round' | 'square' | 'cross'][] } | null = null) {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     // once for each copy of the field the view shows (one, unless it's panned or tiled)
@@ -55,9 +55,9 @@ export class Overlay {
 
   /**
    * A closed path in grid cells (a window's template, say), and its copies a field away (it may cross the wrap), with
-   * handles on it: round ones, and the last square.
+   * handles on it: round, square, or a cross (×).
    */
-  private drawOutline({ pts, handles }: { pts: [number, number][]; handles: [number, number][] }, sw: number, sh: number, gridW: number, gridH: number) {
+  private drawOutline({ pts, handles }: { pts: [number, number][]; handles: [number, number, 'round' | 'square' | 'cross'][] }, sw: number, sh: number, gridW: number, gridH: number) {
     const { ctx, canvas } = this;
     const sx = canvas.width / sw, sy = canvas.height / sh, dpr = window.devicePixelRatio || 1;
     ctx.lineWidth = 1.5 * dpr;
@@ -74,10 +74,24 @@ export class Overlay {
     ctx.fillStyle = '#ffffffdd';
     ctx.strokeStyle = '#000000aa';
     ctx.lineWidth = dpr;
-    for (const di of [-1, 0, 1]) for (const dj of [-1, 0, 1]) handles.forEach(([x, y], k) => {
+    for (const di of [-1, 0, 1]) for (const dj of [-1, 0, 1]) handles.forEach(([x, y, kind]) => {
       const hx = (x + di * gridW) * sx, hy = (y + dj * gridH) * sy;
       ctx.beginPath();
-      if (k === handles.length - 1) ctx.rect(hx - r, hy - r, 2 * r, 2 * r);
+      if (kind === 'cross') {
+        // a dark disc with a white ×
+        ctx.fillStyle = '#000000cc';
+        ctx.arc(hx, hy, r * 1.3, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.strokeStyle = '#ffffffee';
+        ctx.lineWidth = 1.5 * dpr;
+        const q = r * 0.6;
+        ctx.moveTo(hx - q, hy - q); ctx.lineTo(hx + q, hy + q); ctx.moveTo(hx + q, hy - q); ctx.lineTo(hx - q, hy + q);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffffdd'; ctx.strokeStyle = '#000000aa'; ctx.lineWidth = dpr;
+        return;
+      }
+      if (kind === 'square') ctx.rect(hx - r, hy - r, 2 * r, 2 * r);
       else ctx.arc(hx, hy, r, 0, 2 * Math.PI);
       ctx.fill();
       ctx.stroke();

@@ -150,6 +150,8 @@ export interface Actions {
   savePaint(): void;
   /** The Shape tool's sliders moved: the picked window's memory rewritten to them. */
   shapeWindow(): void;
+  /** The Window tool's ×: the picked window deleted. */
+  deleteWindow(): void;
   reset(): void;
   /** Reload the current rule or scene from scratch, as if picked from the menu. */
   restart(): void;
@@ -683,7 +685,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       slider('size', 'winSize', 16, 150, 1, 0, change),
       slider('aspect', 'winAspect', 1, 4, 0.01, 2, change),
       slider('angle', 'winAngle', -90, 90, 1, 0, change),
-      slider('squareness', 'winSquare', 1, 12, 0.1, 1, change));
+      slider('squareness', 'winSquare', 1, 12, 0.1, 1, change),
+      el('div', { class: 'buttons' }, button('Delete window', () => actions.deleteWindow(), 'clear the picked window away, memory and all (or its × on the field)')));
     syncers.push(() => (box.style.display = s.tool === 'window' && rc.rule().windows ? '' : 'none'));
     return box;
   }

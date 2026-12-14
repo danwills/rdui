@@ -1261,6 +1261,7 @@ async function init() {
     configurePaint: () => openPaintMenu(s, rule, ruleId, () => ui.sync()),
     savePaint: () => savePaintCfg(s, ruleId),
     shapeWindow: () => void shapeWindow(),
+    deleteWindow: () => void deleteWindow(),
     reset: () => {
       blowSim = null;
       const f = initialData(sim.width, sim.height);
@@ -1774,8 +1775,9 @@ async function init() {
       const t = (2 * Math.PI * k) / 120, ct = Math.cos(t), st = Math.sin(t);
       pts.push(at(Math.sign(ct) * Math.abs(ct) ** (2 / pw) * a, Math.sign(st) * Math.abs(st) ** (2 / pw) * b));
     }
-    const k = 2 ** (-1 / pw);
-    return { pts, handles: [at(a, 0), at(0, b), at(k * a, k * b)] as [number, number][] };
+    // (and the × that deletes it, just outside the corner across from the square handle)
+    const k = 2 ** (-1 / pw), out = 1 + 14 / Math.hypot(k * a, k * b);
+    return { pts, handles: [[...at(a, 0), 'round'], [...at(0, b), 'round'], [...at(k * a, k * b), 'square'], [...at(out * k * a, -out * k * b), 'cross']] as [number, number, 'round' | 'square' | 'cross'][] };
   }
   const memUnits = (state: Float32Array) => {
     const win = rule.windows!, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
@@ -1836,6 +1838,53 @@ async function init() {
     ui.sync();
     void shapeWindow();
   }
+  // the picked window as it is now: from where it was last seen, if that's still it (it remembers the same target), else
+  // from any cell remembering that target (it's crawled off from there towards it; Dan: track it as it changes)
+  function findPicked(state: Float32Array) {
+    const win = rule.windows!, p = picked!, W = sim.width, H = sim.height, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
+    const one = ix(win.carrier), tx = ix(win.tx), ty = ix(win.ty), span = [W * p.kx, H * p.ky];
+    const ours = (i: number) => {
+      const o = state[i * S4 + one];
+      if (!(o > 1e-6) || state[i * S4 + ix(win.body)] < (win.core ?? 0.2)) return false;
+      let dx = state[i * S4 + tx] / o - p.cx, dy = state[i * S4 + ty] / o - p.cy;
+      dx -= span[0] * Math.round(dx / span[0]); dy -= span[1] * Math.round(dy / span[1]);
+      return dx * dx + dy * dy < 9;
+    };
+    const at = ((Math.floor(p.y) % H + H) % H) * W + ((Math.floor(p.x) % W + W) % W);
+    if (ours(at)) return windowAt(state, at % W, (at / W) | 0);
+    for (let i = 0; i < W * H; i++) if (ours(i)) return windowAt(state, i % W, (i / W) | 0);
+    return null;
+  }
+  // × (or the panel's Delete): the picked window cleared, its cells and a few round them (none another window's) back to
+  // rest, memory and all
+  async function deleteWindow() {
+    const win = rule.windows;
+    if (!win || !picked) return;
+    const W = sim.width, H = sim.height, S4 = sim.layout.S * 4, one = rule.reagents.indexOf(win.carrier);
+    const was = s.running;
+    s.running = false;
+    try {
+      const { state } = await sim.readRegion(0, 0, W, H);
+      const w = findPicked(state);
+      if (!w) return;
+      const mine = new Uint8Array(W * H);
+      w.cells.forEach((i) => (mine[i] = 1));
+      const clear = new Uint8Array(W * H), R = 5;
+      for (const i of w.cells) {
+        const x = i % W, y = (i / W) | 0;
+        for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) {
+          if (u * u + v * v > R * R) continue;
+          const j = ((y + v + H) % H) * W + ((x + u + W) % W);
+          if (mine[j] || !(state[j * S4 + one] > 1e-6)) clear[j] = 1;
+        }
+      }
+      for (let j = 0; j < W * H; j++) if (clear[j]) rule.reagents.forEach((r, k) => { if (!rule.fixed?.includes(r)) state[j * S4 + k] = rule.rest[k] ?? 0; });
+      sim.writeRegion(0, 0, W, H, undefined, state);
+      picked = null;
+    } finally {
+      s.running = was;
+    }
+  }
   // the sliders (or a handle) moved: the picked window's shape memory rewritten (amounts: × its carrier), in each of its
   // cells; paused between the read and the write, and one at a time (a drag sends many)
   async function shapeWindow() {
@@ -1849,7 +1898,7 @@ async function init() {
       do {
         shapeAgain = false;
         const { state } = await sim.readRegion(0, 0, sim.width, sim.height);
-        const w = windowAt(state, picked.x, picked.y);
+        const w = findPicked(state);
         if (!w) { picked = null; break; }
         const S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n), one = ix(win.carrier), L = Math.log(s.winAspect), th = (s.winAngle * Math.PI) / 180;
         const vals: [number, number][] = [[ix(win.size), s.winSize], [ix(win.ea), L * Math.cos(2 * th)], [ix(win.eb), L * Math.sin(2 * th)], [ix(win.power), s.winSquare]];
@@ -2016,6 +2065,7 @@ async function init() {
       // a handle of the window picked (within ~12 pixels), else a window to pick and maybe drag
       const o = windowOverlay(), tol = 12 / (canvas.clientWidth / viewSpan()[0]), kinds: Handle[] = ['long', 'short', 'corner'];
       const hit = o?.handles.findIndex(([hx, hy]) => Math.hypot(hx - x, hy - y) < tol) ?? -1;
+      if (hit === 3) { void deleteWindow(); return; }
       if (hit >= 0) { winDrag = { kind: kinds[hit], x0: x, y0: y, x, y, ax: axes() }; return; }
       winDrag = { kind: 'move', x0: x, y0: y, x, y };
       picking = pickAt(x, y);
