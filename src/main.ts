@@ -1733,7 +1733,7 @@ async function init() {
   interface Picked { x: number; y: number; cx: number; cy: number; x0: number; kx: number; y0: number; ky: number }
   type Handle = 'long' | 'short' | 'corner';
   let picked: Picked | null = null, picking: Promise<void> | null = null;
-  let winDrag: { kind: 'move' | Handle; x0: number; y0: number; x: number; y: number; cells?: number[]; box?: [number, number, number, number]; image?: HTMLCanvasElement } | null = null;
+  let winDrag: { kind: 'move' | Handle; x0: number; y0: number; x: number; y: number; ax?: ReturnType<typeof axes>; cells?: number[]; box?: [number, number, number, number]; image?: HTMLCanvasElement } | null = null;
   let shaping = false, shapeAgain = false;
   function windowAt(state: Float32Array, gx: number, gy: number) {
     const win = rule.windows!, W = sim.width, H = sim.height, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
@@ -1810,15 +1810,18 @@ async function init() {
     }
   }
   // a handle dragged to (gx, gy): the sliders from where it is (relative to the centre, the short way round)
-  function dragHandle(kind: Handle, gx: number, gy: number) {
-    const p = picked!, { th, a, b, pw } = axes(), c = Math.cos(th), sn = Math.sin(th);
+  // (measured against the axes it had when the drag began, so it never swaps which side it's on part way; the side
+  // handle only on its own side: past the centre it stays at the least, rather than flipping over through a sliver
+  // (Dan: it popped to the other side and went really thin))
+  function dragHandle(kind: Handle, gx: number, gy: number, ax: ReturnType<typeof axes>) {
+    const p = picked!, { th, a, b, pw } = ax, c = Math.cos(th), sn = Math.sin(th);
     let dx = p.x0 + p.kx * gx - p.cx, dy = p.y0 + p.ky * gy - p.cy;
     dx -= sim.width * p.kx * Math.round(dx / (sim.width * p.kx)); dy -= sim.height * p.ky * Math.round(dy / (sim.height * p.ky));
     // (no half-axis under the rule's least: the window would shrink to nothing and vanish)
     const least = (rule.windows?.min && globals[rule.windows.min]) || 16;
     let A = a, B = b, T = th, P = pw;
     if (kind === 'long') { A = Math.max(least, Math.hypot(dx, dy)); T = Math.atan2(dy, dx); }
-    else if (kind === 'short') B = Math.max(least, Math.abs(-sn * dx + c * dy));
+    else if (kind === 'short') B = Math.max(least, -sn * dx + c * dy);
     else {
       const k = Math.min(0.97, Math.max(0.5, 0.5 * ((c * dx + sn * dy) / a + (-sn * dx + c * dy) / b)));
       P = Math.min(12, Math.max(1, -Math.LN2 / Math.log(k)));
@@ -2013,7 +2016,7 @@ async function init() {
       // a handle of the window picked (within ~12 pixels), else a window to pick and maybe drag
       const o = windowOverlay(), tol = 12 / (canvas.clientWidth / viewSpan()[0]), kinds: Handle[] = ['long', 'short', 'corner'];
       const hit = o?.handles.findIndex(([hx, hy]) => Math.hypot(hx - x, hy - y) < tol) ?? -1;
-      if (hit >= 0) { winDrag = { kind: kinds[hit], x0: x, y0: y, x, y }; return; }
+      if (hit >= 0) { winDrag = { kind: kinds[hit], x0: x, y0: y, x, y, ax: axes() }; return; }
       winDrag = { kind: 'move', x0: x, y0: y, x, y };
       picking = pickAt(x, y);
       return;
@@ -2061,7 +2064,7 @@ async function init() {
     if (winDrag) {
       winDrag.x = x;
       winDrag.y = y;
-      if (winDrag.kind !== 'move') dragHandle(winDrag.kind, x, y);
+      if (winDrag.kind !== 'move') dragHandle(winDrag.kind, x, y, winDrag.ax!);
       return;
     }
     if (joinDrag) {
