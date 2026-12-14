@@ -680,7 +680,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     const change = () => actions.shapeWindow();
     const box = el('div', { class: 'subsection' },
       el('p', { class: 'hint' }, 'Press on a window to pick it; its outline shows the shape it remembers, with handles to drag.'),
-      slider('size', 'winSize', 10, 150, 1, 0, change),
+      slider('size', 'winSize', 16, 150, 1, 0, change),
       slider('aspect', 'winAspect', 1, 4, 0.01, 2, change),
       slider('angle', 'winAngle', -90, 90, 1, 0, change),
       slider('squareness', 'winSquare', 1, 12, 0.1, 1, change));

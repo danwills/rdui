@@ -1814,9 +1814,11 @@ async function init() {
     const p = picked!, { th, a, b, pw } = axes(), c = Math.cos(th), sn = Math.sin(th);
     let dx = p.x0 + p.kx * gx - p.cx, dy = p.y0 + p.ky * gy - p.cy;
     dx -= sim.width * p.kx * Math.round(dx / (sim.width * p.kx)); dy -= sim.height * p.ky * Math.round(dy / (sim.height * p.ky));
+    // (no half-axis under the rule's least: the window would shrink to nothing and vanish)
+    const least = (rule.windows?.min && globals[rule.windows.min]) || 16;
     let A = a, B = b, T = th, P = pw;
-    if (kind === 'long') { A = Math.max(3, Math.hypot(dx, dy)); T = Math.atan2(dy, dx); }
-    else if (kind === 'short') B = Math.max(3, Math.abs(-sn * dx + c * dy));
+    if (kind === 'long') { A = Math.max(least, Math.hypot(dx, dy)); T = Math.atan2(dy, dx); }
+    else if (kind === 'short') B = Math.max(least, Math.abs(-sn * dx + c * dy));
     else {
       const k = Math.min(0.97, Math.max(0.5, 0.5 * ((c * dx + sn * dy) / a + (-sn * dx + c * dy) / b)));
       P = Math.min(12, Math.max(1, -Math.LN2 / Math.log(k)));

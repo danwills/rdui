@@ -218,7 +218,7 @@ export interface RuleDef {
    * (flood-filled from where it's picked up); let go, its target (`tx`, `ty`: amounts over its `carrier`, in the units
    * of `x`, `y`, where each cell is) moves by the drag.
    */
-  windows?: { body: string; core: number; carrier: string; x: string; y: string; tx: string; ty: string;
+  windows?: { body: string; core: number; carrier: string; /** the param holding its least half-width */ min?: string; x: string; y: string; tx: string; ty: string;
     /** and its shape, for the Shape tool (amounts too): its centre, size, ln aspect × (cos, sin) 2θ, superellipse power */
     ox: string; oy: string; size: string; ea: string; eb: string; power: string;
     /** for Join: what's even through a window, copied from inside one into the bridge it lays (the rest set to rest) */
@@ -2608,6 +2608,7 @@ export const NESTED_BUBBLES_4: RuleDef = {
     ...NESTED_BUBBLES_2.params,
     { name: 'refire', value: 1, min: 0, max: 1 },
     { name: 'kt', value: 0.01, min: 0, max: 0.03 },
+    { name: 'w_min', value: 16, min: 4, max: 60 },
     { name: 'Dm', value: 0.2, min: 0.01, max: 0.24 },
     { name: 'Ad', value: 0.5, min: 0, max: 1 },
   ],
@@ -2615,6 +2616,7 @@ export const NESTED_BUBBLES_4: RuleDef = {
     ...NESTED_BUBBLES_2.paramHints,
     refire: 'After its clock has fired, whether spots still start sub-bubbles where none is near (1), so a window left with only spots fills in; 0: only as the clock passes',
     kt: 'How hard a window is held to its remembered shape (its kill raised outside it)',
+    w_min: 'The least half-width a window keeps, whatever its memory says (in its X, Y units, 384 across the field): smaller, and it could shrink past what it can hold to and vanish',
     Dm: 'How fast a window\'s memory spreads through it (it must keep up with the window\'s growth)',
     Ad: 'How fast a window\'s memory is drawn inwards, out of the cells its edge leaves as it moves or shrinks (so none is left behind)',
   },
@@ -2635,8 +2637,12 @@ float e2 = eb*io;
 float th = 0.5*atan2(e2, e1 + 1e-9);
 float asp = exp(sqrt(e1*e1 + e2*e2));
 float sz = max(ms*io, 1.0);
-float u = (cos(th)*dx + sin(th)*dy)/(sz*sqrt(asp));
-float v = (cos(th)*dy - sin(th)*dx)*sqrt(asp)/sz;
+// (each half-axis no less than w_min: remembered too small, a window shrank past what a bubble can hold to and died,
+// its memory with it (Dan: a slip of a handle deleted it))
+float ha = max(sz*sqrt(asp), w_min);
+float hb = max(sz/sqrt(asp), w_min);
+float u = (cos(th)*dx + sin(th)*dy)/ha;
+float v = (cos(th)*dy - sin(th)*dx)/hb;
 float pw = max(mn*io, 1.0);
 float fr = pow(pow(abs(u), pw) + pow(abs(v), pw), 1.0/pw);
 // outside the template, kill raised: the window stops there
@@ -2716,7 +2722,7 @@ export const NESTED_BUBBLES_5: RuleDef = {
     seek: 'How eagerly a window heads for its target (set with Move): its speed, cells a step, per cell still to go (up to v_max)',
   },
   momentum: { x: 'px', y: 'py', mass: 'one', speed: 0.004 },
-  windows: { body: 'b1', core: 0.2, carrier: 'one', x: 'X', y: 'Y', tx: 'tx', ty: 'ty', ox: 'ox', oy: 'oy', size: 'ms', ea: 'ea', eb: 'eb', power: 'mn', fill: ['a1', 'b1', 'n'] },
+  windows: { body: 'b1', core: 0.2, carrier: 'one', min: 'w_min', x: 'X', y: 'Y', tx: 'tx', ty: 'ty', ox: 'ox', oy: 'oy', size: 'ms', ea: 'ea', eb: 'eb', power: 'mn', fill: ['a1', 'b1', 'n'] },
   formula: NESTED_BUBBLES_4.formula
     .replace('float io = 1.0/max(one, 1e-6);', `float io = 1.0/max(one, 1e-6);
 // the window's velocity: its momentum over one (y up, as Push's), and towards its target (tx, ty, also over one:
