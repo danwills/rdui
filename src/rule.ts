@@ -2545,20 +2545,25 @@ delta_gc = (g*c - gc)/timestep;`,
  * and measures itself against the template; outside it the window's kill rises, so it fills the template and stops.
  */
 const WINDOW_MEM = ['one', 'ox', 'oy', 'ms', 'ea', 'eb', 'mn'];
-const windowSpread = (q: string) => `delta_${q} = Dm*0.5*(laplacian_g${q} + g*laplacian_${q} - ${q}*laplacian_g);\ndelta_g${q} = (core*${q} - g${q})/timestep;`;
+// spread through the window's core as flows to and from each neighbour, each face's gate the two cells' cores averaged
+// (so none is made or lost, and none crosses into a cell outside the core but the one just past its edge)
+const windowSpread = (q: string) => `delta_${q} = Dm*(fe*(east_${q} - ${q}) + fw*(west_${q} - ${q}) + fn*(north_${q} - ${q}) + fs*(south_${q} - ${q}));`;
 // a window's seed: (cx, cy) as fractions, size in cells (the geometric mean of its half-widths), angle in degrees
-const windowSeed = (cx: number, cy: number, size: number, aspect: number, angle: number, round: number): RuleDef['initial'] => {
+// (target: with a target too, where it's to go, here where it is)
+const windowSeed = (cx: number, cy: number, size: number, aspect: number, angle: number, round: number, target = false): RuleDef['initial'] => {
   const shape = { type: 'circle' as const, cx, cy, r: 0.025 }, L = Math.log(aspect), th = (angle * Math.PI) / 180;
   const mem = [1, cx * 384, cy * 384, size, L * Math.cos(2 * th), L * Math.sin(2 * th), round];
+  const tgt = target ? [['tx', cx * 384], ['ty', cy * 384]] as const : [];
   return [
     { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 0.4022 }, shape },
     { chem: 'b1', op: 'overwrite', fill: { type: 'constant', value: 0.3816 }, shape },
     { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape },
     { chem: 'b3', op: 'overwrite', fill: { type: 'white_noise', low: 0, high: 0.5 }, shape },
-    { chem: 'g', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape },
-    ...WINDOW_MEM.flatMap((m, i) => [m, 'g' + m].map((chem) => ({ chem, op: 'overwrite' as const, fill: { type: 'constant' as const, value: mem[i] }, shape }))),
+    ...WINDOW_MEM.map((chem, i) => ({ chem, op: 'overwrite' as const, fill: { type: 'constant' as const, value: mem[i] }, shape })),
+    ...tgt.map(([chem, value]) => ({ chem, op: 'overwrite' as const, fill: { type: 'constant' as const, value }, shape })),
   ];
 };
+const WINDOWS: [number, number, number, number, number, number][] = [[0.3, 0.33, 60, 1.6, 20, 2], [0.68, 0.66, 65, 1.5, -30, 5], [0.72, 0.25, 45, 1, 0, 8]];
 export const NESTED_BUBBLES_4: RuleDef = {
   ...NESTED_BUBBLES_2,
   name: 'Nested bubbles 4: shaped windows',
@@ -2567,7 +2572,7 @@ export const NESTED_BUBBLES_4: RuleDef = {
     + 'the bubble stops, as though a neighbour pressed there. So each window grows into its own shape (here an ellipse, a '
     + 'round-cornered rectangle and a square), and inside, as in Nested bubbles 2, sub-bubbles grow from dividing spots, '
     + 'each with its own membrane.',
-  reagents: [...NESTED_BUBBLES_2.reagents, 'X', 'Y', 'g', ...WINDOW_MEM.flatMap((m) => [m, 'g' + m])],
+  reagents: [...NESTED_BUBBLES_2.reagents, 'X', 'Y', ...WINDOW_MEM],
   fixed: ['X', 'Y'],
   params: [
     ...NESTED_BUBBLES_2.params,
@@ -2602,32 +2607,33 @@ float fr = pow(pow(abs(u), pw) + pow(abs(v), pw), 1.0/pw);
 float k1 = k + kt*known*smoothstep(1.0, 1.04, fr);
 delta_b1 = D_b*laplacian_b1 + a1*b1*b1 - (F + k1)*b1;`)
     + `
-// where each cell is (fixed), the window's core (g: only its solid inside, so the memory can't seep through the thin
-// wall between two windows pressed together, as it did through in1, which isn't quite 0 there), and the memory, spread
-// through each window
+// where each cell is (fixed), and the memory, spread through each window's core (only its solid inside, so the memory
+// can't seep through the thin wall between two windows pressed together, as it did through in1, which isn't quite 0
+// there): the flows through each face, gated by the cores either side
 float core = smoothstep(0.2, 0.3, b1);
+float fe = 0.5*(core + smoothstep(0.2, 0.3, east_b1));
+float fw = 0.5*(core + smoothstep(0.2, 0.3, west_b1));
+float fn = 0.5*(core + smoothstep(0.2, 0.3, north_b1));
+float fs = 0.5*(core + smoothstep(0.2, 0.3, south_b1));
 delta_X = 0.0;
 delta_Y = 0.0;
-delta_g = (core - g)/timestep;
 ${WINDOW_MEM.map(windowSpread).join('\n')}`,
-  rest: [...NESTED_BUBBLES_2.rest, 0, 0, 0, ...WINDOW_MEM.flatMap(() => [0, 0])],
-  seed: [...NESTED_BUBBLES_2.seed, ...Array(3 + 2 * WINDOW_MEM.length).fill(null)],
-  seedNoise: [...NESTED_BUBBLES_2.seedNoise, ...Array(3 + 2 * WINDOW_MEM.length).fill(0)],
+  rest: [...NESTED_BUBBLES_2.rest, 0, 0, ...WINDOW_MEM.map(() => 0)],
+  seed: [...NESTED_BUBBLES_2.seed, ...Array(2 + WINDOW_MEM.length).fill(null)],
+  seedNoise: [...NESTED_BUBBLES_2.seedNoise, ...Array(2 + WINDOW_MEM.length).fill(0)],
   initial: [
     { chem: 'a1', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     { chem: 'a2', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     { chem: 'a3', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
     { chem: 'X', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 384, axis: 'x' }, shape: { type: 'everywhere' } },
     { chem: 'Y', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 384, axis: 'y' }, shape: { type: 'everywhere' } },
-    ...windowSeed(0.3, 0.33, 60, 1.6, 20, 2),
-    ...windowSeed(0.68, 0.66, 65, 1.5, -30, 5),
-    ...windowSeed(0.72, 0.25, 45, 1, 0, 8),
+    ...WINDOWS.flatMap((w) => windowSeed(...w)),
   ],
   view: {
     ...NESTED_BUBBLES_2.view,
     custom: [
       ...(NESTED_BUBBLES_2.view.custom ?? []),
-      ...Array.from({ length: 3 + 2 * WINDOW_MEM.length }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
+      ...Array.from({ length: 2 + WINDOW_MEM.length }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
     ] as RuleDef['view']['custom'],
   },
 };
@@ -2647,7 +2653,7 @@ export const NESTED_BUBBLES_5: RuleDef = {
     + 'memory; its remembered centre moves with it, and the window crawls after: it grows at the front and draws back at '
     + 'the back, as it heals a notch, keeping its shape (and its sub-bubbles, regrown at the front). Let go, friction '
     + 'stops it.',
-  reagents: [...NESTED_BUBBLES_4.reagents, 'px', 'gpx', 'py', 'gpy'],
+  reagents: [...NESTED_BUBBLES_4.reagents, 'px', 'py'],
   params: [
     ...NESTED_BUBBLES_4.params,
     { name: 'v_max', value: 0.004, min: 0, max: 0.02 },
@@ -2674,18 +2680,15 @@ delta_X = 0.0;`)
 // momentum drains: spread through it, the whole window slows, so it goes only as fast as its body can follow, and
 // stops when blocked rather than its back retreating to nothing; the edge: in1 on, core not yet)
 float lagging = in1*(1.0 - core)*known*smoothstep(0.97, 0.85, fr);
-delta_px = Dm*0.5*(laplacian_gpx + g*laplacian_px - px*laplacian_g) - (friction + lag*lagging)*px;
-delta_gpx = (core*px - gpx)/timestep;
-delta_py = Dm*0.5*(laplacian_gpy + g*laplacian_py - py*laplacian_g) - (friction + lag*lagging)*py;
-delta_gpy = (core*py - gpy)/timestep;`,
-  rest: [...NESTED_BUBBLES_4.rest, 0, 0, 0, 0],
-  seed: [...NESTED_BUBBLES_4.seed, null, null, null, null],
-  seedNoise: [...NESTED_BUBBLES_4.seedNoise, 0, 0, 0, 0],
+${['px', 'py'].map((q) => windowSpread(q).replace(/;$/, ` - (friction + lag*lagging)*${q};`)).join('\n')}`,
+  rest: [...NESTED_BUBBLES_4.rest, 0, 0],
+  seed: [...NESTED_BUBBLES_4.seed, null, null],
+  seedNoise: [...NESTED_BUBBLES_4.seedNoise, 0, 0],
   view: {
     ...NESTED_BUBBLES_4.view,
     custom: [
       ...(NESTED_BUBBLES_4.view.custom ?? []),
-      ...Array.from({ length: 4 }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
+      ...Array.from({ length: 2 }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
     ] as RuleDef['view']['custom'],
   },
 };
