@@ -201,6 +201,8 @@ export interface Actions {
   demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
   /** the Tour's rule swap: what's running, and a rule run till it's loaded */
   currentRule(): string;
+  paramStroke(x0: number, y0: number, x1: number, y1: number, pct: number, v: Record<string, number>): void;
+  fillWith(v: Record<string, number>): void;
   /** a tool picked, its own brush brought back at once */
   useTool(id: string): void;
   /** the Gallery's: told instead of the note when the field blows up or dies out (null: the note again) */
@@ -1632,11 +1634,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     startGallery({ ...host(), tool: () => s.tool, toggleUI: (mode) => actions.toggleUI(mode), onTrouble: (f) => actions.onTrouble(f),
       useSize: (n) => actions.useSize(n), steps: (n) => { s.stepsPerFrame = n; sync(); },
       feedWalls: (on) => { const was = s.wallsFeed; if (on !== undefined) { s.wallsFeed = on; sync(); } return was; },
-      paintWith: (v) => {
-        const paint = { ...s.paint }, strength = s.strength, hardness = s.hardness;
-        Object.assign(s.paint, v); s.strength = 1; s.hardness = 1; sync();
-        return () => { s.paint = paint; s.strength = strength; s.hardness = hardness; sync(); };
-      },
+      paramStroke: (...a) => actions.paramStroke(...a), fillWith: (v) => actions.fillWith(v),
       // (as 🎨 does: the custom palette, new colours, each reagent's range fitted to the field)
       fitColours: () => { if (s.palette !== 7) { s.palette = 7; sync(); } actions.customColours(); } });
   }

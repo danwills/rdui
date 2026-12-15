@@ -1375,6 +1375,12 @@ async function init() {
       sim.setCellScale(cellScale);
     },
     toggleUI: (mode?: 'whole' | 'fill' | 'split') => toggleUI(mode),
+    // (the Gallery's: painted parameters along a line (pct: the brush, a percent of the width) and over the whole field,
+    // whatever tool's in hand; unnamed ones at the Params tool's values)
+    paramStroke: (x0: number, y0: number, x1: number, y1: number, pct: number, v: Record<string, number>) => {
+      strokes.push({ ax: x0 * sim.width, ay: y0 * sim.height, bx: x1 * sim.width, by: y1 * sim.height, mode: BrushMode.Params, radius: (pct / 100) * sim.width, strength: 1, hardness: 1, paint: rule.paintable.map((n) => v[n] ?? s.paint[n] ?? globals[n]) });
+    },
+    fillWith: (v: Record<string, number>) => sim.fillParams(rule.paintable.map((n) => v[n] ?? s.paint[n] ?? globals[n])),
     demoStroke: (x0: number, y0: number, x1: number, y1: number, erase = false) => { strokes.push(...toBrush(x0 * sim.width, y0 * sim.height, x1 * sim.width, y1 * sim.height, erase)); },
     currentRule: () => ruleId,
     // (the tool's brush swapped in at once, not at the next frame: the Tour and Gallery set a size straight after, which

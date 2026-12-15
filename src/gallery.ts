@@ -15,8 +15,10 @@ export interface GalleryHost extends TourHost {
   useSize(size: number): Promise<void>;
   /** walls feed (hold the rest values, soaking the pattern up) or sealed: set if given; what it was, returned */
   feedWalls(on?: boolean): boolean;
-  /** the Params tool's paint set to these values, at full strength and hardness; the way back, returned */
-  paintWith(v: Record<string, number>): () => void;
+  /** painted parameters along a line (its ends as shares of the field; pct, the brush's radius), whatever the tool */
+  paramStroke(x0: number, y0: number, x1: number, y1: number, pct: number, v: Record<string, number>): void;
+  /** painted parameters set over the whole field (walls left alone) */
+  fillWith(v: Record<string, number>): void;
   steps(n: number): void;
   /** 🎨: new custom colours fitted to the field */
   fitColours(): void;
@@ -51,11 +53,12 @@ const curve = (n: number, f: (t: number) => [number, number]) => Array.from({ le
 // two frequencies' ratio irrational, so it never quite repeats; from 3 s in (Dan: sooner; 15 s was a long wait)
 // (one short stroke every animation frame, where the clock puts the curve: on a 40 ms timer some frames got a stroke and
 // some none, and the brush's soft rim, partly erased and regrowing between, flickered (Dan))
-const scribble = (h: GalleryHost, later: Later, frames: Frames) => {
-  h.setTool('seed');
-  h.brush(20); // (Dan: 20%)
+const wander = (h: GalleryHost, later: Later, frames: Frames, at0: number, pct: number) => {
   const at = (t: number): [number, number] => [0.5 + 0.36 * Math.sin(0.7 * t + 0.4), 0.5 + 0.32 * Math.sin(Math.SQRT2 * 0.7 * t)];
-  later(3000, () => {
+  later(at0, () => {
+    // (the seed tool's right-drag: the chemistry erased, walls and painted parameters left alone)
+    h.setTool('seed');
+    h.brush(pct);
     const t0 = performance.now();
     let last = 0;
     frames((now) => {
@@ -67,23 +70,33 @@ const scribble = (h: GalleryHost, later: Later, frames: Frames) => {
     });
   });
 };
+// (Dan: 20%)
+// (Dan: grey on grey: more colourful, so 🎨's fitted custom colours, once there's pattern to fit to, and again later)
+const colourful = (h: GalleryHost, later: Later, ...at: number[]) => at.forEach((ms) => later(ms, () => h.fitColours()));
+const scribble = (h: GalleryHost, later: Later, frames: Frames) => { wander(h, later, frames, 3000, 20); colourful(h, later, 2500, 20000); };
 
 // a box of wall, seeded inside; later a door opened in its side, and the pattern spills out
 // (Dan: the spots kept out of the walls: sealed walls they grow right up against, feeding ones they cling to (fresh
 // substrate, a halo round them); so a thin sealed wall in a band of high kill rate, k 0.075, that no spot survives in)
-const box = (h: GalleryHost, later: Later) => {
-  const a = 0.32, b = 0.68;
+const box = (h: GalleryHost, later: Later, frames: Frames) => {
+  const a = 0.32, b = 0.68, KILL = 0.075, BAND = 2.5;
   const sides = [[a, a], [b, a], [b, b], [a, b], [a, a]].flatMap((p, k, all) => (k ? curve(12, (s) => [all[k - 1][0] + s * (p[0] - all[k - 1][0]), all[k - 1][1] + s * (p[1] - all[k - 1][1])]) : [p as [number, number]])) as [number, number][];
+  let door = false;
+  // the band (painted parameters, unseen but for the spots keeping out), at once; once the door's open, not over it
+  const band = (F: number) => {
+    for (let k = 0; k + 1 < sides.length; k++) {
+      const [x0, y0] = sides[k], [x1, y1] = sides[k + 1];
+      if (door && Math.abs(x0 - b) < 1e-6 && Math.abs(x1 - b) < 1e-6 && Math.max(y0, y1) > 0.41 && Math.min(y0, y1) < 0.59) continue;
+      h.paramStroke(x0, y0, x1, y1, BAND, { F, k: KILL });
+    }
+  };
   h.setTool('erase'); h.brush(1000);
   later(300, () => h.demoStroke(0.5, 0.5, 0.5, 0.5, true));
-  // the band (painted parameters, unseen but for the spots keeping out)
-  let back = () => {};
-  later(700, () => { h.setTool('params'); h.brush(2.5); back = h.paintWith({ k: 0.075 }); });
-  const t1 = line(h, later, 900, sides, false, 30);
+  later(700, () => band(0.0367));
   // (thin: 4% made a wall as thick as a road)
   let was = false;
-  later(t1 + 100, () => { back(); h.setTool('wall'); h.brush(0.8); was = h.feedWalls(false); });
-  const t = line(h, later, t1 + 300, sides, false, 30);
+  later(900, () => { h.setTool('wall'); h.brush(0.8); was = h.feedWalls(false); });
+  const t = line(h, later, 1100, sides, false, 30);
   // (a thin ring of seed: a brush as wide as the box filled it with one solid blob, which died away)
   later(t + 300, () => { h.feedWalls(was); h.setTool('seed'); h.brush(2.3); });
   line(h, later, t + 500, curve(30, (s) => [0.5 + 0.1 * Math.cos(2 * Math.PI * s), 0.5 + 0.1 * Math.sin(2 * Math.PI * s)]));
@@ -91,15 +104,22 @@ const box = (h: GalleryHost, later: Later) => {
   // and the band there both cleared (Erase's right-drag takes painted parameters back to their global values)
   later(15000, () => { h.setTool('unwall'); h.brush(4); });
   line(h, later, 15300, [[b, 0.45], [b, 0.5], [b, 0.55]], false, 300);
-  later(16300, () => { h.setTool('erase'); h.brush(4.5); });
+  later(16300, () => { h.setTool('erase'); h.brush(4.5); door = true; });
   line(h, later, 16500, [[b, 0.44], [b, 0.5], [b, 0.56]], true, 200);
+  // (Dan: erased as the first one is, to make it more interesting; the wall and its band left standing)
+  wander(h, later, frames, 22000, 8);
+  colourful(h, later, 9000, 30000);
+  // (Dan: F and k changed after a while): every 25 s from 35 s, the next of a few of the map's regimes, over the whole
+  // field (F and k are painted per cell in plain Gray-Scott), the band painted back over it
+  const REGIMES: [number, number][] = [[0.0545, 0.062], [0.029, 0.057], [0.03, 0.062], [0.0367, 0.0649]];
+  REGIMES.concat(REGIMES).forEach(([F, k], n) => later(35000 + n * 25000, () => { h.fillWith({ F, k }); band(F); }));
 };
 
 const SHOWS: Show[] = [
   { id: 'builtin:0', title: 'Gray-Scott', secs: 120, go: scribble,
     text: 'The classic: two chemicals, one feeding, one eating it. Its spots divide until they fill the field; a brush wanders through erasing a trail, and the pattern grows back in behind it.' },
-  { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 150, go: box,
-    text: 'A box of wall, seeded inside, with a band along it where the kill rate is too high for any spot to live: the pattern fills the box but keeps clear of its walls. Once it\'s full a door opens in its side, and the pattern spills out.' },
+  { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 240, go: box,
+    text: 'A box of wall, seeded inside, with a band along it where the kill rate is too high for any spot to live: the pattern fills the box but keeps clear of its walls. Once it\'s full a door opens in its side and the pattern spills out; then a brush wanders through erasing, and every 25 s the feed and kill rates glide to new values: coral, maze, solitons, mitosis. Once it\'s full a door opens in its side, and the pattern spills out.' },
   // (Dan: it needs the room, at 256² the sparks wipe the coral out, and the steps: and a while to get going)
   { id: 'builtin:143', title: 'Coral sparks', secs: 420, size: 384, steps: 16,
     text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
