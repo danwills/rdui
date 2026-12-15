@@ -201,6 +201,8 @@ export interface Actions {
   demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
   /** the Tour's rule swap: what's running, and a rule run till it's loaded */
   currentRule(): string;
+  /** a tool picked, its own brush brought back at once */
+  useTool(id: string): void;
   /** the Gallery's: told instead of the note when the field blows up or dies out (null: the note again) */
   onTrouble(f: ((kind: 'blown' | 'flat') => void) | null): void;
   /** the grid resized (the rule kept), till it's done */
@@ -1633,7 +1635,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   function host(): TourHost {
     return ({
       showTab,
-      setTool: (id) => { s.tool = id as Tool; sync(); },
+      setTool: (id) => { actions.useTool(id); sync(); },
       setRunning: (on) => { if (s.running !== on) { s.running = on; sync(); } },
       demoStroke: (x0, y0, x1, y1, erase) => actions.demoStroke(x0, y0, x1, y1, erase),
       currentRule: () => actions.currentRule(),

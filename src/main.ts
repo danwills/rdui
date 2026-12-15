@@ -1377,6 +1377,10 @@ async function init() {
     toggleUI: (mode?: 'whole' | 'fill' | 'split') => toggleUI(mode),
     demoStroke: (x0: number, y0: number, x1: number, y1: number, erase = false) => { strokes.push(...toBrush(x0 * sim.width, y0 * sim.height, x1 * sim.width, y1 * sim.height, erase)); },
     currentRule: () => ruleId,
+    // (the tool's brush swapped in at once, not at the next frame: the Tour and Gallery set a size straight after, which
+    // the swap then filed under the old tool, bringing back the new one's own (Dan: the box's seed ring came out a 20%
+    // blob that filled the box and died))
+    useTool: (id: string) => { s.tool = id as typeof s.tool; if (s.tool !== brushTool) swapBrush(); },
     onTrouble: (f: ((kind: 'blown' | 'flat') => void) | null) => { troubleHook = f; },
     useSize: (size: number) => resizeTo(size),
     // (the Gallery's everything: every rule, pick, find, bundled pattern and scene; not the collection's browser)
@@ -2755,6 +2759,11 @@ async function init() {
   }
 
   let brushTool = s.tool; // the tool the brush settings belong to
+  function swapBrush() {
+    s.toolBrush[brushTool] = { brushPct: s.brushPct, strength: s.strength, hardness: s.hardness, brushShape: s.brushShape };
+    Object.assign(s, s.toolBrush[s.tool] ?? {});
+    brushTool = s.tool;
+  }
   function frame() {
     // two frames' work in flight at most: wait, rather than queue more behind them. (Two, not one: a browser whose
     // done-signal comes late (Firefox: ~60 ms after) held every frame for it, so ~10 fps at most whatever the work (Dan))
@@ -2764,12 +2773,7 @@ async function init() {
     if (inFlight >= 2) { console.warn('a frame\'s GPU work never said it was done: carrying on'); inFlight = 0; }
     // each tool keeps its own brush (radius, strength, hardness, shape): changing tool (button, key or stamp) puts the
     // old one's away and brings the new one's back, so a small seed and a big erase are a tool switch apart
-    if (s.tool !== brushTool) {
-      s.toolBrush[brushTool] = { brushPct: s.brushPct, strength: s.strength, hardness: s.hardness, brushShape: s.brushShape };
-      Object.assign(s, s.toolBrush[s.tool] ?? {});
-      brushTool = s.tool;
-      ui.sync();
-    }
+    if (s.tool !== brushTool) { swapBrush(); ui.sync(); }
     // wander: a randomise every wanderEvery seconds, while the custom palette shows
     if (!s.customWander || s.palette !== 7 || customAutoRandomise) wanderT = performance.now();
     else if (performance.now() - wanderT > s.wanderEvery * 1000) {
