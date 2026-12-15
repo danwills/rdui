@@ -1465,7 +1465,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       ruleLine(),
       // (Dan: the always-there buttons on a row of their own, find among them)
       el('div', { class: 'header-btns' },
-        button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), headRun, afapButton(), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
+        button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), headRun, afapButton(), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
       Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }),
         // (Dan: a link to the docs, a tutorial/demo mode and a gallery; here, as the subtitle's line ran out of room;
         // at the row's end, 🔍 first again (Dan))
@@ -1474,7 +1474,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
         Object.assign(el('a', { class: 'guide-link', href: 'guide.html', target: '_blank', rel: 'noopener', title: 'the guide: how to use rdui, every tool and key' }, '📖'), {}))),
     section('Tool', toolRow, toolHint,
       // (Dan: tick on and off what each tool paints, kept per rule)
-      el('div', { class: 'buttons' }, button('Configure paint…', () => actions.configurePaint(), 'which reagents and painted parameters each tool touches (Seed, Erase, Params, Smooth), kept in this browser for this rule, with a reset'),
+      // (undo and redo here, off the top row (Dan))
+      el('div', { class: 'buttons' }, ...undoButtons(), button('Configure paint…', () => actions.configurePaint(), 'which reagents and painted parameters each tool touches (Seed, Erase, Params, Smooth), kept in this browser for this rule, with a reset'),
         // (moved here from the top row for ⏩ (Dan))
         button('◧ Live analysis', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns', true)),
       wallBoxes,

@@ -83,7 +83,7 @@ const STEPS: Step[] = [
       for (let k = 0; k < 4; k++) later(13000 + k * 1800, () => h.diceWith({ rule: false, params: false, palette: false, colours: true }));
     } },
   { at: () => q('.header-btns'), title: 'Always-there buttons',
-    text: '🔍 finds any rule or scene by thumbnail (or press /). ↶ ↷ undo and redo. ▶/⏸ runs and pauses (Space). AFAP finds the most steps per frame your GPU keeps up with. ⟲ starts the rule over. ⛶ gives the field the whole screen. At the end, 🖼️ a gallery of patterns, 🧭 runs this tour, 📖 opens the guide.' },
+    text: '🔍 finds any rule or scene by thumbnail (or press /). ▶/⏸ runs and pauses (Space). AFAP finds the most steps per frame your GPU keeps up with. ⟲ starts the rule over. ⛶ gives the field the whole screen. At the end, 🖼️ a gallery of patterns, 🧭 runs this tour, 📖 opens the guide.' },
   { at: () => tab('Rule'), title: 'Rule tab',
     text: 'Pick what runs: a family, a rule in it, and any of its scenes (set-ups with their own starting layout). Hundreds to choose from: spots, stripes, bubbles, cracks, lightning, fluids, sand…',
     go: (h) => h.showTab('Rule') },
@@ -96,7 +96,7 @@ const STEPS: Step[] = [
     text: 'Steps per frame (how fast it runs), the grid size (finer or coarser), reset and clear.',
     go: (h) => h.showTab('Simulation') },
   { at: () => tab('Tool'), title: 'Tool tab',
-    text: 'The painting tools, each with a key: Seed 1, Erase 2, paint parameters 3, Wall 4, Capture and Stamp 5 and 6 to copy pieces around, Probe 7 to measure, Smooth 9, Push 0 to shove moving things. Brush size: [ ] or the mouse wheel over the field.',
+    text: 'The painting tools, each with a key: Seed 1, Erase 2, paint parameters 3, Wall 4, Capture and Stamp 5 and 6 to copy pieces around, Probe 7 to measure, Smooth 9, Push 0 to shove moving things. Brush size: [ ] or the mouse wheel over the field. ↶ ↷ here undo and redo (Ctrl+Z, Ctrl+Shift+Z) any change: a roll, a rule picked, a slider, a stroke.',
     go: (h) => h.showTab('Tool') },
   { at: () => tab('Rec'), title: 'Rec tab',
     text: 'Save the whole field to open later, save it as a scene, or record a video of the view (EXR sequences too, for compositing).',
