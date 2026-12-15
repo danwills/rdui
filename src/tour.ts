@@ -75,10 +75,12 @@ const STEPS: Step[] = [
     text: '🎲 jumps to a random rule with new colours (I\'m showing a couple of the best now), then I\'ll roll just the colours a few times. Double-click or long-press 🎲 to choose what it randomises: the rule, its parameters, the palette, colours. 🎨, beside it, fits custom colours to what\'s on screen. Next goes back to Gray-Scott.',
     go: (h, later) => {
       // (Dan: the tour's picks from the most interesting: the gallery's best, each in new colours)
-      const pick = () => { const ids = BEST.filter((id) => id !== h.currentRule()); void h.useRule(ids[Math.floor(Math.random() * ids.length)]).then(() => h.diceWith({ rule: false, params: false, palette: false, colours: true })); };
+      // (its colours rolled a few seconds after it's loaded: fitted to a field that's barely started, they left what
+      // grew after black)
+      const pick = () => { const ids = BEST.filter((id) => id !== h.currentRule()); void h.useRule(ids[Math.floor(Math.random() * ids.length)]).then(() => later(3000, () => h.diceWith({ rule: false, params: false, palette: false, colours: true }))); };
       later(300, pick);
-      later(4000, pick);
-      for (let k = 0; k < 4; k++) later(8000 + k * 1800, () => h.diceWith({ rule: false, params: false, palette: false, colours: true }));
+      later(6000, pick);
+      for (let k = 0; k < 4; k++) later(13000 + k * 1800, () => h.diceWith({ rule: false, params: false, palette: false, colours: true }));
     } },
   { at: () => q('.header-btns'), title: 'Always-there buttons',
     text: '📖 opens the guide, 🧭 runs this tour, 🖼️ a gallery of patterns. 🔍 finds any rule or scene by thumbnail (or press /). ↶ ↷ undo and redo. ▶/⏸ runs and pauses (Space). AFAP finds the most steps per frame your GPU keeps up with. ⟲ starts the rule over. ⛶ gives the field the whole screen.' },
