@@ -1,7 +1,7 @@
 /**
  * Gallery mode (Dan: shows interesting patterns for a few minutes each, and where it suits paints or unwalls them): the
  * best, a curated list of rules (also the Tour's dice picks), or all (Dan: play all patterns), every rule and scene
- * shuffled, 90 s each; either each run for its time with a card saying what it is and how long's left, ⏮ ⏸ ⏭ ✕ (and ⛶ to
+ * shuffled, a minute each; either each run for its time with a card saying what it is and how long's left, ⏮ ⏸ ⏭ ✕ (and ⛶ to
  * fill the screen). Some do things live as they go: seed scribbled in, a walled box seeded and then opened. Ended,
  * everything comes back as it was, field and all.
  */
@@ -112,13 +112,14 @@ const box = (h: GalleryHost, later: Later, frames: Frames) => {
   // (Dan: F and k changed after a while): every 25 s from 35 s, the next of a few of the map's regimes, over the whole
   // field (F and k are painted per cell in plain Gray-Scott), the band painted back over it
   const REGIMES: [number, number][] = [[0.0545, 0.062], [0.029, 0.057], [0.03, 0.062], [0.0367, 0.0649]];
-  REGIMES.concat(REGIMES).forEach(([F, k], n) => later(35000 + n * 25000, () => { h.fillWith({ F, k }); band(F); }));
+  REGIMES.forEach(([F, k], n) => later(35000 + n * 25000, () => { h.fillWith({ F, k }); band(F); }));
 };
 
+// (Dan: a minute for the fast ones; the slow growers (coral sparks, lightning, cracks, sand) keep their time)
 const SHOWS: Show[] = [
-  { id: 'builtin:0', title: 'Gray-Scott', secs: 120, go: scribble,
+  { id: 'builtin:0', title: 'Gray-Scott', secs: 60, go: scribble,
     text: 'The classic: two chemicals, one feeding, one eating it. Its spots divide until they fill the field; a brush wanders through erasing a trail, and the pattern grows back in behind it.' },
-  { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 240, go: box,
+  { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 140, go: box,
     text: 'A box of wall, seeded inside, with a band along it where the kill rate is too high for any spot to live: the pattern fills the box but keeps clear of its walls. Once it\'s full a door opens in its side and the pattern spills out; then a brush wanders through erasing, and every 25 s the feed and kill rates glide to new values: coral, maze, solitons, mitosis. Once it\'s full a door opens in its side, and the pattern spills out.' },
   // (Dan: it needs the room, at 256² the sparks wipe the coral out, and the steps: and a while to get going)
   { id: 'builtin:143', title: 'Coral sparks', secs: 420, size: 384, steps: 16,
@@ -130,19 +131,19 @@ const SHOWS: Show[] = [
     text: 'Give it a moment: it starts dark. Lightning whose tips are Gray-Scott spots. Once a bolt has struck it fades, the cloud recharges, and a new tip sets off from a different place, so each bolt takes a different path.' },
   { id: 'builtin:63', title: 'Mud cracks: canyons', secs: 150,
     text: 'Mud cracks with weather that comes and goes: mud dries and cracks here while it rains there, rain wears the crack walls into canyons, and moist mud fills them back in.' },
-  { id: 'builtin:114', title: 'Schrödinger\'s Smoke', secs: 120,
+  { id: 'builtin:114', title: 'Schrödinger\'s Smoke', secs: 60,
     text: 'A fluid held as a wavefunction: four leapfrogging vortex pairs-of-pairs, each in a puff of dye, the pairs passing through each other as they go, until they meet another and swap partners.' },
-  { id: 'scene:nls-ring', title: 'Schrödinger ring track', secs: 150,
+  { id: 'scene:nls-ring', title: 'Schrödinger ring track', secs: 60,
     text: 'Light in a nonlinear medium, guided by a ring-shaped channel: two solitons chase each other round and round, half a lap apart, without leaving the track.' },
   { id: 'builtin:113', title: 'Sand dunes', secs: 150,
     text: 'Wind-blown sand piling into dunes that keep deepening, with long-crested ripples running over them in gentle, broad gusts.' },
-  { id: 'builtin:153', title: 'Kuramoto–Sivashinsky spirals', secs: 120,
+  { id: 'builtin:153', title: 'Kuramoto–Sivashinsky spirals', secs: 60,
     text: 'Found by the rule fuzzer: Kuramoto–Sivashinsky cells stirred by a fluid, riding slow spiral waves. Bubbly cells sprout behind each wave front and fade after it, so fronts of them keep sweeping over calm ground.' },
-  { id: 'builtin:96', title: 'Flame waves: cauliflower', secs: 120,
+  { id: 'builtin:96', title: 'Flame waves: cauliflower', secs: 60,
     text: 'Flame fronts that wrinkle at every scale as they spread and spiral, their lumps rounded into cauliflower.' },
   { id: 'builtin:157', title: 'Windows', secs: 180,
     text: 'Bubbles with bubbles inside, each window remembering its own shape: an ellipse, a rounded box and a square grow into their outlines and fill with sub-windows.' },
-  { id: 'builtin:4', title: 'Sub-excitable BZ', secs: 120,
+  { id: 'builtin:4', title: 'Sub-excitable BZ', secs: 60,
     text: 'The Belousov–Zhabotinsky reaction, lit so that it is only just short of excitable: broken waves travel as compact fragments rather than spreading into full spirals.' },
 ];
 
@@ -150,7 +151,7 @@ const SHOWS: Show[] = [
 export const BEST = [...new Set(SHOWS.map((x) => x.id))];
 // all: every rule and scene, shuffled, each its menu name and family
 const everything = (h: GalleryHost): Show[] => {
-  const xs = h.everything().map((c) => ({ id: c.id, title: c.label, text: c.group, secs: 90 }));
+  const xs = h.everything().map((c) => ({ id: c.id, title: c.label, text: c.group, secs: 60 }));
   for (let k = xs.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [xs[k], xs[j]] = [xs[j], xs[k]]; }
   return xs;
 };
@@ -163,7 +164,7 @@ export function startGallery(host: GalleryHost) {
   const title = el('h3', {}), text = el('p', {}), left = el('span', { class: 'gallery-left' });
   const mk = (label: string, tip: string) => el('button', { title: tip }, label);
   const prev = mk('⏮', 'the one before'), pause = mk('⏸', 'stay on this one (the clock stops)'), next = mk('⏭', 'the next one'),
-    fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide the text (just these buttons)'), which = mk('all', 'play every rule and scene, shuffled, 90 s each (now: the best)'), close = mk('✕', 'end the gallery (Esc)'),
+    fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide the text (just these buttons)'), which = mk('all', 'play every rule and scene, shuffled, a minute each (now: the best)'), close = mk('✕', 'end the gallery (Esc)'),
     colours = mk('🎨', 'new colours, fitted to what\'s on screen');
   const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, which, prev, pause, next, colours, fold, fill, close));
   document.body.append(card);
@@ -227,7 +228,7 @@ export function startGallery(host: GalleryHost) {
     const all = list === SHOWS;
     list = all ? everything(host) : SHOWS;
     which.textContent = all ? 'best' : 'all';
-    which.title = all ? 'just the best again (now: every rule and scene, shuffled)' : 'play every rule and scene, shuffled, 90 s each (now: the best)';
+    which.title = all ? 'just the best again (now: every rule and scene, shuffled)' : 'play every rule and scene, shuffled, a minute each (now: the best)';
     show(0);
   };
   // (Dan: the colour randomising button here too)
