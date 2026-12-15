@@ -172,7 +172,7 @@ export function startGallery(host: GalleryHost) {
   const title = el('h3', {}), text = el('p', {}), left = el('span', { class: 'gallery-left' });
   const mk = (label: string, tip: string) => el('button', { title: tip }, label);
   const prev = mk('⏮', 'the one before'), pause = mk('⏸', 'stay on this one (the clock stops)'), next = mk('⏭', 'the next one'),
-    fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide the text (just these buttons)'), which = mk('all', 'play every rule and scene, shuffled, a minute each (now: the best)'), close = mk('✕', 'end the gallery (Esc)'),
+    fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide the text (just these buttons)'), which = mk('best', 'playing the best; press for all: every rule and scene, shuffled, a minute each'), close = mk('✕', 'end the gallery (Esc)'),
     colours = mk('🎨', 'new colours, fitted to what\'s on screen');
   const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, which, prev, pause, next, colours, fold, fill, close));
   document.body.append(card);
@@ -235,8 +235,9 @@ export function startGallery(host: GalleryHost) {
   which.onclick = () => {
     const all = list === SHOWS;
     list = all ? everything(host) : SHOWS;
-    which.textContent = all ? 'best' : 'all';
-    which.title = all ? 'just the best again (now: every rule and scene, shuffled)' : 'play every rule and scene, shuffled, a minute each (now: the best)';
+    // (the mode it's in, not the one it switches to: Dan read 'all' as all already playing, with 11 in the list)
+    which.textContent = all ? 'all' : 'best';
+    which.title = all ? 'playing all: every rule and scene, shuffled, a minute each; press for just the best' : 'playing the best; press for all: every rule and scene, shuffled, a minute each';
     show(0);
   };
   // (Dan: the colour randomising button here too)
