@@ -43,12 +43,14 @@ const box = (h: GalleryHost, later: Later) => {
   const a = 0.32, b = 0.68;
   h.setTool('erase'); h.radius(2000);
   later(300, () => h.demoStroke(0.5, 0.5, 0.5, 0.5));
-  later(700, () => { h.setTool('wall'); h.radius(10); });
+  // (the radius is in cells: 10 made a wall as thick as a road)
+  later(700, () => { h.setTool('wall'); h.radius(2); });
   const t = line(h, later, 900, [[a, a], [b, a], [b, b], [a, b], [a, a]].flatMap((p, k, all) => (k ? curve(12, (s) => [all[k - 1][0] + s * (p[0] - all[k - 1][0]), all[k - 1][1] + s * (p[1] - all[k - 1][1])]) : [p as [number, number]])), false, 30);
-  later(t + 300, () => { h.setTool('seed'); h.radius(50); });
+  // (a thin ring of seed: a brush as wide as the box filled it with one solid blob, which died away)
+  later(t + 300, () => { h.setTool('seed'); h.radius(6); });
   line(h, later, t + 500, curve(30, (s) => [0.5 + 0.1 * Math.cos(2 * Math.PI * s), 0.5 + 0.1 * Math.sin(2 * Math.PI * s)]));
   // the door, on the right-hand side, once it's filled the box
-  later(60000, () => { h.setTool('unwall'); h.radius(30); });
+  later(60000, () => { h.setTool('unwall'); h.radius(10); });
   line(h, later, 60300, [[b, 0.45], [b, 0.5], [b, 0.55]], false, 300);
 };
 
@@ -80,14 +82,15 @@ const SHOWS: Show[] = [
 ];
 
 let ending: (() => void) | null = null;
+const hidden = () => !!document.querySelector('.ui-hidden');
 
 export function startGallery(host: GalleryHost) {
   ending?.();
   const title = el('h3', {}), text = el('p', {}), left = el('span', { class: 'gallery-left' });
   const mk = (label: string, tip: string) => el('button', { title: tip }, label);
   const prev = mk('⏮', 'the one before'), pause = mk('⏸', 'stay on this one (the clock stops)'), next = mk('⏭', 'the next one'),
-    fill = mk('⛶', 'fill the screen with the field (Esc returns)'), close = mk('✕', 'end the gallery (Esc)');
-  const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, prev, pause, next, fill, close));
+    fill = mk('⛶', 'fill the screen with the field (Esc returns)'), fold = mk('▾', 'hide the text (just these buttons)'), close = mk('✕', 'end the gallery (Esc)');
+  const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, prev, pause, next, fold, fill, close));
   document.body.append(card);
   // everything as it was (rule, field, settings) kept to put back after
   const kept = host.keep().catch(() => null);
@@ -120,7 +123,7 @@ export function startGallery(host: GalleryHost) {
   }, 1000);
   const key = (e: KeyboardEvent) => {
     // (in fill mode Esc brings the panel back first, as it always does)
-    if (e.key === 'Escape' && !document.querySelector('.ui-hidden')) { e.stopPropagation(); end(); }
+    if (e.key === 'Escape' && !hidden()) { e.stopPropagation(); end(); }
   };
   const end = () => {
     clearInterval(tick); stop(); removeEventListener('keydown', key, true); card.remove(); ending = null;
@@ -131,6 +134,7 @@ export function startGallery(host: GalleryHost) {
   next.onclick = () => show(i + 1);
   pause.onclick = () => { paused = !paused; pause.textContent = paused ? '▶' : '⏸'; pause.title = paused ? 'carry on (the clock runs again)' : 'stay on this one (the clock stops)'; };
   fill.onclick = () => host.toggleUI('fill');
+  fold.onclick = () => { const on = card.classList.toggle('folded'); fold.textContent = on ? '▴' : '▾'; fold.title = on ? 'show the text again' : 'hide the text (just these buttons)'; };
   close.onclick = end;
   addEventListener('keydown', key, true);
   show(0);

@@ -497,3 +497,5 @@ dialog.dice h2 { margin: 0 0 10px; font-size: 16px; }
 .gallery-card h3 { margin: 0 0 4px; color: var(--accent); font-size: 15px; }
 .gallery-card p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.45; }
 .gallery-left { margin-right: auto; color: var(--muted); font-size: 12px; }
+.gallery-card.folded { width: auto; }
+.gallery-card.folded h3, .gallery-card.folded p { display: none; }
