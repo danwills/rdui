@@ -1852,6 +1852,8 @@ async function init() {
   }
   const memUnits = (state: Float32Array) => {
     const win = rule.windows!, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n);
+    // (with no reagents for where each cell is, the rule's own: span across the field from its corner)
+    if (!win.x || !win.y) return { x0: 0, kx: (win.span ?? 1) / sim.width, y0: 0, ky: (win.span ?? 1) / sim.height };
     const x0 = state[ix(win.x)], y0 = state[ix(win.y)];
     return { x0, kx: state[S4 + ix(win.x)] - x0, y0, ky: state[sim.width * S4 + ix(win.y)] - y0 };
   };
@@ -2034,7 +2036,7 @@ async function init() {
       const A = windowAt(state, d.x0, d.y0), B = windowAt(state, d.x1, d.y1);
       if (!A || !B || A.cells.includes(B.at)) return;
       const one = ix(win.carrier), m = (i: number, n: string) => state[i * S4 + ix(n)] / state[i * S4 + one];
-      const x0 = state[ix(win.x)], kx = state[S4 + ix(win.x)] - x0, y0 = state[ix(win.y)], ky = state[W * S4 + ix(win.y)] - y0;
+      const { x0, kx, y0, ky } = memUnits(state);
       // a unit superellipse's area (power p): 4 ∫₀¹ (1 − uᵖ)^(1/p) du
       const unit = (p: number) => { let a = 0; for (let k = 0; k < 400; k++) a += (1 - ((k + 0.5) / 400) ** p) ** (1 / p) / 100; return a; };
       const tmpl = (w: typeof A) => { const sz = m(w.at, win.size), p = m(w.at, win.power); return { area: sz * sz * unit(p), p }; };

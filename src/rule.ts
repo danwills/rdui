@@ -218,7 +218,10 @@ export interface RuleDef {
    * (flood-filled from where it's picked up); let go, its target (`tx`, `ty`: amounts over its `carrier`, in the units
    * of `x`, `y`, where each cell is) moves by the drag.
    */
-  windows?: { body: string; core: number; carrier: string; /** the param holding its least half-width */ min?: string; x: string; y: string; tx: string; ty: string;
+  windows?: { body: string; core: number; carrier: string; /** the param holding its least half-width */ min?: string;
+    /** where each cell is: reagents holding it, or (with none) `span` units across the field from its corner, cell x
+     * at x × span / width (as the rule works it out itself) */
+    x?: string; y?: string; span?: number; tx: string; ty: string;
     /** and its shape, for the Shape tool (amounts too): its centre, size, ln aspect × (cos, sin) 2θ, superellipse power */
     /** (optional) its dying: an amount the ×'s send-off sets going, over the carrier 0 to 1 as it shrinks away */
     die?: string;
@@ -228,6 +231,12 @@ export interface RuleDef {
     ox: string; oy: string; size: string; ea: string; eb: string; power: string;
     /** for Join: what's even through a window, copied from inside one into the bridge it lays (the rest set to rest) */
     fill: string[] };
+  /**
+   * Messengers, for the Messenger tool: a spot (`body`, in its `sub`strate) set going from where a drag starts along it
+   * at `speed` cells a step (its velocity `vx`, `vy` in cells a step, y down), carrying `pay`: what it tells the window
+   * it reaches (see the rule). `set`: the disc's values (r cells across).
+   */
+  messenger?: { body: string; sub: string; vx: string; vy: string; pay: string; r: number; set: [string, number][]; speed: number };
   /**
    * A vorticity fluid's spin reagent, for the Push tool without a momentum: a drag adds the spin of a flow along the
    * stroke at `speed` (cells per time), so the fluid itself is shoved, nothing painted in (right-drag stills it).
@@ -2791,6 +2800,150 @@ ${windowSpread('die').replace('= Dm', '= one*die_rate*step(1e-12, die) + Dm')}`)
     custom: [
       ...(NESTED_BUBBLES_4.view.custom ?? []),
       ...Array.from({ length: 5 }, () => ({ on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] })),
+    ] as RuleDef['view']['custom'],
+  },
+};
+
+/**
+ * Nested bubbles 6, messengers (Dan: shoot a soliton into a window to change it; and fewer reagents, it's slow): Nested
+ * bubbles 5 with messengers, and lighter. A messenger is a Gray-Scott spot (mu, mv) in a layer of its own, carried along
+ * at its own velocity (vx, vy), which it keeps by each cell taking its neighbours' velocity weighted by how much spot
+ * each holds (carried by advection, the empty cells behind it thinned it to a stop in ~3 cells; lab/msg.ts). Nothing
+ * else's chemistry touches it, so it crosses the sea and a window's wall; in a window's core it melts into a faint dye
+ * flooded through the whole window (the most of its neighbours there), so every cell gets its payload pay, whatever the
+ * window's size, and it fades. The payload: −50 or less sends the window off (its dying started), −1 to −20 sets its
+ * squareness to −pay, 1 or more moves it on pay units (384 across the field) the way the messenger was going (its target set from
+ * its centre, its crawl held while the dye's there so it's from where it was). Lighter: where each cell is (X, Y) is
+ * worked out, not kept, and Push's momentum (px, py) is gone (the Window tool moves windows): 23 reagents, 24 with the
+ * messengers' five.
+ */
+// (parked 2026-12-15, not in the menus yet: movers deliver (40 sent, 40 moved); a rounder dies at a square window's wall
+// and a mover's skidded-off half wanders the sea; no Messenger tool yet, lab/nest6.ts fires them)
+const NB6_DROP = ['X', 'Y', 'px', 'py'];
+const nb6Keep = <T,>(xs: T[]) => xs.filter((_, i) => !NB6_DROP.includes(NESTED_BUBBLES_5.reagents[i]));
+export const NESTED_BUBBLES_6: RuleDef = {
+  ...NESTED_BUBBLES_5,
+  name: 'Nested bubbles 6: messengers',
+  description: 'Windows you can send messages to. The Messenger tool fires a spot along a drag; it crosses the sea and '
+    + 'a window\'s wall, then melts into a dye that floods the window and tells it what to do: move on so many units the '
+    + 'way the messenger was going, take a new squareness (round or boxy), or leave. Otherwise as Nested bubbles 5: '
+    + 'shaped windows that crawl where the Window tool sends them, with sub-bubbles inside.',
+  reagents: [...nb6Keep(NESTED_BUBBLES_5.reagents), 'mu', 'mv', 'vx', 'vy', 'pay'],
+  fixed: undefined,
+  momentum: undefined,
+  params: [
+    ...NESTED_BUBBLES_5.params.filter((q) => q.name !== 'friction' && q.name !== 'lag'),
+    { name: 'Fm', value: 0.035, min: 0.01, max: 0.08 },
+    { name: 'km', value: 0.066, min: 0.04, max: 0.08 },
+    { name: 'eat', value: 0, min: 0, max: 0.5 },
+    { name: 'dye', value: 0.03, min: 0.01, max: 0.05 },
+    { name: 'dye_fade', value: 0.000015, min: 0.000001, max: 0.0002 },
+    { name: 'msg_rate', value: 0.01, min: 0.001, max: 0.1 },
+  ],
+  paramHints: {
+    ...NESTED_BUBBLES_5.paramHints,
+    Fm: 'The messengers\' feed (with km: a lone spot that neither divides nor dies)',
+    km: 'The messengers\' kill',
+    eat: 'How fast a messenger\'s eaten as it crosses into a window (its front melting into the dye meanwhile)',
+    dye: 'How strong a messenger\'s dye is as it floods a window (kept faint: stronger, it could start spots in the walls)',
+    dye_fade: 'How fast a messenger\'s dye fades from a window: slower, it\'s there longer, telling the window again',
+    msg_rate: 'How fast a window takes a message up, where the dye is',
+  },
+  windows: { ...NESTED_BUBBLES_5.windows!, x: undefined, y: undefined, span: 384 },
+  messenger: { body: 'mv', sub: 'mu', vx: 'vx', vy: 'vy', pay: 'pay', r: 5, set: [['mu', 0.5], ['mv', 0.25]], speed: 0.05 },
+  formula: `// where this cell is, 384 across the field whatever its size
+float X = get_global_id(0)*384.0/get_global_size(0);
+float Y = get_global_id(1)*384.0/get_global_size(1);
+` + NESTED_BUBBLES_5.formula
+    .replace('delta_X = 0.0;\ndelta_Y = 0.0;\n', '')
+    .replace('float wvx = clamp(px*io, -v_max, v_max);', 'float wvx = 0.0;')
+    .replace('float wvy = clamp(py*io, -v_max, v_max);', 'float wvy = 0.0;')
+    .replace(/\/\/ \(where the window's edge falls short of its template, its body[\s\S]*?\n(?=\/\/ \(and where it falls far short)/, '')
+    .replace(/\/\/ \(its momentum not drawn inwards[^\n]*\n/, '')
+    .replace(/^delta_p[xy] = .*\n/gm, '')
+    .replace('float gone = 0.01*step(1.0, dying);', `float gone = 0.01*step(1.0, dying);
+// a messenger's message, where its dye is in the window's core: pay −50 or less, send the window off; −1 to −20, its
+// squareness −pay; 1 or more, move on pay units the way the messenger went (its crawl held meanwhile, so it's from where
+// it was); 0, nothing
+float msg = known*smoothstep(0.2, 0.3, b1)*smoothstep(0.004, 0.012, -mv);
+float m_die = msg*step(50.0, -pay);
+float m_shape = msg*step(0.5, -pay)*(1.0 - step(50.0, -pay));
+float m_move = msg*step(0.5, pay);
+float m_len = sqrt(vx*vx + vy*vy) + 1e-9;`)
+    .replace('float mvx = clamp(', 'float mvx = (1.0 - m_move)*clamp(')
+    .replace('float mvy = clamp(', 'float mvy = (1.0 - m_move)*clamp(')
+    .replace('delta_tx = -gone*tx + ', 'delta_tx = -gone*tx + msg_rate*m_move*(one*(ox*io + pay*vx/m_len) - tx) + ')
+    .replace('delta_ty = -gone*ty + ', 'delta_ty = -gone*ty + msg_rate*m_move*(one*(oy*io + pay*vy/m_len) - ty) + ')
+    .replace('delta_mn = -gone*mn + ', 'delta_mn = -gone*mn + msg_rate*m_shape*(-pay*one - mn) + ')
+    .replace('delta_die = -gone*die + ', 'delta_die = -gone*die + 0.0001*m_die*one + ')
+    + `
+// the messengers: a spot (mu, mv) carried along at its own velocity (vx, vy: cells a step, y down) through the sea and
+// the windows' walls, its own layer; in a window's core it melts into a faint dye, flooded through the window (the
+// most of its neighbours there, held to dye) and fading. The dye's held as a negative mv: seeping into the wall, it
+// only dies away there. Its substrate's left to its own chemistry everywhere (topped up to 1 in the core, the spot
+// at the window's edge was fed so well it ran round the rim as a ring, then broke into spots that divided)
+float m_in = smoothstep(0.02, 0.08, mv)*(1.0 - core);
+float m_m = max(mv, 0.0);
+// (the spot spread only by its positive neighbours: the dye, negative, drained a spot reaching the window and it died at
+// the wall or skidded off)
+float m_lap = max(east_mv, 0.0) + max(west_mv, 0.0) + max(north_mv, 0.0) + max(south_mv, 0.0) - 4.0*m_m;
+float m_ux = vx*m_in;
+float m_uy = -vy*m_in;
+// (the strongest neighbour inside the core, and its velocity and payload with it: so the dye arrives with its payload,
+// never a step ahead of it, read as some other message)
+float m_bm = abs(mv);
+float m_bx = vx;
+float m_by = vy;
+float m_bp = pay;
+float m_ge = smoothstep(0.2, 0.3, east_b1)*abs(east_mv);
+float m_se = step(m_bm, m_ge);
+m_bm = mix(m_bm, m_ge, m_se);
+m_bx = mix(m_bx, east_vx, m_se);
+m_by = mix(m_by, east_vy, m_se);
+m_bp = mix(m_bp, east_pay, m_se);
+float m_gw = smoothstep(0.2, 0.3, west_b1)*abs(west_mv);
+float m_sw = step(m_bm, m_gw);
+m_bm = mix(m_bm, m_gw, m_sw);
+m_bx = mix(m_bx, west_vx, m_sw);
+m_by = mix(m_by, west_vy, m_sw);
+m_bp = mix(m_bp, west_pay, m_sw);
+float m_gn = smoothstep(0.2, 0.3, north_b1)*abs(north_mv);
+float m_sn = step(m_bm, m_gn);
+m_bm = mix(m_bm, m_gn, m_sn);
+m_bx = mix(m_bx, north_vx, m_sn);
+m_by = mix(m_by, north_vy, m_sn);
+m_bp = mix(m_bp, north_pay, m_sn);
+float m_gs = smoothstep(0.2, 0.3, south_b1)*abs(south_mv);
+float m_ss = step(m_bm, m_gs);
+m_bm = mix(m_bm, m_gs, m_ss);
+m_bx = mix(m_bx, south_vx, m_ss);
+m_by = mix(m_by, south_vy, m_ss);
+m_bp = mix(m_bp, south_pay, m_ss);
+delta_mu = (advect_mu(m_ux, m_uy) - mu)/timestep + 0.2*laplacian_mu - mu*m_m*m_m + Fm*(1.0 - mu);
+delta_mv = (1.0 - core)*((advect_mv(m_ux, m_uy) - mv)/timestep + 0.1*m_lap + mu*mv*mv - (Fm + km + eat*smoothstep(0.02, 0.1, b1))*mv) + core*((-min(m_bm, dye) - mv)/timestep + min(dye_fade, -mv));
+// its velocity and payload: outside, each cell takes its own and its neighbours', weighted by how much messenger each
+// holds (empty cells weigh nothing, so none thin it; cells it moves into take it up), faded slowly where there's none;
+// in a core, the strongest neighbour's
+float m_W = m_m + max(east_mv, 0.0) + max(west_mv, 0.0) + max(north_mv, 0.0) + max(south_mv, 0.0) + 1e-6;
+float m_on = smoothstep(0.0005, 0.005, m_W);
+${[['vx', 'm_bx'], ['vy', 'm_by'], ['pay', 'm_bp']].map(([q, b]) => `delta_${q} = (1.0 - core)*(m_on*0.5*((m_m*${q} + max(east_mv, 0.0)*east_${q} + max(west_mv, 0.0)*west_${q} + max(north_mv, 0.0)*north_${q} + max(south_mv, 0.0)*south_${q})/m_W - ${q}) - 0.01*(1.0 - m_on)*${q}) + core*(${b} - ${q})/timestep;`).join('\n')}`,
+  rest: [...nb6Keep(NESTED_BUBBLES_5.rest), 1, 0, 0, 0, 0],
+  seed: [...nb6Keep(NESTED_BUBBLES_5.seed), null, null, null, null, null],
+  seedNoise: [...nb6Keep(NESTED_BUBBLES_5.seedNoise), 0, 0, 0, 0, 0],
+  initial: [
+    ...NESTED_BUBBLES_5.initial.filter((x) => !NB6_DROP.includes(x.chem)),
+    { chem: 'mu', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
+  ],
+  view: {
+    ...NESTED_BUBBLES_5.view,
+    // (the messengers magenta)
+    custom: [
+      ...nb6Keep(NESTED_BUBBLES_5.view.custom ?? []),
+      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
+      { on: true, low: 0, high: 0.3, power: 1, color: [0.9, 0.2, 0.7] },
+      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
+      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
+      { on: false, low: 0, high: 1, power: 1, color: [0.5, 0.5, 0.5] },
     ] as RuleDef['view']['custom'],
   },
 };
