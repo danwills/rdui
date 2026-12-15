@@ -1632,6 +1632,11 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     startGallery({ ...host(), tool: () => s.tool, toggleUI: (mode) => actions.toggleUI(mode), onTrouble: (f) => actions.onTrouble(f),
       useSize: (n) => actions.useSize(n), steps: (n) => { s.stepsPerFrame = n; sync(); },
       feedWalls: (on) => { const was = s.wallsFeed; if (on !== undefined) { s.wallsFeed = on; sync(); } return was; },
+      paintWith: (v) => {
+        const paint = { ...s.paint }, strength = s.strength, hardness = s.hardness;
+        Object.assign(s.paint, v); s.strength = 1; s.hardness = 1; sync();
+        return () => { s.paint = paint; s.strength = strength; s.hardness = hardness; sync(); };
+      },
       // (as 🎨 does: the custom palette, new colours, each reagent's range fitted to the field)
       fitColours: () => { if (s.palette !== 7) { s.palette = 7; sync(); } actions.customColours(); } });
   }

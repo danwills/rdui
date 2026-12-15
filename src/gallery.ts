@@ -15,6 +15,8 @@ export interface GalleryHost extends TourHost {
   useSize(size: number): Promise<void>;
   /** walls feed (hold the rest values, soaking the pattern up) or sealed: set if given; what it was, returned */
   feedWalls(on?: boolean): boolean;
+  /** the Params tool's paint set to these values, at full strength and hardness; the way back, returned */
+  paintWith(v: Record<string, number>): () => void;
   steps(n: number): void;
   /** 🎨: new custom colours fitted to the field */
   fitColours(): void;
@@ -67,28 +69,37 @@ const scribble = (h: GalleryHost, later: Later, frames: Frames) => {
 };
 
 // a box of wall, seeded inside; later a door opened in its side, and the pattern spills out
+// (Dan: the spots kept out of the walls: sealed walls they grow right up against, feeding ones they cling to (fresh
+// substrate, a halo round them); so a thin sealed wall in a band of high kill rate, k 0.075, that no spot survives in)
 const box = (h: GalleryHost, later: Later) => {
   const a = 0.32, b = 0.68;
+  const sides = [[a, a], [b, a], [b, b], [a, b], [a, a]].flatMap((p, k, all) => (k ? curve(12, (s) => [all[k - 1][0] + s * (p[0] - all[k - 1][0]), all[k - 1][1] + s * (p[1] - all[k - 1][1])]) : [p as [number, number]])) as [number, number][];
   h.setTool('erase'); h.brush(1000);
-  later(300, () => h.demoStroke(0.5, 0.5, 0.5, 0.5));
+  later(300, () => h.demoStroke(0.5, 0.5, 0.5, 0.5, true));
+  // the band (painted parameters, unseen but for the spots keeping out)
+  let back = () => {};
+  later(700, () => { h.setTool('params'); h.brush(2.5); back = h.paintWith({ k: 0.075 }); });
+  const t1 = line(h, later, 900, sides, false, 30);
   // (thin: 4% made a wall as thick as a road)
-  // (feeding walls: Dan: absorbing ones; the setting put back once it's drawn)
   let was = false;
-  later(700, () => { h.setTool('wall'); h.brush(0.8); was = h.feedWalls(true); });
-  const t = line(h, later, 900, [[a, a], [b, a], [b, b], [a, b], [a, a]].flatMap((p, k, all) => (k ? curve(12, (s) => [all[k - 1][0] + s * (p[0] - all[k - 1][0]), all[k - 1][1] + s * (p[1] - all[k - 1][1])]) : [p as [number, number]])), false, 30);
+  later(t1 + 100, () => { back(); h.setTool('wall'); h.brush(0.8); was = h.feedWalls(false); });
+  const t = line(h, later, t1 + 300, sides, false, 30);
   // (a thin ring of seed: a brush as wide as the box filled it with one solid blob, which died away)
   later(t + 300, () => { h.feedWalls(was); h.setTool('seed'); h.brush(2.3); });
   line(h, later, t + 500, curve(30, (s) => [0.5 + 0.1 * Math.cos(2 * Math.PI * s), 0.5 + 0.1 * Math.sin(2 * Math.PI * s)]));
-  // the door, on the right-hand side, once it's filled the box (Dan: full in about 10 s; a minute was too long)
+  // the door, on the right-hand side, once it's filled the box (Dan: full in about 10 s; a minute was too long): the wall
+  // and the band there both cleared (Erase's right-drag takes painted parameters back to their global values)
   later(15000, () => { h.setTool('unwall'); h.brush(4); });
   line(h, later, 15300, [[b, 0.45], [b, 0.5], [b, 0.55]], false, 300);
+  later(16300, () => { h.setTool('erase'); h.brush(4.5); });
+  line(h, later, 16500, [[b, 0.44], [b, 0.5], [b, 0.56]], true, 200);
 };
 
 const SHOWS: Show[] = [
   { id: 'builtin:0', title: 'Gray-Scott', secs: 120, go: scribble,
     text: 'The classic: two chemicals, one feeding, one eating it. Its spots divide until they fill the field; a brush wanders through erasing a trail, and the pattern grows back in behind it.' },
   { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 150, go: box,
-    text: 'A box of feeding wall, seeded inside: the wall holds fresh substrate and soaks up the pattern that reaches it, so it fills only the box. Once it\'s full a door opens in its side, and the pattern spills out.' },
+    text: 'A box of wall, seeded inside, with a band along it where the kill rate is too high for any spot to live: the pattern fills the box but keeps clear of its walls. Once it\'s full a door opens in its side, and the pattern spills out.' },
   // (Dan: it needs the room, at 256² the sparks wipe the coral out, and the steps: and a while to get going)
   { id: 'builtin:143', title: 'Coral sparks', secs: 420, size: 384, steps: 16,
     text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
