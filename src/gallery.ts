@@ -13,6 +13,8 @@ export interface GalleryHost extends TourHost {
   toggleUI(mode?: 'whole' | 'fill' | 'split'): void;
   onTrouble(f: ((kind: 'blown' | 'flat') => void) | null): void;
   useSize(size: number): Promise<void>;
+  /** walls feed (hold the rest values, soaking the pattern up) or sealed: set if given; what it was, returned */
+  feedWalls(on?: boolean): boolean;
   steps(n: number): void;
   /** 🎨: new custom colours fitted to the field */
   fitColours(): void;
@@ -70,10 +72,12 @@ const box = (h: GalleryHost, later: Later) => {
   h.setTool('erase'); h.brush(1000);
   later(300, () => h.demoStroke(0.5, 0.5, 0.5, 0.5));
   // (thin: 4% made a wall as thick as a road)
-  later(700, () => { h.setTool('wall'); h.brush(0.8); });
+  // (feeding walls: Dan: absorbing ones; the setting put back once it's drawn)
+  let was = false;
+  later(700, () => { h.setTool('wall'); h.brush(0.8); was = h.feedWalls(true); });
   const t = line(h, later, 900, [[a, a], [b, a], [b, b], [a, b], [a, a]].flatMap((p, k, all) => (k ? curve(12, (s) => [all[k - 1][0] + s * (p[0] - all[k - 1][0]), all[k - 1][1] + s * (p[1] - all[k - 1][1])]) : [p as [number, number]])), false, 30);
   // (a thin ring of seed: a brush as wide as the box filled it with one solid blob, which died away)
-  later(t + 300, () => { h.setTool('seed'); h.brush(2.3); });
+  later(t + 300, () => { h.feedWalls(was); h.setTool('seed'); h.brush(2.3); });
   line(h, later, t + 500, curve(30, (s) => [0.5 + 0.1 * Math.cos(2 * Math.PI * s), 0.5 + 0.1 * Math.sin(2 * Math.PI * s)]));
   // the door, on the right-hand side, once it's filled the box (Dan: full in about 10 s; a minute was too long)
   later(15000, () => { h.setTool('unwall'); h.brush(4); });
@@ -84,7 +88,7 @@ const SHOWS: Show[] = [
   { id: 'builtin:0', title: 'Gray-Scott', secs: 120, go: scribble,
     text: 'The classic: two chemicals, one feeding, one eating it. Its spots divide until they fill the field; a brush wanders through erasing a trail, and the pattern grows back in behind it.' },
   { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 150, go: box,
-    text: 'A box of wall, seeded inside: nothing diffuses through a wall, so it fills only the box. Once it\'s full a door opens in its side, and the pattern spills out.' },
+    text: 'A box of feeding wall, seeded inside: the wall holds fresh substrate and soaks up the pattern that reaches it, so it fills only the box. Once it\'s full a door opens in its side, and the pattern spills out.' },
   // (Dan: it needs the room, at 256² the sparks wipe the coral out, and the steps: and a while to get going)
   { id: 'builtin:143', title: 'Coral sparks', secs: 420, size: 384, steps: 16,
     text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
