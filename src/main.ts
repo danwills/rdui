@@ -1455,6 +1455,9 @@ async function init() {
       strokes.push({ ax: x0 * sim.width, ay: y0 * sim.height, bx: x1 * sim.width, by: y1 * sim.height, mode: BrushMode.Params, radius: (pct / 100) * sim.width, strength: 1, hardness: 1, paint: rule.paintable.map((n) => v[n] ?? s.paint[n] ?? globals[n]) });
     },
     fillWith: (v: Record<string, number>) => sim.fillParams(rule.paintable.map((n) => v[n] ?? s.paint[n] ?? globals[n])),
+    // (the Gallery's own steps a frame for a show: kept, an Auto AFAP queued for the load called off (Dan: CGL defect
+    // turbulence still way too fast at 5: Auto AFAP, 2 s on, had put it back up))
+    holdSteps: (n: number) => { autoAfapRun++; s.stepsPerFrame = n; },
     windowDemo: (op: 'new' | 'move' | 'shape' | 'off') => windowDemo(op),
     // (the Gallery's: custom colours on only these reagents, rolled in the dice's clip style, those named in dim then
     // turned down by their factor (Dan: Lightning so bright: some fields not drawn, the rest dimmed, to bring out the forks))

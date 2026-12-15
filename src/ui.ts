@@ -201,6 +201,8 @@ export interface Actions {
   demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
   /** the Tour's rule swap: what's running, and a rule run till it's loaded */
   currentRule(): string;
+  /** steps a frame set, and an Auto AFAP waiting to time this rule called off (it would set its own) */
+  holdSteps(n: number): void;
   windowDemo(op: 'new' | 'move' | 'shape' | 'off'): Promise<void>;
   customLook(on: string[], dim: Record<string, number>): Promise<void>;
   paramStroke(x0: number, y0: number, x1: number, y1: number, pct: number, v: Record<string, number>): void;
@@ -1634,7 +1636,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   }
   function gallery() {
     startGallery({ ...host(), tool: () => s.tool, toggleUI: (mode) => actions.toggleUI(mode), onTrouble: (f) => actions.onTrouble(f),
-      useSize: (n) => actions.useSize(n), steps: (n) => { s.stepsPerFrame = n; sync(); },
+      useSize: (n) => actions.useSize(n), steps: (n) => { actions.holdSteps(n); sync(); },
       feedWalls: (on) => { const was = s.wallsFeed; if (on !== undefined) { s.wallsFeed = on; sync(); } return was; },
       windowDemo: (op) => actions.windowDemo(op),
       customLook: (on, dim) => actions.customLook(on, dim),
