@@ -5,6 +5,8 @@
 import { el } from './ui';
 
 export const SOURCE_URL = 'https://github.com/danwills/rdui';
+// the landing page (GitHub Pages: clips of what it grows)
+export const HOME_URL = 'https://danwills.github.io/rdui/';
 
 const link = (href: string, text: string) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
 
@@ -19,6 +21,7 @@ export function showAbout() {
       el('p', {}, 'A WebGPU playground for reaction-diffusion and related field rules: run them, paint into them, tune them live, and collect what they grow. Rules are written in ',
         link('https://github.com/GollyGang/ready', 'Ready'), '’s formula language, and Ready .vti patterns can be opened directly.'),
       el('p', {}, '⚠ Photosensitivity warning: some patterns flicker or flash quickly, especially at high steps/frame. Pause (Space) or lower steps/frame to slow them.'),
+      el('p', {}, 'See what it grows: ', link(HOME_URL, 'the rdui home page'), ', clips from many of its rules. How to use it: ', link('guide.html', 'the guide'), '.'),
       el('p', {}, 'Made by Dan Wills, with Claude.'),
       el('h2', {}, 'Licence'),
       el('p', {}, 'rdui is free software: you can use, study, share and change it under the ',
