@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rdui guide</title>
+<style>
+  :root { --bg: #08090c; --panel: #11141a; --line: #222834; --text: #c9d1dd; --muted: #8590a2; --accent: #ffcc66; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 ui-sans-serif, system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { color: var(--accent); letter-spacing: 0.04em; margin: 0 0 4px; font-size: 28px; }
+  h2 { color: var(--accent); font-size: 19px; margin: 36px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 15px; margin: 20px 0 4px; }
+  p, li { margin: 6px 0; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  nav.toc { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; }
+  nav.toc ol { margin: 0; padding-left: 20px; columns: 2 220px; }
+  kbd { font: 12px ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  td, th { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td:first-child { white-space: nowrap; }
+  .tip { background: var(--panel); border-left: 3px solid var(--accent); padding: 8px 12px; margin: 12px 0; border-radius: 0 6px 6px 0; }
+  .warn { border-left-color: #e06c5c; }
+  code { font: 13px ui-monospace, monospace; background: var(--panel); padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<main>
+<h1>rdui guide</h1>
+<p class="sub">How to use rdui, the reaction-diffusion sandbox · <a href="./">open rdui</a> · in the app, the <b>Tour</b> button walks you through it live</p>
+
+<nav class="toc"><ol>
+  <li><a href="#what">What it is</a></li>
+  <li><a href="#start">First five minutes</a></li>
+  <li><a href="#layout">The screen</a></li>
+  <li><a href="#rules">Rules and scenes</a></li>
+  <li><a href="#tools">Tools</a></li>
+  <li><a href="#view">Colours and view</a></li>
+  <li><a href="#sim">Speed and size</a></li>
+  <li><a href="#record">Saving and recording</a></li>
+  <li><a href="#windows">Windows (nested bubbles)</a></li>
+  <li><a href="#keys">Keys</a></li>
+  <li><a href="#phone">On a phone</a></li>
+  <li><a href="#trouble">If something's wrong</a></li>
+</ol></nav>
+
+<h2 id="what">What it is</h2>
+<p>Reaction-diffusion is chemistry on a grid: each cell holds a few <b>reagents</b> (numbers) that react with each other and spread to their neighbours. Run it and patterns grow by themselves: spots, stripes, waves, bubbles, cracks, lightning. rdui runs hundreds of such <b>rules</b> on your GPU (WebGPU), lets you paint into them while they run, tune every parameter live, and save or record what grows.</p>
+<div class="tip warn">⚠ Some patterns flicker or flash quickly, especially at high steps/frame. <kbd>Space</kbd> pauses; lowering steps/frame slows them.</div>
+
+<h2 id="start">First five minutes</h2>
+<ol>
+  <li><b>Watch.</b> The field starts running. <kbd>Space</kbd> pauses and runs again.</li>
+  <li><b>Paint.</b> With the <b>Seed</b> tool (<kbd>1</kbd>) drag on the field: you inject the rule's chemistry and the pattern grows from your stroke. Right-drag erases.</li>
+  <li><b>Change rule.</b> In the <b>Rule</b> tab pick a family and a rule, or press 🔍 (or <kbd>/</kbd>) to browse every rule and scene as thumbnails.</li>
+  <li><b>Tweak.</b> Below the rule menus are its parameters. Drag a slider while it runs and watch the pattern change. Hover a slider for what it does.</li>
+  <li><b>Colour.</b> 🎲 rolls new colours; 🎨 makes a custom palette fitted to the field.</li>
+  <li><b>Start over.</b> ⟲ starts the rule or scene over; <kbd>R</kbd> resets the field.</li>
+</ol>
+
+<h2 id="layout">The screen</h2>
+<p>The field fills most of the window; the panel holds the controls. Hold <kbd>Ctrl</kbd> and drag (or drag with two fingers on a phone) to pan; <kbd>Ctrl</kbd>+double-click centres it again. The field wraps round at its edges. The mouse wheel over the field changes the brush size.</p>
+<h3>Header buttons</h3>
+<table>
+  <tr><td>🔍</td><td>find a rule, scene or Ready file, with thumbnails and a search box (<kbd>/</kbd>)</td></tr>
+  <tr><td>🎲</td><td>roll the dice: new colours by default; double-click or long-press to choose what else gets randomised</td></tr>
+  <tr><td>🎨</td><td>new custom colours, each reagent's range fitted to the field</td></tr>
+  <tr><td>↶ ↷</td><td>undo and redo paint strokes and changes</td></tr>
+  <tr><td>▶ / ⏸</td><td>run or pause</td></tr>
+  <tr><td>AFAP</td><td>as fast as possible: finds how many steps per frame your GPU can keep up with</td></tr>
+  <tr><td>⟲</td><td>start this rule or scene over</td></tr>
+  <tr><td>⛶</td><td>hide the panel and fill the screen (<kbd>Esc</kbd> brings it back)</td></tr>
+</table>
+<h3>Tabs</h3>
+<table>
+  <tr><td><b>Rule</b></td><td>what's running: family, rule, its scenes, and its parameters</td></tr>
+  <tr><td><b>View</b></td><td>which reagent is shown, palettes, tints and custom colour mixes</td></tr>
+  <tr><td><b>Sim</b></td><td>steps per frame, grid size, timestep, reset and clear</td></tr>
+  <tr><td><b>Tool</b></td><td>the painting tools, brush radius, strength and shape, stamps and probes</td></tr>
+  <tr><td><b>Rec</b></td><td>save fields and scenes, record video, export EXR sequences</td></tr>
+</table>
+<p>Clicking <b>rdui</b> at the top left opens About: licence, source and credits.</p>
+
+<h2 id="rules">Rules and scenes</h2>
+<p>A <b>rule</b> is a set of reagents, parameters and a formula (written in <a href="https://github.com/GollyGang/ready">Ready</a>'s formula language). Rules come in families: Gray-Scott, bubbles, mud cracks, lightning, fluids, sand, Ginzburg–Landau and more. A <b>scene</b> is a rule with a particular starting layout and settings, such as a circuit or a track.</p>
+<ul>
+  <li><b>Parameters</b> are live: drag them while it runs. Some can be <i>painted</i> into the field with the Params tool, so different places behave differently.</li>
+  <li><b>Import</b> opens a Ready <code>.vti</code> pattern or a rule file; <b>Save rule</b> keeps your edited copy in the browser.</li>
+  <li>Hold the middle button on a slider (or long-press it) for a <b>value ladder</b>: up/down chooses the step size, left/right drags the value finely.</li>
+</ul>
+
+<h2 id="tools">Tools</h2>
+<p>Pick a tool in the Tool tab or by its key. The left button applies it; the right button (or the Negative tick) does its opposite. <kbd>[</kbd> <kbd>]</kbd> or the mouse wheel over the field change the brush radius.</p>
+<table>
+  <tr><th>Tool</th><th>Key</th><th>What it does</th></tr>
+  <tr><td>Seed</td><td>1</td><td>paints the rule's seed chemistry, so patterns grow from your stroke · right-drag erases</td></tr>
+  <tr><td>Erase</td><td>2</td><td>puts reagents back to rest · right-drag also clears painted parameters and walls</td></tr>
+  <tr><td>Params</td><td>3</td><td>paints parameter values into the field (choose which below) · right-click samples</td></tr>
+  <tr><td>Wall</td><td>4</td><td>draws barriers nothing diffuses through · Unwall (8) opens them</td></tr>
+  <tr><td>Capture</td><td>5</td><td>drag a rectangle to keep it as a stamp</td></tr>
+  <tr><td>Stamp</td><td>6</td><td>click to place the chosen stamp · Q/E rotate · X mirrors</td></tr>
+  <tr><td>Probe</td><td>7</td><td>drag a rectangle to measure the reagents in it over time</td></tr>
+  <tr><td>Smooth</td><td>9</td><td>blurs the pattern under the brush</td></tr>
+  <tr><td>Push</td><td>0</td><td>drag across a moving bubble to send it that way; in fluids and sand, shoves the material</td></tr>
+  <tr><td>Window, Join</td><td>M, J</td><td>for the window rules: see <a href="#windows">Windows</a></td></tr>
+</table>
+<p>The brush can be <b>freehand</b>, a <b>line</b> (press, drag to the end) or a <b>circle</b> (press the centre, drag out). <b>Strength</b> sets how much each dab does; <b>hardness</b> how sharp its edge is.</p>
+
+<h2 id="view">Colours and view</h2>
+<ul>
+  <li><b>Show</b> picks the reagent drawn; <kbd>V</kbd> cycles through them, <kbd>T</kbd> cycles a second reagent as a tint.</li>
+  <li><b>Palettes</b> map values to colours. The <b>custom</b> palette gives each reagent its own colour and range, added together, so you can see several at once. 🎨 fits them to what's on screen.</li>
+  <li><b>Mode</b> can also outline or show painted parameters and walls.</li>
+</ul>
+
+<h2 id="sim">Speed and size</h2>
+<ul>
+  <li><b>Steps/frame</b>: how many simulation steps run per drawn frame. More is faster but heavier. AFAP picks the most your GPU holds.</li>
+  <li><b>Grid size</b>: more cells means finer patterns and slower steps. Many rules choose their own.</li>
+  <li><b>Reset</b> (<kbd>R</kbd>) goes back to the rule's start; <b>Clear</b> (<kbd>C</kbd>) empties the field to rest.</li>
+  <li><kbd>.</kbd> steps once while paused.</li>
+</ul>
+
+<h2 id="record">Saving and recording</h2>
+<ul>
+  <li><b>Save field</b> keeps the whole state (every reagent) as a file you can load later; <b>Save scene</b> keeps it in the menu.</li>
+  <li><b>Record</b> makes an MP4 of the view; EXR export saves every reagent as an image sequence for compositing.</li>
+  <li><b>Capture</b> and <b>Stamp</b> copy pieces of pattern around, between rules too.</li>
+</ul>
+
+<h2 id="windows">Windows (nested bubbles)</h2>
+<p>The <i>Nested bubbles</i> rules in the Gray-Scott family grow bubbles with sub-bubbles inside, like cells with organelles. From Nested bubbles 4 on, each big bubble is a <b>window</b> that remembers its shape (size, aspect, angle, squareness), spread through it as reagents, and grows into it.</p>
+<ul>
+  <li><b>Window tool</b> (<kbd>M</kbd>): press a window to pick it and see its remembered outline. Drag it to move it (it crawls there). Drag the round handles to stretch, turn or widen it (<kbd>Shift</kbd> keeps its aspect), the square one to round or square its corners, or use the sliders. Its × sends it off. Press on empty sea and drag out to make a new window.</li>
+  <li><b>Join tool</b> (<kbd>J</kbd>): drag from one window to another to bridge them into one.</li>
+</ul>
+
+<h2 id="keys">Keys</h2>
+<table>
+  <tr><td><kbd>Space</kbd></td><td>run / pause</td></tr>
+  <tr><td><kbd>.</kbd></td><td>one step</td></tr>
+  <tr><td><kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd>, <kbd>M</kbd>, <kbd>J</kbd></td><td>tools</td></tr>
+  <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>brush radius</td></tr>
+  <tr><td><kbd>R</kbd> / <kbd>C</kbd></td><td>reset / clear</td></tr>
+  <tr><td><kbd>V</kbd> / <kbd>T</kbd></td><td>cycle the shown reagent / the tint</td></tr>
+  <tr><td><kbd>F</kbd> / <kbd>H</kbd></td><td>fill the screen / hide the panel</td></tr>
+  <tr><td><kbd>/</kbd></td><td>find a rule or scene</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>undo / redo</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>save / open a field</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>cancel, or bring the panel back</td></tr>
+  <tr><td>right-click</td><td>the tool's opposite</td></tr>
+</table>
+
+<h2 id="phone">On a phone</h2>
+<p>rdui works in a WebGPU browser on Android (recent Chrome). One finger paints, two pan. The panel sits under the field; ⛶ gives the field the whole screen and Back returns. It can be installed as an app from the browser menu and then runs offline. Phones are slower, so try smaller grids or fewer steps/frame.</p>
+
+<h2 id="trouble">If something's wrong</h2>
+<ul>
+  <li><b>“WebGPU not available”</b>: use a recent Chrome or Edge (desktop or Android), or Firefox with WebGPU on.</li>
+  <li><b>Slow</b>: lower steps/frame or the grid size, or press AFAP.</li>
+  <li><b>The GPU dropped the page</b>: rdui restarts itself; a smaller grid needs less GPU memory.</li>
+  <li><b>Lost?</b> ⟲ resets the rule, and choosing Gray-Scott in the Rule tab is always a safe start.</li>
+</ul>
+<p>Ideas and problems are welcome on <a href="https://github.com/danwills/rdui">GitHub</a>.</p>
+</main>
+</body>
+</html>

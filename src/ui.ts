@@ -1,4 +1,5 @@
 import { showAbout, SOURCE_URL } from './about';
+import { startTour } from './tour';
 import { PRESETS } from './presets';
 import { F_RANGE, K_RANGE, LOUPE_ZOOM, drawMap, drawMarkers, mapFrame, onMapLoaded, openFKMap, openLoupe } from './fkmap';
 import { MAX_REAGENTS, paramHint, type RuleDef, type ParamSpec } from './rule';
@@ -194,6 +195,8 @@ export interface Actions {
   setBackground(values: Record<string, number>): void;
   /** Hide/show the panel (the sim alone, centred, fullscreen). */
   toggleUI(mode?: 'whole' | 'fill' | 'split'): void;
+  /** the Tour's live demo: the rule's seed painted along a line (its ends as shares of the field) */
+  demoStroke(x0: number, y0: number, x1: number, y1: number): void;
   /** As fast as possible: time a step on the GPU and set steps/frame to what keeps about s.afapFps; resolves to the steps set. */
   afap(): Promise<number>;
   /** busy timing, done (what it measured still holds), or none */
@@ -1436,7 +1439,11 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   ], actions.setFeatureSize);
 
   root.append(
-    el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), sourceLink(), el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
+    el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), sourceLink(),
+      // (Dan: a link to the docs, and a tutorial/demo mode)
+      el('a', { class: 'guide-link', href: 'guide.html', target: '_blank', rel: 'noopener', title: 'the guide: how to use rdui, every tool and key' }, 'Guide'),
+      Object.assign(el('button', { class: 'tour-btn', title: 'a quick tour of the app, showing each part live' }, 'Tour'), { onclick: () => tour() }),
+      el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
       // (Dan: the rule or scene running, in a line of its own, cut to fit; the build is in About)
       ruleLine(),
       // (Dan: the always-there buttons on a row of their own, find among them)
@@ -1594,6 +1601,14 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     root.scrollTop = 0;
   }
   showTab(current);
+  function tour() {
+    startTour({
+      showTab,
+      setTool: (id) => { s.tool = id as Tool; sync(); },
+      setRunning: (on) => { if (s.running !== on) { s.running = on; sync(); } },
+      demoStroke: (x0, y0, x1, y1) => actions.demoStroke(x0, y0, x1, y1),
+    });
+  }
 
   rebuildRule();
   return { sync, rebuildRule };
