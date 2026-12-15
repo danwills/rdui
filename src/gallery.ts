@@ -61,8 +61,6 @@ const SHOWS: Show[] = [
     text: 'A box of wall, seeded inside: nothing diffuses through a wall, so it fills only the box. After a minute a door opens in its side, and the pattern spills out.' },
   { id: 'builtin:143', title: 'Coral sparks', secs: 300,
     text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
-  { id: 'builtin:115', title: 'Complex Ginzburg–Landau: spirals', secs: 120,
-    text: 'Every cell an oscillator, all started at random phases. Where neighbours disagree the phase winds round a point, and each such defect becomes a spiral sending out waves, until they meet along shock lines in a patchwork.' },
   { id: 'builtin:80', title: 'Lightning', secs: 150,
     text: 'Lightning whose tips are Gray-Scott spots. Once a bolt has struck it fades, the cloud recharges, and a new tip sets off from a different place, so each bolt takes a different path.' },
   { id: 'builtin:63', title: 'Mud cracks: canyons', secs: 150,
