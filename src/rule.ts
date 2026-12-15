@@ -4842,7 +4842,19 @@ export const MOMENTUM_BUBBLES_7: RuleDef = {
   rest: [...MOMENTUM_BUBBLES_4.rest, 0, 0, 0, 0, 0, 0],
   seed: [...MOMENTUM_BUBBLES_4.seed, null, null, null, null, null, null],
   seedNoise: [...MOMENTUM_BUBBLES_4.seedNoise, 0, 0, 0, 0, 0, 0],
-  initial: [MOMENTUM_BUBBLES_4.initial[0]],
+  // (Dan: it didn't start right: only substrate, the bag and bubbles having been stamped by its lab script) a ring of bag
+  // (content 4) holding a 4×4 grid of bubbles, four of them given a shove, so they press on it till it tears
+  initial: (() => {
+    const circle = (chem: string, value: number, cx: number, cy: number, r: number): Overlay => ({ chem, op: 'overwrite', fill: { type: 'constant', value }, shape: { type: 'circle', cx, cy, r } });
+    const ro = 0.3, ri = 0.27, k = 4, sp = (2 * ri * 0.75) / k, dr = 0.03;
+    const push: Record<string, [number, number]> = { '0,0': [0.5, 0.3], '3,1': [-0.5, 0.2], '1,3': [0.2, -0.5], '2,2': [0.4, 0.4] };
+    const init: Overlay[] = [MOMENTUM_BUBBLES_4.initial[0], circle('B', 1, 0.5, 0.5, ro), circle('mb', 4, 0.5, 0.5, ro), circle('B', 0, 0.5, 0.5, ri), circle('mb', 0, 0.5, 0.5, ri)];
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) {
+      const cx = 0.5 + (i - (k - 1) / 2) * sp, cy = 0.5 + (j - (k - 1) / 2) * sp, [px, py] = push[`${i},${j}`] ?? [0, 0];
+      init.push(circle('phi', 1, cx, cy, dr), circle('m', 10, cx, cy, dr), circle('px', px, cx, cy, dr), circle('py', py, cx, cy, dr));
+    }
+    return init;
+  })(),
   formula: MOMENTUM_BUBBLES_4.formula
     .replace('delta_phi = -carry_phi*adv + D_phi*laplacian_phi + well*phi*(1.0 - phi)*(phi - 0.5 + lambda);',
       '// (pushed out where a bag is, so bubbles dock against bags)\ndelta_phi = -carry_phi*adv + D_phi*laplacian_phi + well*phi*(1.0 - phi)*(phi - 0.5 + lambda) - repel*phi*B*B;')
