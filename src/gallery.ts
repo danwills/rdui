@@ -45,7 +45,7 @@ const curve = (n: number, f: (t: number) => [number, number]) => Array.from({ le
 // two frequencies' ratio irrational, so it never quite repeats; from 15 s in, once the seed spots have spread
 const scribble = (h: GalleryHost, later: Later) => {
   h.setTool('seed');
-  h.radius(20);
+  h.brush(8);
   const at = (t: number): [number, number] => [0.5 + 0.36 * Math.sin(0.7 * t + 0.4), 0.5 + 0.32 * Math.sin(Math.SQRT2 * 0.7 * t)];
   const step = (t: number) => {
     const [a, b] = at(t), [c, d] = at(t + 0.02);
@@ -58,16 +58,16 @@ const scribble = (h: GalleryHost, later: Later) => {
 // a box of wall, seeded inside; later a door opened in its side, and the pattern spills out
 const box = (h: GalleryHost, later: Later) => {
   const a = 0.32, b = 0.68;
-  h.setTool('erase'); h.radius(2000);
+  h.setTool('erase'); h.brush(1000);
   later(300, () => h.demoStroke(0.5, 0.5, 0.5, 0.5));
-  // (the radius is in cells: 10 made a wall as thick as a road)
-  later(700, () => { h.setTool('wall'); h.radius(2); });
+  // (thin: 4% made a wall as thick as a road)
+  later(700, () => { h.setTool('wall'); h.brush(0.8); });
   const t = line(h, later, 900, [[a, a], [b, a], [b, b], [a, b], [a, a]].flatMap((p, k, all) => (k ? curve(12, (s) => [all[k - 1][0] + s * (p[0] - all[k - 1][0]), all[k - 1][1] + s * (p[1] - all[k - 1][1])]) : [p as [number, number]])), false, 30);
   // (a thin ring of seed: a brush as wide as the box filled it with one solid blob, which died away)
-  later(t + 300, () => { h.setTool('seed'); h.radius(6); });
+  later(t + 300, () => { h.setTool('seed'); h.brush(2.3); });
   line(h, later, t + 500, curve(30, (s) => [0.5 + 0.1 * Math.cos(2 * Math.PI * s), 0.5 + 0.1 * Math.sin(2 * Math.PI * s)]));
   // the door, on the right-hand side, once it's filled the box
-  later(60000, () => { h.setTool('unwall'); h.radius(10); });
+  later(60000, () => { h.setTool('unwall'); h.brush(4); });
   line(h, later, 60300, [[b, 0.45], [b, 0.5], [b, 0.55]], false, 300);
 };
 

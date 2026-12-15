@@ -140,6 +140,10 @@ async function init() {
   ctx.configure({ device, format, alphaMode: 'opaque' });
 
   const s: Settings = defaultSettings();
+  // the brush's radius in cells: its percent of the field's width
+  const brushCells = () => (s.brushPct / 100) * sim.width;
+  // the brush a step bigger or smaller (×1.15), kept to 3 figures, between 0.05% and 1000%
+  const brushStep = (k: number) => +Math.min(1000, Math.max(0.05, s.brushPct * k)).toPrecision(3);
 
   // --- rule state
   let rule: RuleDef = clone(GRAY_SCOTT);
@@ -160,6 +164,18 @@ async function init() {
     session = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null');
   } catch {
     // storage blocked or garbled: start afresh
+  }
+  // (brush sizes kept in cells before they were a percent of the field's width (Dan): taken on the grid they were set on)
+  if (session?.settings) {
+    type Old = Partial<Settings> & { radius?: number };
+    const o = session.settings as Old, grid = typeof o.gridSize === 'number' ? o.gridSize : 512;
+    const pct = (r: number) => +Math.min(1000, Math.max(0.05, (100 * r) / grid)).toPrecision(3);
+    if (typeof o.radius === 'number' && o.brushPct === undefined) o.brushPct = pct(o.radius);
+    delete o.radius;
+    for (const b of Object.values(o.toolBrush ?? {}) as { brushPct?: number; radius?: number }[]) {
+      if (typeof b.radius === 'number' && b.brushPct === undefined) b.brushPct = pct(b.radius);
+      delete b.radius;
+    }
   }
   const sessionSettings = () => {
     const { running: _, ...rest } = s;
@@ -810,7 +826,7 @@ async function init() {
           : tool === 'unwall' ? (alt ? BrushMode.Wall : BrushMode.Unwall) : tool === 'smooth' ? BrushMode.Smooth
           : alt ? BrushMode.Erase : BrushMode.Seed;
         const fft = rule.laplacian === 'spectral' || rule.laplacian === 'spectral-exact';
-        target.brush({ ax, ay, bx, by, mode, radius: s.radius / cellScale, strength: s.strength, hardness: s.hardness, paint: [],
+        target.brush({ ax, ay, bx, by, mode, radius: brushCells(), strength: s.strength, hardness: s.hardness, paint: [],
           ...(mode === BrushMode.Wall ? { base: s.wallsFeed || fft ? 2 : 1 } : {}), ...(mode === BrushMode.Smooth ? { clear: !alt } : {}) });
       },
       view: viewOptions,
@@ -2112,7 +2128,7 @@ async function init() {
       s.running = was;
     }
   }
-  let ringRadius = s.radius, ringUntil = 0; // the radius last shown, and until when
+  let ringRadius = s.brushPct, ringUntil = 0; // the radius last shown, and until when
 
   const dragRect = (): Rect | null => {
     if (!rectDrag) return null;
@@ -2308,7 +2324,7 @@ async function init() {
   canvas.addEventListener('pointerleave', () => (hover = null));
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    s.radius = Math.min(1e6, Math.max(1, Math.round(s.radius * (e.deltaY < 0 ? 1.15 : 1 / 1.15))));
+    s.brushPct = brushStep(e.deltaY < 0 ? 1.15 : 1 / 1.15);
     ui.sync();
   }, { passive: false });
 
@@ -2348,14 +2364,14 @@ async function init() {
     if ((s.tool === 'wall' || s.tool === 'unwall') && field) {
       const up = (s.tool === 'wall') !== alt;
       const sdf = (f: string): BrushStroke => ({
-        ax, ay, bx, by, mode: BrushMode.Sdf, radius: s.radius / cellScale, strength: 1, hardness: 1, paint: paintValues(),
+        ax, ay, bx, by, mode: BrushMode.Sdf, radius: brushCells(), strength: 1, hardness: 1, paint: paintValues(),
         slot: names.indexOf(f), clear: up && f === 'reflect_d', base: up ? 1 : -1,
       });
       // drawing adds the ticked kind of wall; cutting removes both kinds, and painted absorption too (Dan: Unwall did
       // nothing to Soliton collisions' borders, which are gamma painted as sponges, not walls)
       if (up && field === 'trap_d') trapsDrawn = true;
       const sponge: BrushStroke[] = !up && rule.paintable.includes('gamma') ? [{
-        ax, ay, bx, by, mode: BrushMode.Params, radius: s.radius / cellScale, strength: 1, hardness: s.hardness,
+        ax, ay, bx, by, mode: BrushMode.Params, radius: brushCells(), strength: 1, hardness: s.hardness,
         paint: rule.paintable.map((n) => (n === 'gamma' ? globals.gamma ?? 0 : -1e38)),
       }] : [];
       return up ? [sdf(field)] : [...['reflect_d', 'absorb_d', 'trap_d'].filter((f) => names.includes(f)).map(sdf), ...sponge];
@@ -2365,12 +2381,12 @@ async function init() {
     // Erase's right-drag erases everything: the reagents, and every painted parameter (dots, tracks, painted walls) back
     // to its global value (wall distance fields left alone: Unwall cuts those)
     const all: BrushStroke[] = s.tool === 'erase' && alt ? [{
-      ax, ay, bx, by, mode: BrushMode.Params, radius: s.radius / cellScale, strength: s.strength, hardness: s.hardness,
+      ax, ay, bx, by, mode: BrushMode.Params, radius: brushCells(), strength: s.strength, hardness: s.hardness,
       paint: rule.paintable.map((n) => (rule.params.find((p) => p.name === n)?.distance ? -1e38 : globals[n])),
     }] : [];
     return [...all, {
       ax, ay, bx, by, mode,
-      radius: s.radius / cellScale, strength: s.strength, hardness: s.hardness,
+      radius: brushCells(), strength: s.strength, hardness: s.hardness,
       paint: paintValues(),
       seed: rule.reagents.map((r, i) => { const sp = s.seedPaint[r]; return sp ? (sp.on ? sp.value : null) : rule.seed[i] ?? null; }),
       ...(mode === BrushMode.Wall ? { base: s.wallsFeed || fft ? 2 : 1 } : {}),
@@ -2644,8 +2660,8 @@ async function init() {
     else if (e.key === ' ') { s.running = !s.running; e.preventDefault(); }
     else if (e.key === '.') { s.running = false; pendingSteps++; }
     // a step of 15% (at least a cell), so big brushes don't take a hundred presses
-    else if (e.key === '[') s.radius = Math.max(1, Math.min(s.radius - 1, Math.round(s.radius / 1.15)));
-    else if (e.key === ']') s.radius = Math.min(1e6, Math.max(s.radius + 1, Math.round(s.radius * 1.15)));
+    else if (e.key === '[') s.brushPct = brushStep(1 / 1.15);
+    else if (e.key === ']') s.brushPct = brushStep(1.15);
     else if (e.key === 'f') fillAll();
     else if (e.key === 'r') { const f = initialData(sim.width, sim.height); sim.load(f.state, f.params); }
     else if (e.key === 'c') sim.clearChemistry();
@@ -2749,7 +2765,7 @@ async function init() {
     // each tool keeps its own brush (radius, strength, hardness, shape): changing tool (button, key or stamp) puts the
     // old one's away and brings the new one's back, so a small seed and a big erase are a tool switch apart
     if (s.tool !== brushTool) {
-      s.toolBrush[brushTool] = { radius: s.radius, strength: s.strength, hardness: s.hardness, brushShape: s.brushShape };
+      s.toolBrush[brushTool] = { brushPct: s.brushPct, strength: s.strength, hardness: s.hardness, brushShape: s.brushShape };
       Object.assign(s, s.toolBrush[s.tool] ?? {});
       brushTool = s.tool;
       ui.sync();
@@ -2837,12 +2853,12 @@ async function init() {
         ghost = { x, y, w: g.stamp.w, h: g.stamp.h, image: g.image };
       }
     }
-    const shape = shapeDrag ? { ...shapeDrag, r: s.radius / cellScale } : joinDrag ? { kind: 'line' as const, ...joinDrag, r: 2 } : null;
+    const shape = shapeDrag ? { ...shapeDrag, r: brushCells() } : joinDrag ? { kind: 'line' as const, ...joinDrag, r: 2 } : null;
     // the brush's size, for a moment after its radius changes (at the pointer, or the field's middle), fading out
     const tNow = performance.now();
-    if (s.radius !== ringRadius) { ringRadius = s.radius; ringUntil = tNow + 1500; }
+    if (s.brushPct !== ringRadius) { ringRadius = s.brushPct; ringUntil = tNow + 1500; }
     const ring = tNow < ringUntil && !shapeDrag
-      ? { x: hover ? hover[0] : sim.width / 2, y: hover ? hover[1] : sim.height / 2, r: s.radius / cellScale, a: Math.min(1, (ringUntil - tNow) / 500) } : null;
+      ? { x: hover ? hover[0] : sim.width / 2, y: hover ? hover[1] : sim.height / 2, r: brushCells(), a: Math.min(1, (ringUntil - tNow) / 500) } : null;
     overlay.draw(sim.width, sim.height, probes.probes, s.reagent, dragRect(), s.tool === 'probe' ? '#ffcc66' : '#66d9ff', ghost, shape, ring, { span: viewSpan(), offset: pan },
       windowOverlay());
 

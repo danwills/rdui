@@ -22,10 +22,11 @@ export const hueOffsetFor = (palette: number) => HUE_DEFAULTS.offsets[palette] ?
 
 export interface Settings {
   tool: Tool;
-  radius: number;
+  /** the brush's radius, a percent of the field's width (Dan: the same on screen whatever the grid) */
+  brushPct: number;
   strength: number;
   /** Each tool's own last radius, strength, hardness and shape (the app swaps them over when the tool changes). */
-  toolBrush: Record<string, Partial<Pick<Settings, 'radius' | 'strength' | 'hardness' | 'brushShape'>>>;
+  toolBrush: Record<string, Partial<Pick<Settings, 'brushPct' | 'strength' | 'hardness' | 'brushShape'>>>;
   hardness: number;
   /** Brush values for the rule's paintable params. */
   paint: Record<string, number>;
@@ -273,7 +274,7 @@ export const onPhone = () => typeof matchMedia === 'function' && matchMedia('(po
 export function defaultSettings(): Settings {
   return {
     tool: 'seed',
-    radius: 42,
+    brushPct: 5,
     strength: 1,
     toolBrush: {},
     hardness: 0.6,
@@ -541,7 +542,7 @@ const SETTING_HINTS: Partial<Record<keyof Settings, string>> = {
   customSaturation: 'custom palette: colourfulness (0 grey, 1 as is, above 1 more vivid)',
   brightness: 'how bright the view is, every palette (1 = as is): turns it down without touching the exponent or contrast',
   viewMode: 'what the field shows: the reagents, the reagents with painted params outlined, or the painted params alone',
-  radius: 'brush radius, in cells · [ and ] · drag past the end or type for more: bigger than the field covers all of it',
+  brushPct: 'brush radius, a percent of the field\'s width (so the same on screen at any grid size; its size in cells beside it) · [ and ] · drag past the end or type for more: past 100 it covers the whole field',
   strength: 'how much each dab moves the field toward the target: 1 sets it outright, lower builds up gradually (down to 1e-7, for fields with tiny values); negative pushes away from it',
   hardness: 'the brush edge: 1 sharp, 0 soft and fading out',
   brushShape: 'freehand strokes, straight lines, or circles',
@@ -582,19 +583,20 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   }
 
   /**
-   * An integer slider on a log scale from 1 to `max` (fine at the low end); dragging
-   * on past the right end keeps going up the same scale (to `limit`), and the box
-   * takes any value typed.
+   * A slider on a log scale from `min` to `max` (fine at the low end), values kept to 3 figures; dragging on past the
+   * right end keeps going up the same scale (to `limit`), and the box takes any value typed. Beside it, the brush's size
+   * in cells on the grid set.
    */
-  function logSlider(label: string, key: 'radius', max: number, limit: number, reset: () => number) {
+  function logSlider(label: string, key: 'brushPct', min: number, max: number, limit: number, reset: () => number) {
     const input = el('input', { type: 'range', min: '0', max: '1', step: 'any' });
-    const num = el('input', { type: 'text', class: 'num', inputmode: 'numeric' });
-    const L = Math.log(max);
+    const num = el('input', { type: 'text', class: 'num', inputmode: 'decimal' });
+    const cells = el('span', { class: 'cells' });
+    const L = Math.log(max / min);
     const put = (v: number) => {
-      s[key] = Math.min(limit, Math.max(1, Math.round(v)));
+      s[key] = +Math.min(limit, Math.max(min, v)).toPrecision(3);
       sync();
     };
-    input.addEventListener('input', () => put(Math.exp(Number(input.value) * L)));
+    input.addEventListener('input', () => put(min * Math.exp(Number(input.value) * L)));
     // past the right end: the input clamps, so follow the pointer ourselves
     input.addEventListener('pointermove', (e) => {
       if (!(e.buttons & 1)) return;
@@ -610,10 +612,12 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     num.addEventListener('keydown', (e) => e.stopPropagation());
     num.addEventListener('focus', () => num.select()); // typing replaces the value
     syncers.push(() => {
-      input.value = String(Math.min(1, Math.log(Math.max(1, s[key])) / L));
+      input.value = String(Math.min(1, Math.log(Math.max(min, s[key]) / min) / L));
       if (document.activeElement !== num) num.value = String(s[key]);
+      const c = (s[key] / 100) * s.gridSize;
+      cells.textContent = `${c < 10 ? +c.toFixed(1) : Math.round(c)} cells`;
     });
-    const row = el('label', { class: 'row log', title: SETTING_HINTS[key] ?? label }, el('span', {}, titleCase(label)), input, num);
+    const row = el('label', { class: 'row log', title: SETTING_HINTS[key] ?? label }, el('span', {}, titleCase(label)), input, num, cells);
     middleReset(row, () => put(reset()));
     return row;
   }
@@ -1472,7 +1476,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
         button('◧ Live analysis', () => actions.toggleUI('split'), 'hide the panel: the sim and live analysis (a phase plot, histograms, history) side by side, or stacked on a phone · Back or Esc returns', true)),
       wallBoxes,
       // past 80 by dragging on or typing: a brush bigger than the field covers all of it
-      logSlider('radius', 'radius', 80, 1e6, () => defaultSettings().radius),
+      logSlider('brush %', 'brushPct', 0.1, 50, 1000, () => defaultSettings().brushPct),
       strengthRow(),
       slider('hardness', 'hardness', 0, 1, 0.01, 2),
       shapeRows(),
@@ -1638,7 +1642,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       dice: () => actions.dice(),
       diceWith: (o) => actions.diceWith(o),
       keep: () => actions.keep(),
-      radius: (r) => { if (r !== undefined) { s.radius = r; sync(); } return s.radius; },
+      brush: (pct) => { if (pct !== undefined) { s.brushPct = pct; sync(); } return s.brushPct; },
     });
   }
 

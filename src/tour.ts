@@ -24,8 +24,8 @@ export interface TourHost {
   diceWith(o: { rule?: boolean; colours?: boolean; palette?: boolean; params?: boolean }): void;
   /** everything as it is now (the field too), and the way back to it */
   keep(): Promise<() => Promise<void>>;
-  /** the brush radius (screen pixels): set if given, and returned */
-  radius(r?: number): number;
+  /** the brush radius (a percent of the field's width): set if given, and returned */
+  brush(pct?: number): number;
 }
 
 /** what a step does as it opens: later(ms, f) runs f after a while, unless the step's left first */
@@ -58,8 +58,8 @@ const scribble = (h: TourHost, later: Later) => {
   };
   h.setTool('seed');
   h.setRunning(true);
-  // (Dan: a nice big brush; in cells: 80 covered most of the field, each segment re-seeding it all, and it flickered)
-  h.radius(20);
+  // (Dan: a nice big brush: 8% of the field's width (at 80% it covered most of it, each segment re-seeding it all, and it flickered))
+  h.brush(8);
   for (let k = 0; k < n; k++) later(400 + k * 35, () => { const [a, b] = pt(k), [c, d] = pt(k + 1); h.demoStroke(a, b, c, d); });
   const t0 = 400 + n * 35 + 2500, m = 30;
   for (let k = 0; k < m; k++) later(t0 + k * 40, () => h.demoStroke(0.2 + (0.6 * k) / m, 0.62 - (0.34 * k) / m, 0.2 + (0.6 * (k + 1)) / m, 0.62 - (0.34 * (k + 1)) / m, true));
