@@ -1382,6 +1382,14 @@ async function init() {
     },
     fillWith: (v: Record<string, number>) => sim.fillParams(rule.paintable.map((n) => v[n] ?? s.paint[n] ?? globals[n])),
     windowDemo: (op: 'new' | 'move' | 'shape' | 'off') => windowDemo(op),
+    // (the Gallery's: custom colours on only these reagents, rolled in the dice's clip style, those named in dim then
+    // turned down by their factor (Dan: Lightning so bright: some fields not drawn, the rest dimmed, to bring out the forks))
+    customLook: async (on: string[], dim: Record<string, number>) => {
+      s.custom.forEach((c, r) => (c.on = on.includes(rule.reagents[r]) || rule.reagents[r] in dim));
+      await rollDice({ ...diceOptions(), rule: false, params: false, palette: false, colours: true, style: 'clip' });
+      s.custom.forEach((c, r) => { const k = dim[rule.reagents[r]]; if (k !== undefined) c.color = c.color.map((x) => x * k) as typeof c.color; });
+      ui.sync();
+    },
     demoStroke: (x0: number, y0: number, x1: number, y1: number, erase = false) => { strokes.push(...toBrush(x0 * sim.width, y0 * sim.height, x1 * sim.width, y1 * sim.height, erase)); },
     currentRule: () => ruleId,
     // (the tool's brush swapped in at once, not at the next frame: the Tour and Gallery set a size straight after, which

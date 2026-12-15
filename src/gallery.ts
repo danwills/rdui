@@ -21,6 +21,8 @@ export interface GalleryHost extends TourHost {
   fillWith(v: Record<string, number>): void;
   /** the Window tool, as a hand would, on a window at random: one dragged out new, moved, reshaped, sent off */
   windowDemo(op: 'new' | 'move' | 'shape' | 'off'): Promise<void>;
+  /** custom colours (clip style) on only these reagents, plus those in dim, turned down by their factor */
+  customLook(on: string[], dim: Record<string, number>): Promise<void>;
   steps(n: number): void;
   /** 🎨: new custom colours fitted to the field */
   fitColours(): void;
@@ -129,7 +131,9 @@ const SHOWS: Show[] = [
   // (Dan: heaps better in random custom colours, fitted well: so fitted again once a bolt's there to fit to; it starts
   // dark, a while before the first tip sets off; fitted to the dark start, the bolts came up black) (and very grey, Dan:
   // its reagents' soft colours summed to grey; the dice's clip style instead, a pure hue each, evenly round the wheel)
-  { id: 'builtin:80', title: 'Lightning', secs: 180, go: (h, later) => { for (const ms of [20000, 45000]) later(ms, () => h.diceWith({ rule: false, params: false, palette: false, colours: true, style: 'clip' })); },
+  // (and so bright, Dan: only the bolt (light) at full, the cloud, its charge and the potential dimmed behind it, the rest
+  // not drawn)
+  { id: 'builtin:80', title: 'Lightning', secs: 180, go: (h, later) => { for (const ms of [20000, 45000]) later(ms, () => void h.customLook(['light'], { cloud: 0.3, charge: 0.3, V: 0.2 })); },
     text: 'Give it a moment: it starts dark. Lightning whose tips are Gray-Scott spots. Once a bolt has struck it fades, the cloud recharges, and a new tip sets off from a different place, so each bolt takes a different path.' },
   { id: 'builtin:63', title: 'Mud cracks: canyons', secs: 150,
     text: 'Mud cracks with weather that comes and goes: mud dries and cracks here while it rains there, rain wears the crack walls into canyons, and moist mud fills them back in.' },
