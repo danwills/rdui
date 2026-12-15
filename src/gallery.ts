@@ -40,18 +40,19 @@ const line = (h: GalleryHost, later: Later, at: number, pts: [number, number][],
 };
 const curve = (n: number, f: (t: number) => [number, number]) => Array.from({ length: n + 1 }, (_, k) => f(k / n));
 
-// seed painted along a smooth curve wandering over most of the field, with a big brush, for the whole show (Dan:
-// smoother, wider, larger, and on the whole time); the two frequencies' ratio irrational, so it never quite repeats
+// a smooth curve wandering over most of the field, erased along with a big brush for the whole show, the pattern
+// growing back in behind it (Dan: smoother, wider, larger, on the whole time; and erasing: seeding it flickered); the
+// two frequencies' ratio irrational, so it never quite repeats; from 15 s in, once the seed spots have spread
 const scribble = (h: GalleryHost, later: Later) => {
   h.setTool('seed');
   h.radius(20);
   const at = (t: number): [number, number] => [0.5 + 0.36 * Math.sin(0.7 * t + 0.4), 0.5 + 0.32 * Math.sin(Math.SQRT2 * 0.7 * t)];
   const step = (t: number) => {
     const [a, b] = at(t), [c, d] = at(t + 0.02);
-    h.demoStroke(a, b, c, d);
+    h.demoStroke(a, b, c, d, true);
     later(40, () => step(t + 0.02));
   };
-  later(800, () => step(0));
+  later(15000, () => step(0));
 };
 
 // a box of wall, seeded inside; later a door opened in its side, and the pattern spills out
@@ -72,7 +73,7 @@ const box = (h: GalleryHost, later: Later) => {
 
 const SHOWS: Show[] = [
   { id: 'builtin:0', title: 'Gray-Scott', secs: 120, go: scribble,
-    text: 'The classic: two chemicals, one feeding, one eating it. A scribble of seed grows into a maze of worms that fills the field.' },
+    text: 'The classic: two chemicals, one feeding, one eating it. Its spots divide until they fill the field; a brush wanders through erasing a trail, and the pattern grows back in behind it.' },
   { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 150, go: box,
     text: 'A box of wall, seeded inside: nothing diffuses through a wall, so it fills only the box. After a minute a door opens in its side, and the pattern spills out.' },
   // (Dan: it needs the room, at 256² the sparks wipe the coral out, and the steps: and a while to get going)
