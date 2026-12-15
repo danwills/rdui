@@ -51,14 +51,15 @@ const section = (name: string) => [...document.querySelectorAll<HTMLElement>('se
 // a scribble round the middle of the field, painted a segment at a time (as a hand would), then a right-drag erasing a
 // band through it
 const scribble = (h: TourHost, later: Later) => {
-  const n = 70, pt = (k: number) => {
-    const t = k / n;
-    return [0.5 + 0.22 * Math.sin(2 * Math.PI * t * 2) + 0.05 * Math.sin(2 * Math.PI * t * 9), 0.45 + 0.13 * Math.sin(2 * Math.PI * t * 3 + 0.6)];
+  // (Dan: smoother curves, wider, a larger brush)
+  const n = 90, pt = (k: number) => {
+    const t = (2 * Math.PI * k) / n;
+    return [0.5 + 0.34 * Math.sin(2 * t), 0.5 + 0.28 * Math.sin(3 * t + 0.6)];
   };
   h.setTool('seed');
   h.setRunning(true);
   // (Dan: a nice big brush; in cells: 80 covered most of the field, each segment re-seeding it all, and it flickered)
-  h.radius(12);
+  h.radius(20);
   for (let k = 0; k < n; k++) later(400 + k * 35, () => { const [a, b] = pt(k), [c, d] = pt(k + 1); h.demoStroke(a, b, c, d); });
   const t0 = 400 + n * 35 + 2500, m = 30;
   for (let k = 0; k < m; k++) later(t0 + k * 40, () => h.demoStroke(0.2 + (0.6 * k) / m, 0.62 - (0.34 * k) / m, 0.2 + (0.6 * (k + 1)) / m, 0.62 - (0.34 * (k + 1)) / m, true));

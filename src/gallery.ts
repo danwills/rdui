@@ -40,11 +40,18 @@ const line = (h: GalleryHost, later: Later, at: number, pts: [number, number][],
 };
 const curve = (n: number, f: (t: number) => [number, number]) => Array.from({ length: n + 1 }, (_, k) => f(k / n));
 
-// a scribble of seed round the middle, with a big brush
+// seed painted along a smooth curve wandering over most of the field, with a big brush, for the whole show (Dan:
+// smoother, wider, larger, and on the whole time); the two frequencies' ratio irrational, so it never quite repeats
 const scribble = (h: GalleryHost, later: Later) => {
   h.setTool('seed');
-  h.radius(12);
-  line(h, later, 800, curve(70, (t) => [0.5 + 0.24 * Math.sin(2 * Math.PI * t * 2) + 0.05 * Math.sin(2 * Math.PI * t * 9), 0.5 + 0.15 * Math.sin(2 * Math.PI * t * 3 + 0.6)]));
+  h.radius(20);
+  const at = (t: number): [number, number] => [0.5 + 0.36 * Math.sin(0.7 * t + 0.4), 0.5 + 0.32 * Math.sin(Math.SQRT2 * 0.7 * t)];
+  const step = (t: number) => {
+    const [a, b] = at(t), [c, d] = at(t + 0.02);
+    h.demoStroke(a, b, c, d);
+    later(40, () => step(t + 0.02));
+  };
+  later(800, () => step(0));
 };
 
 // a box of wall, seeded inside; later a door opened in its side, and the pattern spills out
@@ -110,7 +117,7 @@ export function startGallery(host: GalleryHost) {
   const title = el('h3', {}), text = el('p', {}), left = el('span', { class: 'gallery-left' });
   const mk = (label: string, tip: string) => el('button', { title: tip }, label);
   const prev = mk('⏮', 'the one before'), pause = mk('⏸', 'stay on this one (the clock stops)'), next = mk('⏭', 'the next one'),
-    fill = mk('⛶', 'fill the screen with the field (Esc returns)'), fold = mk('▾', 'hide the text (just these buttons)'), which = mk('all', 'play every rule and scene, shuffled, 90 s each (now: the best)'), close = mk('✕', 'end the gallery (Esc)');
+    fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide the text (just these buttons)'), which = mk('all', 'play every rule and scene, shuffled, 90 s each (now: the best)'), close = mk('✕', 'end the gallery (Esc)');
   const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, which, prev, pause, next, fold, fill, close));
   document.body.append(card);
   // everything as it was (rule, field, settings) kept to put back after
@@ -154,6 +161,8 @@ export function startGallery(host: GalleryHost) {
   const end = () => {
     clearInterval(tick); stop(); removeEventListener('keydown', key, true); card.remove(); ending = null;
     host.onTrouble(null);
+    // (the panel back, if it's hidden)
+    if (hidden()) host.toggleUI();
     void loading.then(() => kept).then((back) => back?.()).catch(() => undefined);
   };
   ending = end;
@@ -171,6 +180,8 @@ export function startGallery(host: GalleryHost) {
   fold.onclick = () => { const on = card.classList.toggle('folded'); fold.textContent = on ? '▴' : '▾'; fold.title = on ? 'show the text again' : 'hide the text (just these buttons)'; };
   close.onclick = end;
   addEventListener('keydown', key, true);
+  // (Dan: full screen, the panel back with ⛶)
+  if (!hidden()) host.toggleUI('fill');
   // (Dan: the died-out / blown-up question answered, so the show doesn't sit stuck: on to the next)
   host.onTrouble((kind) => { left.textContent = `${i + 1} / ${list.length} · ${kind === 'flat' ? 'died out' : 'blew up'}: next…`; later(2500, () => show(i + 1)); });
   show(0);
