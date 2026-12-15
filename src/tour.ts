@@ -1,7 +1,9 @@
 /**
  * The Tour (Dan: a tutorial/demo mode to help explain how to use it): a spotlight on one part of the app at a time with
- * a card saying what it's for, Back / Next / Done. Some steps do something live as they open (show a tab, pick the Seed
- * tool, paint a stroke onto the field), so it demonstrates as it goes. Esc or ✕ ends it.
+ * a card saying what it's for, Back / Next / Done. Steps do things live as they open (Dan: actually do what it talks
+ * about): it swaps to plain Gray-Scott (fast, and it grows from a stroke) for the tour, scribbles seed across the middle
+ * of the field and erases through it, rolls the dice, shows each tab; at the end the rule that was running comes back.
+ * Esc or ✕ ends it.
  */
 import { el } from './ui';
 
@@ -9,10 +11,19 @@ export interface TourHost {
   showTab(name: string): void;
   /** pick a tool, as its button would */
   setTool(id: string): void;
-  /** paint the rule's seed along a line, its ends as shares of the field (0–1 across, 0–1 down) */
-  demoStroke(x0: number, y0: number, x1: number, y1: number): void;
+  /** paint the rule's seed along a line, its ends as shares of the field (0–1 across, 0–1 down); erase: right-drag's */
+  demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
   setRunning(on: boolean): void;
+  currentRule(): string;
+  useRule(id: string): Promise<void>;
+  /** the 🎲 button's roll */
+  dice(): void;
+  /** the brush radius (screen pixels): set if given, and returned */
+  radius(r?: number): number;
 }
+
+/** what a step does as it opens: later(ms, f) runs f after a while, unless the step's left first */
+type Later = (ms: number, f: () => void) => void;
 
 interface Step {
   /** what to light up: a function finding it (null: the card alone, in the middle) */
@@ -20,7 +31,7 @@ interface Step {
   title: string;
   text: string;
   /** done as the step opens */
-  go?: (h: TourHost) => void;
+  go?: (h: TourHost, later: Later) => void;
 }
 
 const q = (sel: string) => document.querySelector(sel);
@@ -29,14 +40,33 @@ const btn = (scope: string, text: string) => [...document.querySelectorAll<HTMLE
 const tab = (name: string) => btn('nav.tabs', name);
 const section = (name: string) => [...document.querySelectorAll<HTMLElement>('section')].find((s) => s.querySelector('h2')?.textContent === name);
 
+// a scribble round the middle of the field, painted a segment at a time (as a hand would), then a right-drag erasing a
+// band through it
+const scribble = (h: TourHost, later: Later) => {
+  const n = 70, pt = (k: number) => {
+    const t = k / n;
+    return [0.5 + 0.22 * Math.sin(2 * Math.PI * t * 2) + 0.05 * Math.sin(2 * Math.PI * t * 9), 0.45 + 0.13 * Math.sin(2 * Math.PI * t * 3 + 0.6)];
+  };
+  h.setTool('seed');
+  h.setRunning(true);
+  // (Dan: a nice big brush)
+  h.radius(Math.max(h.radius(), 80));
+  for (let k = 0; k < n; k++) later(400 + k * 35, () => { const [a, b] = pt(k), [c, d] = pt(k + 1); h.demoStroke(a, b, c, d); });
+  const t0 = 400 + n * 35 + 2500, m = 30;
+  for (let k = 0; k < m; k++) later(t0 + k * 40, () => h.demoStroke(0.2 + (0.6 * k) / m, 0.62 - (0.34 * k) / m, 0.2 + (0.6 * (k + 1)) / m, 0.62 - (0.34 * (k + 1)) / m, true));
+};
+
 const STEPS: Step[] = [
   { at: () => null, title: 'Welcome to rdui',
-    text: 'This is a reaction-diffusion field: every cell holds a few chemicals that react and spread to their neighbours, and patterns grow by themselves. This tour shows the main parts in about a minute, doing things live as it goes. Esc ends it at any time.' },
-  { at: () => q('canvas'), title: 'The field',
-    text: 'The pattern is growing here on your GPU. With the Seed tool you paint the rule\'s chemistry straight in, and the pattern grows from your stroke. Watch, I\'ll paint one now; then try it yourself by dragging on the field (right-drag erases).',
-    go: (h) => { h.setTool('seed'); h.setRunning(true); h.demoStroke(0.3, 0.3, 0.7, 0.3); } },
+    text: 'This is a reaction-diffusion field: every cell holds a few chemicals that react and spread to their neighbours, and patterns grow by themselves. For the tour I\'ve switched to plain Gray-Scott, a quick classic; what you had comes back at the end. It takes about a minute, and Esc ends it at any time.' },
+  { at: () => q('canvas'), title: 'Painting',
+    text: 'With the Seed tool you paint the rule\'s chemistry straight in, and the pattern grows from your stroke. Watch: I\'ll scribble some in, then right-drag across it to erase a band. Then try it yourself on the field.',
+    go: scribble },
+  { at: () => btn('.header-btns', '🎲'), title: 'Roll the dice',
+    text: '🎲 gives the field new colours each time you press it (I\'m rolling it now). Double-click or long-press it to choose what else gets randomised. 🎨, beside it, fits custom colours to what\'s on screen.',
+    go: (h, later) => { for (let k = 0; k < 4; k++) later(300 + k * 1300, () => h.dice()); } },
   { at: () => q('.header-btns'), title: 'Always-there buttons',
-    text: '🔍 finds any rule or scene by thumbnail (or press /). 🎲 rolls new colours. 🎨 fits custom colours to the field. ↶ ↷ undo and redo. ▶/⏸ runs and pauses (Space). ⟲ starts the rule over. ⛶ gives the field the whole screen.' },
+    text: '🔍 finds any rule or scene by thumbnail (or press /). ↶ ↷ undo and redo. ▶/⏸ runs and pauses (Space). AFAP finds the most steps per frame your GPU keeps up with. ⟲ starts the rule over. ⛶ gives the field the whole screen.' },
   { at: () => tab('Rule'), title: 'Rule tab',
     text: 'Pick what runs: a family, a rule in it, and any of its scenes (set-ups with their own starting layout). Hundreds to choose from: spots, stripes, bubbles, cracks, lightning, fluids, sand…',
     go: (h) => h.showTab('Rule') },
@@ -46,7 +76,7 @@ const STEPS: Step[] = [
     text: 'Which chemical is shown and how it\'s coloured: palettes, a second chemical as a tint, or the custom palette, which gives each its own colour so you can see several at once. V cycles the shown one.',
     go: (h) => h.showTab('View') },
   { at: () => tab('Sim'), title: 'Sim tab',
-    text: 'Steps per frame (how fast it runs), the grid size (finer or coarser), reset and clear. AFAP in the header finds the most your GPU can keep up with.',
+    text: 'Steps per frame (how fast it runs), the grid size (finer or coarser), reset and clear.',
     go: (h) => h.showTab('Simulation') },
   { at: () => tab('Tool'), title: 'Tool tab',
     text: 'The painting tools, each with a key: Seed 1, Erase 2, paint parameters 3, Wall 4, Capture and Stamp 5 and 6 to copy pieces around, Probe 7 to measure, Smooth 9, Push 0 to shove moving things. Brush size: [ ] or the mouse wheel over the field.',
@@ -55,7 +85,7 @@ const STEPS: Step[] = [
     text: 'Save the whole field to open later, save it as a scene, or record a video of the view (EXR sequences too, for compositing).',
     go: (h) => h.showTab('Record') },
   { at: () => q('.guide-link'), title: 'That\'s the tour',
-    text: 'The Guide has the rest: every tool, the keys, phones, and the window rules. The Tour button runs this again any time. Have fun growing things!',
+    text: 'The Guide has the rest: every tool, the keys, phones, and the window rules. The Tour button runs this again any time. When you press Done, the rule you had comes back. Have fun growing things!',
     go: (h) => h.showTab('Rule') },
 ];
 
@@ -69,6 +99,13 @@ export function startTour(host: TourHost) {
   const card = el('div', { class: 'tour-card', role: 'dialog', 'aria-live': 'polite' }, close, title, text, el('div', { class: 'tour-nav' }, count, back, next));
   document.body.append(spot, card);
   let i = 0;
+  // (each step's timed actions, cancelled as it's left)
+  let timers: number[] = [];
+  const later: Later = (ms, f) => { timers.push(window.setTimeout(() => { try { f(); } catch { /* the page moved on */ } }, ms)); };
+  const stop = () => { timers.forEach(clearTimeout); timers = []; };
+  // plain Gray-Scott for the tour, the rule that was running put back after (unless it was that already)
+  const GS = 'builtin:0', was = host.currentRule(), radius = host.radius();
+  const swap = was === GS ? Promise.resolve() : host.useRule(GS).catch(() => undefined);
   // (placed afresh every few frames: a tab shown or the window resized moves what's lit)
   const place = () => {
     const t = STEPS[i].at(), r = t?.getBoundingClientRect(), W = innerWidth, H = innerHeight, cw = Math.min(360, W - 24);
@@ -93,7 +130,9 @@ export function startTour(host: TourHost) {
     const st = STEPS[i];
     title.textContent = st.title; text.textContent = st.text; count.textContent = `${i + 1} / ${STEPS.length}`;
     back.disabled = i === 0; next.textContent = i === STEPS.length - 1 ? 'Done' : 'Next';
-    try { st.go?.(host); } catch { /* a step that can't act here still explains */ }
+    stop();
+    // (once the swap's loaded: painting before it lands would go into the old rule)
+    void swap.then(() => { if (i === k) try { st.go?.(host, later); } catch { /* a step that can't act here still explains */ } });
     requestAnimationFrame(place);
     next.focus();
   };
@@ -105,7 +144,9 @@ export function startTour(host: TourHost) {
   };
   const end = () => {
     clearInterval(timer); removeEventListener('keydown', key, true); removeEventListener('resize', place);
-    spot.remove(); card.remove(); ending = null;
+    stop(); spot.remove(); card.remove(); ending = null;
+    host.radius(radius);
+    if (was !== GS) void swap.then(() => host.useRule(was)).catch(() => undefined);
   };
   ending = end;
   back.onclick = () => i > 0 && show(i - 1);

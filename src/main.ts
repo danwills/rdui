@@ -1356,7 +1356,9 @@ async function init() {
       sim.setCellScale(cellScale);
     },
     toggleUI: (mode?: 'whole' | 'fill' | 'split') => toggleUI(mode),
-    demoStroke: (x0: number, y0: number, x1: number, y1: number) => { strokes.push(...toBrush(x0 * sim.width, y0 * sim.height, x1 * sim.width, y1 * sim.height, false)); },
+    demoStroke: (x0: number, y0: number, x1: number, y1: number, erase = false) => { strokes.push(...toBrush(x0 * sim.width, y0 * sim.height, x1 * sim.width, y1 * sim.height, erase)); },
+    currentRule: () => ruleId,
+    useRule: (id: string) => selectRule(id),
     afap,
     afapStatus,
     togglePaintable: (name) => {

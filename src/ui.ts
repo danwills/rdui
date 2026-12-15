@@ -196,7 +196,10 @@ export interface Actions {
   /** Hide/show the panel (the sim alone, centred, fullscreen). */
   toggleUI(mode?: 'whole' | 'fill' | 'split'): void;
   /** the Tour's live demo: the rule's seed painted along a line (its ends as shares of the field) */
-  demoStroke(x0: number, y0: number, x1: number, y1: number): void;
+  demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
+  /** the Tour's rule swap: what's running, and a rule run till it's loaded */
+  currentRule(): string;
+  useRule(id: string): Promise<void>;
   /** As fast as possible: time a step on the GPU and set steps/frame to what keeps about s.afapFps; resolves to the steps set. */
   afap(): Promise<number>;
   /** busy timing, done (what it measured still holds), or none */
@@ -1606,7 +1609,11 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       showTab,
       setTool: (id) => { s.tool = id as Tool; sync(); },
       setRunning: (on) => { if (s.running !== on) { s.running = on; sync(); } },
-      demoStroke: (x0, y0, x1, y1) => actions.demoStroke(x0, y0, x1, y1),
+      demoStroke: (x0, y0, x1, y1, erase) => actions.demoStroke(x0, y0, x1, y1, erase),
+      currentRule: () => actions.currentRule(),
+      useRule: (id) => actions.useRule(id),
+      dice: () => actions.dice(),
+      radius: (r) => { if (r !== undefined) { s.radius = r; sync(); } return s.radius; },
     });
   }
 
