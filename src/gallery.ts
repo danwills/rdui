@@ -49,7 +49,7 @@ const curve = (n: number, f: (t: number) => [number, number]) => Array.from({ le
 // some none, and the brush's soft rim, partly erased and regrowing between, flickered (Dan))
 const scribble = (h: GalleryHost, later: Later, frames: Frames) => {
   h.setTool('seed');
-  h.brush(8);
+  h.brush(20); // (Dan: 20%)
   const at = (t: number): [number, number] => [0.5 + 0.36 * Math.sin(0.7 * t + 0.4), 0.5 + 0.32 * Math.sin(Math.SQRT2 * 0.7 * t)];
   later(3000, () => {
     const t0 = performance.now();
