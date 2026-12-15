@@ -124,8 +124,9 @@ const SHOWS: Show[] = [
   { id: 'builtin:143', title: 'Coral sparks', secs: 420, size: 384, steps: 16,
     text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
   // (Dan: heaps better in random custom colours, fitted well: so fitted again once a bolt's there to fit to; it starts
-  // dark, a while before the first tip sets off; fitted to the dark start, the bolts came up black)
-  { id: 'builtin:80', title: 'Lightning', secs: 180, go: (h, later) => { later(20000, () => h.fitColours()); later(45000, () => h.fitColours()); },
+  // dark, a while before the first tip sets off; fitted to the dark start, the bolts came up black) (and very grey, Dan:
+  // its reagents' soft colours summed to grey; the dice's clip style instead, a pure hue each, evenly round the wheel)
+  { id: 'builtin:80', title: 'Lightning', secs: 180, go: (h, later) => { for (const ms of [20000, 45000]) later(ms, () => h.diceWith({ rule: false, params: false, palette: false, colours: true, style: 'clip' })); },
     text: 'Give it a moment: it starts dark. Lightning whose tips are Gray-Scott spots. Once a bolt has struck it fades, the cloud recharges, and a new tip sets off from a different place, so each bolt takes a different path.' },
   { id: 'builtin:63', title: 'Mud cracks: canyons', secs: 150,
     text: 'Mud cracks with weather that comes and goes: mud dries and cracks here while it rains there, rain wears the crack walls into canyons, and moist mud fills them back in.' },

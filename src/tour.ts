@@ -21,7 +21,7 @@ export interface TourHost {
   /** the 🎲 button's roll */
   dice(): void;
   /** the dice rolled with these ticks (the rest as its menu has them) */
-  diceWith(o: { rule?: boolean; colours?: boolean; palette?: boolean; params?: boolean }): void;
+  diceWith(o: { rule?: boolean; colours?: boolean; palette?: boolean; params?: boolean; style?: 'keep' | 'soft' | 'clip' | 'either' }): void;
   /** everything as it is now (the field too), and the way back to it */
   keep(): Promise<() => Promise<void>>;
   /** the brush radius (a percent of the field's width): set if given, and returned */
