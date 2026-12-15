@@ -34,7 +34,7 @@ const curve = (n: number, f: (t: number) => [number, number]) => Array.from({ le
 // a scribble of seed round the middle, with a big brush
 const scribble = (h: GalleryHost, later: Later) => {
   h.setTool('seed');
-  h.radius(80);
+  h.radius(12);
   line(h, later, 800, curve(70, (t) => [0.5 + 0.24 * Math.sin(2 * Math.PI * t * 2) + 0.05 * Math.sin(2 * Math.PI * t * 9), 0.5 + 0.15 * Math.sin(2 * Math.PI * t * 3 + 0.6)]));
 };
 

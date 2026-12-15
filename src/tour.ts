@@ -55,8 +55,8 @@ const scribble = (h: TourHost, later: Later) => {
   };
   h.setTool('seed');
   h.setRunning(true);
-  // (Dan: a nice big brush)
-  h.radius(Math.max(h.radius(), 80));
+  // (Dan: a nice big brush; in cells: 80 covered most of the field, each segment re-seeding it all, and it flickered)
+  h.radius(12);
   for (let k = 0; k < n; k++) later(400 + k * 35, () => { const [a, b] = pt(k), [c, d] = pt(k + 1); h.demoStroke(a, b, c, d); });
   const t0 = 400 + n * 35 + 2500, m = 30;
   for (let k = 0; k < m; k++) later(t0 + k * 40, () => h.demoStroke(0.2 + (0.6 * k) / m, 0.62 - (0.34 * k) / m, 0.2 + (0.6 * (k + 1)) / m, 0.62 - (0.34 * (k + 1)) / m, true));
