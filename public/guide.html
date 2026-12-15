@@ -62,7 +62,17 @@
 </ol>
 
 <h2 id="layout">The screen</h2>
-<p>The field fills most of the window; the panel holds the controls. Hold <kbd>Ctrl</kbd> and drag (or drag with two fingers on a phone) to pan; <kbd>Ctrl</kbd>+double-click centres it again. The field wraps round at its edges. The mouse wheel over the field changes the brush size.</p>
+<p>The field fills most of the window; the panel holds the controls. Hold <kbd>Ctrl</kbd> and drag (or drag with two fingers on a phone) to pan; <kbd>Ctrl</kbd>+double-click centres it again. The mouse wheel over the field changes the brush size.</p>
+<h3>The grid: a torus</h3>
+<p>The field has no edges: it <b>wraps round</b>. Whatever leaves the right side comes back in on the left, and the top joins the bottom, like a doughnut (a torus) flattened out. Every cell has a full set of neighbours, so there are no special edge cells, and nothing behaves differently near the border. Patterns can drift, spiral or travel forever, and a stroke painted off one side carries on at the other. When you do want edges, draw them with the <b>Wall</b> tool. Nothing diffuses through a wall, so walls make boxes, channels and mazes. Some scenes use absorbing borders instead, where things fade out.</p>
+<h3>Why square, and why those sizes</h3>
+<p>The <b>grid</b> menu in the Sim tab sets one size for both sides, so it offers squares: 128², 256², 512², 1024², 2048². The simulation itself isn't limited to squares: one built-in rule runs at 1024×512, and Ready <code>.vti</code> patterns open at their own shape.</p>
+<p>The sizes are <b>powers of two</b> (each step twice as wide, four times the cells and the work). There are two reasons:</p>
+<ul>
+  <li>The GPU works on the field in 8×8 tiles, so sides that are multiples of 8 fill them evenly.</li>
+  <li>Many rules (the fluids, Schrödinger's Smoke and Saturable Schrödinger, Kuramoto–Sivashinsky and the flame waves, the Oregonator, the neural field and some Gray-Scott variants) do part of their work with a Fourier transform. It handles long-range effects in one go, but needs power-of-two sides, up to 512.</li>
+</ul>
+<p>Some rules choose sizes in between that are sums of powers of two, such as 384 (256 + 128), and the menu adds a rule's own size when it has one. Bigger grids give finer, roomier patterns, but each step costs more: 512² has four times the cells of 256².</p>
 <h3>Header buttons</h3>
 <table>
   <tr><td>🔍</td><td>find a rule, scene or Ready file, with thumbnails and a search box (<kbd>/</kbd>)</td></tr>
