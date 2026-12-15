@@ -83,7 +83,7 @@ const STEPS: Step[] = [
       for (let k = 0; k < 4; k++) later(13000 + k * 1800, () => h.diceWith({ rule: false, params: false, palette: false, colours: true }));
     } },
   { at: () => q('.header-btns'), title: 'Always-there buttons',
-    text: '📖 opens the guide, 🧭 runs this tour, 🖼️ a gallery of patterns. 🔍 finds any rule or scene by thumbnail (or press /). ↶ ↷ undo and redo. ▶/⏸ runs and pauses (Space). AFAP finds the most steps per frame your GPU keeps up with. ⟲ starts the rule over. ⛶ gives the field the whole screen.' },
+    text: '🔍 finds any rule or scene by thumbnail (or press /). ↶ ↷ undo and redo. ▶/⏸ runs and pauses (Space). AFAP finds the most steps per frame your GPU keeps up with. ⟲ starts the rule over. ⛶ gives the field the whole screen. At the end, 🖼️ a gallery of patterns, 🧭 runs this tour, 📖 opens the guide.' },
   { at: () => tab('Rule'), title: 'Rule tab',
     text: 'Pick what runs: a family, a rule in it, and any of its scenes (set-ups with their own starting layout). Hundreds to choose from: spots, stripes, bubbles, cracks, lightning, fluids, sand…',
     go: (h) => h.showTab('Rule') },
