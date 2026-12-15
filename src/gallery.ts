@@ -125,7 +125,7 @@ const SHOWS: Show[] = [
     text: 'A box of wall, seeded inside, with a band along it where the kill rate is too high for any spot to live: the pattern fills the box but keeps clear of its walls. Once it\'s full a door opens in its side and the pattern spills out; then a brush wanders through erasing, and every 25 s the feed and kill rates glide to new values: coral, maze, solitons, mitosis. Once it\'s full a door opens in its side, and the pattern spills out.' },
   // (Dan: it needs the room, at 256² the sparks wipe the coral out, and the steps: and a while to get going)
   { id: 'builtin:143', title: 'Coral sparks', secs: 420, size: 384, steps: 16,
-    text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
+    text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots. Keep an eye out: once in a while a curly glider turns up here, a rare species!' },
   // (Dan: heaps better in random custom colours, fitted well: so fitted again once a bolt's there to fit to; it starts
   // dark, a while before the first tip sets off; fitted to the dark start, the bolts came up black) (and very grey, Dan:
   // its reagents' soft colours summed to grey; the dice's clip style instead, a pure hue each, evenly round the wheel)
