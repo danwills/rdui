@@ -962,8 +962,17 @@ async function init() {
     const fixed = (o.field !== 'initial' && o.field !== 'carry') || !!o.image || !!o.exact;
     if (o.size) full = fixed ? { width: o.size.width / s.resScale, height: o.size.height / s.resScale } : o.size;
     const scale = o.field === 'carry' ? sim.width / full.width : s.resScale;
-    const width = Math.max(8, Math.round(full.width * scale));
-    const height = Math.max(8, Math.round(full.height * scale));
+    let width = Math.max(8, Math.round(full.width * scale));
+    let height = Math.max(8, Math.round(full.height * scale));
+    // (a rule doing part of its work by Fourier transform needs power-of-two sides up to 512: a grid left at another size
+    // (the Gallery's Coral sparks at 384², then a rule with no size of its own: Dan, "couldn't load builtin:92") taken down
+    // to the power of two under it)
+    const pow2 = (n: number) => n > 0 && (n & (n - 1)) === 0;
+    if (nextCompiled.spectral && !fixed && (!pow2(width) || !pow2(height) || width > 512 || height > 512)) {
+      const fit = (n: number) => Math.min(512, 2 ** Math.floor(Math.log2(n)));
+      width = fit(width); height = fit(height);
+      full = { width: width / scale, height: height / scale };
+    }
     let carried: FieldData | null = null;
     if (o.field === 'carry') {
       const { state, params } = await sim.readRegion(0, 0, sim.width, sim.height);
