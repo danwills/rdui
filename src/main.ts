@@ -1381,6 +1381,7 @@ async function init() {
       strokes.push({ ax: x0 * sim.width, ay: y0 * sim.height, bx: x1 * sim.width, by: y1 * sim.height, mode: BrushMode.Params, radius: (pct / 100) * sim.width, strength: 1, hardness: 1, paint: rule.paintable.map((n) => v[n] ?? s.paint[n] ?? globals[n]) });
     },
     fillWith: (v: Record<string, number>) => sim.fillParams(rule.paintable.map((n) => v[n] ?? s.paint[n] ?? globals[n])),
+    windowDemo: (op: 'new' | 'move' | 'shape' | 'off') => windowDemo(op),
     demoStroke: (x0: number, y0: number, x1: number, y1: number, erase = false) => { strokes.push(...toBrush(x0 * sim.width, y0 * sim.height, x1 * sim.width, y1 * sim.height, erase)); },
     currentRule: () => ruleId,
     // (the tool's brush swapped in at once, not at the next frame: the Tour and Gallery set a size straight after, which
@@ -1982,6 +1983,48 @@ async function init() {
     if (state[at * S4 + one] > 1e-6 && state[at * S4 + ix(win.body)] >= (win.core ?? 0.2)) return windowAt(state, at % W, (at / W) | 0);
     for (let i = 0; i < W * H; i++) if (ours(i)) return windowAt(state, i % W, (i / W) | 0);
     return null;
+  }
+  // (the Gallery's: the Window tool used as a hand would, on a window chosen at random (Dan: Windows could stay on longer
+  // if it used the Window tool): a new one dragged out on empty sea, one moved, one reshaped, one sent off)
+  async function windowDemo(op: 'new' | 'move' | 'shape' | 'off') {
+    const win = rule.windows;
+    if (!win) return;
+    const W = sim.width, H = sim.height, S4 = sim.layout.S * 4, ix = (n: string) => rule.reagents.indexOf(n), one = ix(win.carrier), body = ix(win.body);
+    const { state } = await sim.readRegion(0, 0, W, H);
+    const at = (x: number, y: number) => (((Math.round(y) % H) + H) % H) * W + (((Math.round(x) % W) + W) % W);
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a), pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+    if (op === 'new') {
+      // empty sea for a good way round (no window within a fifth of the field)
+      const R = 0.2 * W;
+      for (let tries = 0; tries < 300; tries++) {
+        const x = rnd(0, W), y = rnd(0, H);
+        let clear = true;
+        for (let k = 0; k < 24 && clear; k++) for (const r of [0, R / 3, (2 * R) / 3, R]) if (state[at(x + r * Math.cos((2 * Math.PI * k) / 24), y + r * Math.sin((2 * Math.PI * k) / 24)) * S4 + one] > 1e-6) { clear = false; break; }
+        if (!clear) continue;
+        const th = rnd(0, Math.PI), len = rnd(0.07, 0.11) * W;
+        s.winAspect = Math.round(rnd(1, 2.2) * 100) / 100; s.winSquare = pick([2, 2, 4, 8]);
+        await makeWindow({ kind: 'new', x0: x, y0: y, x: x + len * Math.cos(th), y: y + len * Math.sin(th), units: memUnits(state) });
+        return;
+      }
+      return;
+    }
+    const cores: number[] = [];
+    for (let i = 0; i < W * H; i += 7) if (state[i * S4 + one] > 1e-6 && state[i * S4 + body] >= (win.core ?? 0.2)) cores.push(i);
+    if (!cores.length) return;
+    const i = cores[Math.floor(Math.random() * cores.length)], gx = i % W, gy = (i / W) | 0;
+    winDrag = { kind: 'move', x0: gx, y0: gy, x: gx, y: gy };
+    await pickAt(gx, gy);
+    const d = winDrag as NonNullable<typeof winDrag> | null;
+    winDrag = null;
+    if (!picked) return;
+    if (op === 'move' && d?.cells) {
+      const th = rnd(0, 2 * Math.PI), len = rnd(0.12, 0.25) * W;
+      await dropWindow({ ...d, x: gx + len * Math.cos(th), y: gy + len * Math.sin(th) });
+    } else if (op === 'shape') {
+      s.winAspect = Math.round(rnd(1, 2.5) * 100) / 100; s.winAngle = Math.round(rnd(-90, 90)); s.winSquare = pick([2, 3, 5, 8, 12]);
+      ui.sync();
+      await shapeWindow();
+    } else if (op === 'off') await deleteWindow();
   }
   // × (or the panel's Delete): the picked window sent off: where the rule has a dying, set going in its memory (it
   // shrinks away and pops, Dan: a final fanfare); else its cells and a few round them (none another window's) cleared

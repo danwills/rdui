@@ -201,6 +201,7 @@ export interface Actions {
   demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
   /** the Tour's rule swap: what's running, and a rule run till it's loaded */
   currentRule(): string;
+  windowDemo(op: 'new' | 'move' | 'shape' | 'off'): Promise<void>;
   paramStroke(x0: number, y0: number, x1: number, y1: number, pct: number, v: Record<string, number>): void;
   fillWith(v: Record<string, number>): void;
   /** a tool picked, its own brush brought back at once */
@@ -1634,6 +1635,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     startGallery({ ...host(), tool: () => s.tool, toggleUI: (mode) => actions.toggleUI(mode), onTrouble: (f) => actions.onTrouble(f),
       useSize: (n) => actions.useSize(n), steps: (n) => { s.stepsPerFrame = n; sync(); },
       feedWalls: (on) => { const was = s.wallsFeed; if (on !== undefined) { s.wallsFeed = on; sync(); } return was; },
+      windowDemo: (op) => actions.windowDemo(op),
       paramStroke: (...a) => actions.paramStroke(...a), fillWith: (v) => actions.fillWith(v),
       // (as 🎨 does: the custom palette, new colours, each reagent's range fitted to the field)
       fitColours: () => { if (s.palette !== 7) { s.palette = 7; sync(); } actions.customColours(); } });

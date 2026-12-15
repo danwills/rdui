@@ -19,6 +19,8 @@ export interface GalleryHost extends TourHost {
   paramStroke(x0: number, y0: number, x1: number, y1: number, pct: number, v: Record<string, number>): void;
   /** painted parameters set over the whole field (walls left alone) */
   fillWith(v: Record<string, number>): void;
+  /** the Window tool, as a hand would, on a window at random: one dragged out new, moved, reshaped, sent off */
+  windowDemo(op: 'new' | 'move' | 'shape' | 'off'): Promise<void>;
   steps(n: number): void;
   /** 🎨: new custom colours fitted to the field */
   fitColours(): void;
@@ -141,10 +143,12 @@ const SHOWS: Show[] = [
     text: 'Found by the rule fuzzer: Kuramoto–Sivashinsky cells stirred by a fluid, riding slow spiral waves. Bubbly cells sprout behind each wave front and fade after it, so fronts of them keep sweeping over calm ground.' },
   { id: 'builtin:96', title: 'Flame waves: cauliflower', secs: 60,
     text: 'Flame fronts that wrinkle at every scale as they spread and spiral, their lumps rounded into cauliflower.' },
-  { id: 'builtin:157', title: 'Windows', secs: 180,
-    text: 'Bubbles with bubbles inside, each window remembering its own shape: an ellipse, a rounded box and a square grow into their outlines and fill with sub-windows.' },
-  { id: 'builtin:4', title: 'Sub-excitable BZ', secs: 60,
-    text: 'The Belousov–Zhabotinsky reaction, lit so that it is only just short of excitable: broken waves travel as compact fragments rather than spreading into full spirals.' },
+  // (Dan: on a little long; but could stay longer if it used the Window tool: so it does, every 12 s from 25 s)
+  { id: 'builtin:158', title: 'Windows', secs: 150, go: (h, later) => {
+    h.setTool('window');
+    (['new', 'move', 'shape', 'new', 'move', 'shape', 'off', 'move', 'new', 'shape'] as const).forEach((op, n) => later(25000 + n * 12000, () => void h.windowDemo(op)));
+  },
+    text: 'Bubbles with bubbles inside, each window remembering its own shape: an ellipse, a rounded box and a square grow into their outlines and fill with sub-windows. Then the Window tool goes to work: new windows dragged out on the empty sea, windows moved (they crawl there), reshaped, and one sent off.' },
 ];
 
 // the best's rules, once each (the Tour's dice pick among them)
