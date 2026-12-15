@@ -84,7 +84,7 @@ const SHOWS: Show[] = [
   { id: 'builtin:0', title: 'Gray-Scott', secs: 120, go: scribble,
     text: 'The classic: two chemicals, one feeding, one eating it. Its spots divide until they fill the field; a brush wanders through erasing a trail, and the pattern grows back in behind it.' },
   { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 150, go: box,
-    text: 'A box of wall, seeded inside: nothing diffuses through a wall, so it fills only the box. Once it's full a door opens in its side, and the pattern spills out.' },
+    text: 'A box of wall, seeded inside: nothing diffuses through a wall, so it fills only the box. Once it\'s full a door opens in its side, and the pattern spills out.' },
   // (Dan: it needs the room, at 256² the sparks wipe the coral out, and the steps: and a while to get going)
   { id: 'builtin:143', title: 'Coral sparks', secs: 420, size: 384, steps: 16,
     text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
