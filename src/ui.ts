@@ -1,5 +1,6 @@
 import { showAbout, SOURCE_URL } from './about';
-import { startTour } from './tour';
+import { startTour, type TourHost } from './tour';
+import { startGallery } from './gallery';
 import { PRESETS } from './presets';
 import { F_RANGE, K_RANGE, LOUPE_ZOOM, drawMap, drawMarkers, mapFrame, onMapLoaded, openFKMap, openLoupe } from './fkmap';
 import { MAX_REAGENTS, paramHint, type RuleDef, type ParamSpec } from './rule';
@@ -1446,6 +1447,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       // (Dan: a link to the docs, and a tutorial/demo mode)
       el('a', { class: 'guide-link', href: 'guide.html', target: '_blank', rel: 'noopener', title: 'the guide: how to use rdui, every tool and key' }, 'Guide'),
       Object.assign(el('button', { class: 'tour-btn', title: 'a quick tour of the app, showing each part live' }, 'Tour'), { onclick: () => tour() }),
+      Object.assign(el('button', { class: 'tour-btn', title: 'a gallery: interesting patterns, a few minutes each, some painted or opened up as they go' }, 'Gallery'), { onclick: () => gallery() }),
       el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
       // (Dan: the rule or scene running, in a line of its own, cut to fit; the build is in About)
       ruleLine(),
@@ -1605,7 +1607,13 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   }
   showTab(current);
   function tour() {
-    startTour({
+    startTour(host());
+  }
+  function gallery() {
+    startGallery({ ...host(), tool: () => s.tool, toggleUI: (mode) => actions.toggleUI(mode) });
+  }
+  function host(): TourHost {
+    return ({
       showTab,
       setTool: (id) => { s.tool = id as Tool; sync(); },
       setRunning: (on) => { if (s.running !== on) { s.running = on; sync(); } },

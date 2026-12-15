@@ -1,0 +1,136 @@
+/**
+ * Gallery mode (Dan: shows interesting patterns for a few minutes each, and where it suits paints or unwalls them): a
+ * curated list of rules, each run for its time with a card saying what it is and how long's left, ⏮ ⏸ ⏭ ✕ (and ⛶ to
+ * fill the screen). Some do things live as they go: seed scribbled in, a walled box seeded and then opened. Ended, the
+ * rule, brush and tool that were in use come back.
+ */
+import { el } from './ui';
+import type { TourHost } from './tour';
+
+export interface GalleryHost extends TourHost {
+  tool(): string;
+  toggleUI(mode?: 'whole' | 'fill' | 'split'): void;
+}
+
+type Later = (ms: number, f: () => void) => void;
+
+interface Show {
+  id: string;
+  title: string;
+  text: string;
+  /** how long it shows, seconds */
+  secs: number;
+  /** done once it's loaded */
+  go?: (h: GalleryHost, later: Later) => void;
+}
+
+// a line painted a segment at a time, as a hand would (ends as shares of the field)
+const line = (h: GalleryHost, later: Later, at: number, pts: [number, number][], erase = false, gap = 35) => {
+  for (let k = 0; k + 1 < pts.length; k++) later(at + k * gap, () => h.demoStroke(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], erase));
+  return at + pts.length * gap;
+};
+const curve = (n: number, f: (t: number) => [number, number]) => Array.from({ length: n + 1 }, (_, k) => f(k / n));
+
+// a scribble of seed round the middle, with a big brush
+const scribble = (h: GalleryHost, later: Later) => {
+  h.setTool('seed');
+  h.radius(80);
+  line(h, later, 800, curve(70, (t) => [0.5 + 0.24 * Math.sin(2 * Math.PI * t * 2) + 0.05 * Math.sin(2 * Math.PI * t * 9), 0.5 + 0.15 * Math.sin(2 * Math.PI * t * 3 + 0.6)]));
+};
+
+// a box of wall, seeded inside; later a door opened in its side, and the pattern spills out
+const box = (h: GalleryHost, later: Later) => {
+  const a = 0.32, b = 0.68;
+  h.setTool('erase'); h.radius(2000);
+  later(300, () => h.demoStroke(0.5, 0.5, 0.5, 0.5));
+  later(700, () => { h.setTool('wall'); h.radius(10); });
+  const t = line(h, later, 900, [[a, a], [b, a], [b, b], [a, b], [a, a]].flatMap((p, k, all) => (k ? curve(12, (s) => [all[k - 1][0] + s * (p[0] - all[k - 1][0]), all[k - 1][1] + s * (p[1] - all[k - 1][1])]) : [p as [number, number]])), false, 30);
+  later(t + 300, () => { h.setTool('seed'); h.radius(50); });
+  line(h, later, t + 500, curve(30, (s) => [0.5 + 0.1 * Math.cos(2 * Math.PI * s), 0.5 + 0.1 * Math.sin(2 * Math.PI * s)]));
+  // the door, on the right-hand side, once it's filled the box
+  later(60000, () => { h.setTool('unwall'); h.radius(30); });
+  line(h, later, 60300, [[b, 0.45], [b, 0.5], [b, 0.55]], false, 300);
+};
+
+const SHOWS: Show[] = [
+  { id: 'builtin:0', title: 'Gray-Scott', secs: 120, go: scribble,
+    text: 'The classic: two chemicals, one feeding, one eating it. A scribble of seed grows into a maze of worms that fills the field.' },
+  { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 150, go: box,
+    text: 'A box of wall, seeded inside: nothing diffuses through a wall, so it fills only the box. After a minute a door opens in its side, and the pattern spills out.' },
+  { id: 'builtin:143', title: 'Coral sparks', secs: 150,
+    text: 'A Gray-Scott coral grows while charge builds up in the middles of its forks. When one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
+  { id: 'builtin:115', title: 'Complex Ginzburg–Landau: spirals', secs: 120,
+    text: 'Every cell an oscillator, all started at random phases. Where neighbours disagree the phase winds round a point, and each such defect becomes a spiral sending out waves, until they meet along shock lines in a patchwork.' },
+  { id: 'builtin:80', title: 'Lightning', secs: 150,
+    text: 'Lightning whose tips are Gray-Scott spots. Once a bolt has struck it fades, the cloud recharges, and a new tip sets off from a different place, so each bolt takes a different path.' },
+  { id: 'builtin:63', title: 'Mud cracks: canyons', secs: 150,
+    text: 'Mud cracks with weather that comes and goes: mud dries and cracks here while it rains there, rain wears the crack walls into canyons, and moist mud fills them back in.' },
+  { id: 'builtin:114', title: 'Schrödinger\'s Smoke', secs: 120,
+    text: 'A fluid held as a wavefunction: four leapfrogging vortex pairs-of-pairs, each in a puff of dye, the pairs passing through each other as they go, until they meet another and swap partners.' },
+  { id: 'builtin:113', title: 'Sand dunes', secs: 150,
+    text: 'Wind-blown sand piling into dunes that keep deepening, with long-crested ripples running over them in gentle, broad gusts.' },
+  { id: 'builtin:153', title: 'Kuramoto–Sivashinsky spirals', secs: 120,
+    text: 'Found by the rule fuzzer: Kuramoto–Sivashinsky cells stirred by a fluid, riding slow spiral waves. Bubbly cells sprout behind each wave front and fade after it, so fronts of them keep sweeping over calm ground.' },
+  { id: 'builtin:96', title: 'Flame waves: cauliflower', secs: 120,
+    text: 'Flame fronts that wrinkle at every scale as they spread and spiral, their lumps rounded into cauliflower.' },
+  { id: 'builtin:157', title: 'Windows', secs: 180,
+    text: 'Bubbles with bubbles inside, each window remembering its own shape: an ellipse, a rounded box and a square grow into their outlines and fill with sub-windows.' },
+  { id: 'builtin:4', title: 'Sub-excitable BZ', secs: 120,
+    text: 'The Belousov–Zhabotinsky reaction, lit so that it is only just short of excitable: broken waves travel as compact fragments rather than spreading into full spirals.' },
+];
+
+let ending: (() => void) | null = null;
+
+export function startGallery(host: GalleryHost) {
+  ending?.();
+  const title = el('h3', {}), text = el('p', {}), left = el('span', { class: 'gallery-left' });
+  const mk = (label: string, tip: string) => el('button', { title: tip }, label);
+  const prev = mk('⏮', 'the one before'), pause = mk('⏸', 'stay on this one (the clock stops)'), next = mk('⏭', 'the next one'),
+    fill = mk('⛶', 'fill the screen with the field (Esc returns)'), close = mk('✕', 'end the gallery (Esc)');
+  const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, prev, pause, next, fill, close));
+  document.body.append(card);
+  const was = { rule: host.currentRule(), radius: host.radius(), tool: host.tool() };
+  let i = 0, remaining = 0, paused = false, loading: Promise<void> = Promise.resolve();
+  let timers: number[] = [];
+  const later: Later = (ms, f) => { timers.push(window.setTimeout(() => { try { f(); } catch { /* the page moved on */ } }, ms)); };
+  const stop = () => { timers.forEach(clearTimeout); timers = []; };
+  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const show = (k: number) => {
+    i = ((k % SHOWS.length) + SHOWS.length) % SHOWS.length;
+    const sh = SHOWS[i];
+    stop();
+    title.textContent = `${sh.title}`; text.textContent = sh.text; remaining = sh.secs;
+    left.textContent = `${i + 1} / ${SHOWS.length} · loading…`;
+    // (the same rule again, as with the box after plain Gray-Scott: started over, so it's a fresh field)
+    // (after any load still going: skipped on while one loaded, the card moved on but the slower load landed last)
+    loading = loading.then(() => (SHOWS[i] === sh ? host.useRule(sh.id) : undefined)).catch(() => undefined).then(() => {
+      if (SHOWS[i] !== sh) return;
+      host.setRunning(true);
+      try { sh.go?.(host, later); } catch { /* still worth watching */ }
+    });
+  };
+  const tick = setInterval(() => {
+    void loading.then(() => {
+      if (paused) { left.textContent = `${i + 1} / ${SHOWS.length} · paused`; return; }
+      remaining -= 1;
+      left.textContent = `${i + 1} / ${SHOWS.length} · ${fmt(Math.max(0, remaining))}`;
+      if (remaining <= 0) show(i + 1);
+    });
+  }, 1000);
+  const key = (e: KeyboardEvent) => {
+    // (in fill mode Esc brings the panel back first, as it always does)
+    if (e.key === 'Escape' && !document.querySelector('.ui-hidden')) { e.stopPropagation(); end(); }
+  };
+  const end = () => {
+    clearInterval(tick); stop(); removeEventListener('keydown', key, true); card.remove(); ending = null;
+    void loading.then(() => host.useRule(was.rule)).catch(() => undefined).then(() => { host.radius(was.radius); host.setTool(was.tool); });
+  };
+  ending = end;
+  prev.onclick = () => show(i - 1);
+  next.onclick = () => show(i + 1);
+  pause.onclick = () => { paused = !paused; pause.textContent = paused ? '▶' : '⏸'; pause.title = paused ? 'carry on (the clock runs again)' : 'stay on this one (the clock stops)'; };
+  fill.onclick = () => host.toggleUI('fill');
+  close.onclick = end;
+  addEventListener('keydown', key, true);
+  show(0);
+}

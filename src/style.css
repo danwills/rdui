@@ -493,3 +493,8 @@ button.tour-btn { font-size: 12px; padding: 1px 6px; }
 .tour-nav { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .tour-count { margin-right: auto; color: var(--muted); font-size: 12px; }
 .tour-x { position: absolute; top: 6px; right: 6px; padding: 0 6px; }
+/* the Gallery's card: low on the left, over the field */
+.gallery-card { position: fixed; z-index: 1001; left: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); background: rgba(17, 20, 26, 0.88); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+.gallery-card h3 { margin: 0 0 4px; color: var(--accent); font-size: 15px; }
+.gallery-card p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.45; }
+.gallery-left { margin-right: auto; color: var(--muted); font-size: 12px; }
