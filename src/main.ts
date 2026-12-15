@@ -649,7 +649,7 @@ async function init() {
       if (settling && settle) {
         const age = (now - settle.t0) / 1000;
         if (ranges.some(Boolean)) {
-          if (customAutoRandomise) { customAutoRandomise = false; await randomiseCustom(false); }
+          if (customAutoRandomise) { customAutoRandomise = false; await randomiseCustom(false); recheckLook(); }
           settle.hist.push({ t: now, v: ranges });
           while (settle.hist.length > 2 && now - settle.hist[1].t > 2 * SETTLE_WINDOW * 1000) settle.hist.shift(); // (one kept from before: slow frames)
           if (now - settle.hist[0].t >= 1.8 * SETTLE_WINDOW * 1000) {
@@ -708,12 +708,75 @@ async function init() {
     return { lch: [0, 1].map((k) => [L[k], r(0.17, 0.3), k ? h2 : h1] as const), reverse: [rev === 0, rev === 1] };
   }
 
-  async function randomiseCustom(refit = true) {
+  // the field's cells, a few thousand, each with all its reagents (for judging how a palette would look on it)
+  async function fieldCells() {
+    const w = Math.min(256, sim.width), h = Math.min(256, sim.height), R = s.custom.length, S4 = sim.layout.S * 4, STRIDE = 13;
+    const { state } = await sim.readRegion((sim.width - w) >> 1, (sim.height - h) >> 1, w, h);
+    const out = new Float32Array(Math.ceil((w * h) / STRIDE) * R);
+    let n = 0;
+    for (let i = 0; i < w * h; i += STRIDE, n++) for (let r = 0; r < R; r++) out[n * R + r] = state[i * S4 + r];
+    return { cells: out, n, R };
+  }
+  /** How much light and dark the custom palette as set would give the field: its brightness's 1st to 99th percentile
+   *  spread (0–1: the extremes, so a pattern over a little of the field, sparks or bolts, counts), worked out as render.wgsl's customColor does (cyclic ones taken as straight ramps). */
+  function paletteContrast({ cells, n, R }: Awaited<ReturnType<typeof fieldCells>>) {
+    const g = Math.max(s.customGamma, 1e-3), L: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const c = [0, 0, 0];
+      for (let r = 0; r < R; r++) {
+        const ch = s.custom[r];
+        if (!ch.on) continue;
+        const [lo, hi] = fits[r]?.target ?? [ch.low, ch.high], x = cells[i * R + r];
+        if (!Number.isFinite(x)) continue;
+        let t = Math.min(1, Math.max(0, (x - lo) / (hi - lo || 1)));
+        if (ch.reverse) t = 1 - t;
+        const k = t ** Math.max(ch.power, 1e-3);
+        for (let j = 0; j < 3; j++) c[j] += k * ch.color[j];
+      }
+      const d = c.map((x) => (Math.min(1, Math.max(0, x)) ** g - 0.5) * s.customContrast + 0.5);
+      L.push(Math.min(1, Math.max(0, 0.2126 * d[0] + 0.7152 * d[1] + 0.0722 * d[2])));
+    }
+    if (!L.length) return 1;
+    L.sort((a, b) => a - b);
+    return L[Math.floor(L.length * 0.99)] - L[Math.floor(L.length * 0.01)];
+  }
+  // the first look's colours, rolled as a rule starts, are fitted to a field barely begun: a few seconds on, if they're
+  // still those and the field's grown flat under them, rolled again as 🎨 does (fitted to it first) (Dan: often not very
+  // contrasty at first)
+  const lookKey = () => JSON.stringify(s.custom.map((c) => [c.on, c.color, c.power, c.reverse]));
+  function recheckLook() {
+    // (again at 10 s, after one at 4 s too: Gray-Scott's field at 4 s is still mostly bare)
+    const id = ruleId;
+    let key = lookKey();
+    for (const ms of [4000, 10000]) setTimeout(() => void (async () => {
+      if (ruleId !== id || s.palette !== 7 || lookKey() !== key) return;
+      if (paletteContrast(await fieldCells()) >= ENOUGH_CONTRAST) return;
+      if (ruleId !== id || lookKey() !== key) return;
+      await fitCustom();
+      await randomiseCustom(false);
+      key = lookKey();
+    })(), ms);
+  }
+  // new custom colours, rolled a few times over if one comes out flat (Dan: often not very contrasty at first, good after
+  // a few presses of random): the first with enough light and dark kept, else the best of them. (One go for wander.)
+  const ENOUGH_CONTRAST = 0.5;
+  async function randomiseCustom(refit = true, tries = 8) {
+    const samples = await reagentSamples(), field = tries > 1 ? await fieldCells() : null;
+    let best: { score: number; custom: CustomChannel[]; grade: number[] } | null = null;
+    for (let k = 0; k < tries; k++) {
+      await rollCustom(refit, samples);
+      if (!field) return;
+      const score = paletteContrast(field);
+      if (!best || score > best.score) best = { score, custom: structuredClone(s.custom), grade: [s.customGamma, s.customContrast, s.customSaturation, s.customHeadroom] };
+      if (score >= ENOUGH_CONTRAST) break;
+    }
+    if (best) { s.custom = best.custom; [s.customGamma, s.customContrast, s.customSaturation, s.customHeadroom] = best.grade; ui.sync(); }
+  }
+  async function rollCustom(refit: boolean, samples: Float32Array[]) {
     // clip: the fuzzer's clips' look (lab/fuzz.ts): each reagent a pure hue, evenly round the wheel, power 1, summed at
     // 1.5/√n, its range the field's own with no headroom, and a light exponent
     const clip = s.customStyle === 'clip';
     if (clip) { s.customGamma = 0.85; s.customContrast = 1; s.customSaturation = 1; s.customHeadroom = 0; }
-    const samples = await reagentSamples();
     if (!s.custom.some((c) => c.on)) s.custom.forEach((c, r) => (c.on = r < 3));
     const on = s.custom.map((c, r) => [c, r] as const).filter(([c]) => c.on);
     const n = on.length, h0 = Math.random(), dim = Math.min(1, 2.2 / n);
@@ -2472,6 +2535,8 @@ async function init() {
     },
     // (lab: gpuhelp's speed test, as the startup check runs it)
     __rduiGpuSpeed: () => timeGpu(),
+    // (the custom palette's light-to-dark spread on the field now, as randomiseCustom judges it)
+    __rduiContrast: async () => paletteContrast(await fieldCells()),
     __rduiStill: async (size = 160) => {
       const b = await renderStill(device, sim, viewOptions(), size);
       return await new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(r.result as string); r.readAsDataURL(b); });
@@ -2837,7 +2902,7 @@ async function init() {
     if (!s.customWander || s.palette !== 7 || customAutoRandomise) wanderT = performance.now();
     else if (performance.now() - wanderT > s.wanderEvery * 1000) {
       wanderT = performance.now();
-      void randomiseCustom(false); // new colours and powers; the ranges stay
+      void randomiseCustom(false, 1); // new colours and powers; the ranges stay
     }
     if (strokes.length) touchedSim = sim;
     sim.brushAll(strokes.splice(0));
