@@ -200,6 +200,8 @@ export interface Actions {
   demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
   /** the Tour's rule swap: what's running, and a rule run till it's loaded */
   currentRule(): string;
+  /** every rule and scene there is, for the Gallery's all */
+  everything(): RuleChoice[];
   useRule(id: string): Promise<void>;
   /** everything as it is now (the field too), and the way back to it */
   keep(): Promise<() => Promise<void>>;
@@ -1624,6 +1626,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       setRunning: (on) => { if (s.running !== on) { s.running = on; sync(); } },
       demoStroke: (x0, y0, x1, y1, erase) => actions.demoStroke(x0, y0, x1, y1, erase),
       currentRule: () => actions.currentRule(),
+      everything: () => actions.everything(),
       useRule: (id) => actions.useRule(id),
       dice: () => actions.dice(),
       diceWith: (o) => actions.diceWith(o),

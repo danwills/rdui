@@ -6,6 +6,7 @@
  * Esc or ✕ ends it.
  */
 import { el } from './ui';
+import { BEST } from './gallery';
 
 export interface TourHost {
   showTab(name: string): void;
@@ -15,6 +16,7 @@ export interface TourHost {
   demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
   setRunning(on: boolean): void;
   currentRule(): string;
+  everything(): { id: string; label: string; group: string }[];
   useRule(id: string): Promise<void>;
   /** the 🎲 button's roll */
   dice(): void;
@@ -69,10 +71,12 @@ const STEPS: Step[] = [
     text: 'With the Seed tool you paint the rule\'s chemistry straight in, and the pattern grows from your stroke. Watch: I\'ll scribble some in, then right-drag across it to erase a band. Then try it yourself on the field.',
     go: scribble },
   { at: () => btn('.header-btns', '🎲'), title: 'Roll the dice', keepRule: true,
-    text: '🎲 jumps to a random rule with new colours (I\'m rolling it now), then I\'ll roll just the colours a few times. Double-click or long-press 🎲 to choose what it randomises: the rule, its parameters, the palette, colours. 🎨, beside it, fits custom colours to what\'s on screen. Next goes back to Gray-Scott.',
+    text: '🎲 jumps to a random rule with new colours (I\'m showing a couple of the best now), then I\'ll roll just the colours a few times. Double-click or long-press 🎲 to choose what it randomises: the rule, its parameters, the palette, colours. 🎨, beside it, fits custom colours to what\'s on screen. Next goes back to Gray-Scott.',
     go: (h, later) => {
-      later(300, () => h.diceWith({ rule: true, colours: true }));
-      later(4000, () => h.diceWith({ rule: true, colours: true }));
+      // (Dan: the tour's picks from the most interesting: the gallery's best, each in new colours)
+      const pick = () => { const ids = BEST.filter((id) => id !== h.currentRule()); void h.useRule(ids[Math.floor(Math.random() * ids.length)]).then(() => h.diceWith({ rule: false, params: false, palette: false, colours: true })); };
+      later(300, pick);
+      later(4000, pick);
       for (let k = 0; k < 4; k++) later(8000 + k * 1800, () => h.diceWith({ rule: false, params: false, palette: false, colours: true }));
     } },
   { at: () => q('.header-btns'), title: 'Always-there buttons',

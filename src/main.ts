@@ -1358,6 +1358,9 @@ async function init() {
     toggleUI: (mode?: 'whole' | 'fill' | 'split') => toggleUI(mode),
     demoStroke: (x0: number, y0: number, x1: number, y1: number, erase = false) => { strokes.push(...toBrush(x0 * sim.width, y0 * sim.height, x1 * sim.width, y1 * sim.height, erase)); },
     currentRule: () => ruleId,
+    // (the Gallery's everything: every rule, pick, find, bundled pattern and scene; not the collection's browser)
+    everything: () => [...ruleChoices().filter((c) => c.id !== 'collection' && !c.id.startsWith('vti:')),
+      ...SCENES.map((x) => ({ id: `scene:${x.id}`, label: menuTitle(x.scene.name), group: 'Scenes' }))],
     useRule: (id: string) => selectRule(id),
     // (the Tour and Gallery: everything as it is now, field and all, and a way back to it)
     keep: async () => {

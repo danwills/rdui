@@ -1,6 +1,7 @@
 /**
- * Gallery mode (Dan: shows interesting patterns for a few minutes each, and where it suits paints or unwalls them): a
- * curated list of rules, each run for its time with a card saying what it is and how long's left, ⏮ ⏸ ⏭ ✕ (and ⛶ to
+ * Gallery mode (Dan: shows interesting patterns for a few minutes each, and where it suits paints or unwalls them): the
+ * best, a curated list of rules (also the Tour's dice picks), or all (Dan: play all patterns), every rule and scene
+ * shuffled, 90 s each; either each run for its time with a card saying what it is and how long's left, ⏮ ⏸ ⏭ ✕ (and ⛶ to
  * fill the screen). Some do things live as they go: seed scribbled in, a walled box seeded and then opened. Ended,
  * everything comes back as it was, field and all.
  */
@@ -68,6 +69,8 @@ const SHOWS: Show[] = [
     text: 'Mud cracks with weather that comes and goes: mud dries and cracks here while it rains there, rain wears the crack walls into canyons, and moist mud fills them back in.' },
   { id: 'builtin:114', title: 'Schrödinger\'s Smoke', secs: 120,
     text: 'A fluid held as a wavefunction: four leapfrogging vortex pairs-of-pairs, each in a puff of dye, the pairs passing through each other as they go, until they meet another and swap partners.' },
+  { id: 'scene:nls-ring', title: 'Schrödinger ring track', secs: 150,
+    text: 'Light in a nonlinear medium, guided by a ring-shaped channel: two solitons chase each other round and round, half a lap apart, without leaving the track.' },
   { id: 'builtin:113', title: 'Sand dunes', secs: 150,
     text: 'Wind-blown sand piling into dunes that keep deepening, with long-crested ripples running over them in gentle, broad gusts.' },
   { id: 'builtin:153', title: 'Kuramoto–Sivashinsky spirals', secs: 120,
@@ -80,6 +83,15 @@ const SHOWS: Show[] = [
     text: 'The Belousov–Zhabotinsky reaction, lit so that it is only just short of excitable: broken waves travel as compact fragments rather than spreading into full spirals.' },
 ];
 
+// the best's rules, once each (the Tour's dice pick among them)
+export const BEST = [...new Set(SHOWS.map((x) => x.id))];
+// all: every rule and scene, shuffled, each its menu name and family
+const everything = (h: GalleryHost): Show[] => {
+  const xs = h.everything().map((c) => ({ id: c.id, title: c.label, text: c.group, secs: 90 }));
+  for (let k = xs.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [xs[k], xs[j]] = [xs[j], xs[k]]; }
+  return xs;
+};
+
 let ending: (() => void) | null = null;
 const hidden = () => !!document.querySelector('.ui-hidden');
 
@@ -88,35 +100,35 @@ export function startGallery(host: GalleryHost) {
   const title = el('h3', {}), text = el('p', {}), left = el('span', { class: 'gallery-left' });
   const mk = (label: string, tip: string) => el('button', { title: tip }, label);
   const prev = mk('⏮', 'the one before'), pause = mk('⏸', 'stay on this one (the clock stops)'), next = mk('⏭', 'the next one'),
-    fill = mk('⛶', 'fill the screen with the field (Esc returns)'), fold = mk('▾', 'hide the text (just these buttons)'), close = mk('✕', 'end the gallery (Esc)');
-  const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, prev, pause, next, fold, fill, close));
+    fill = mk('⛶', 'fill the screen with the field (Esc returns)'), fold = mk('▾', 'hide the text (just these buttons)'), which = mk('all', 'play every rule and scene, shuffled, 90 s each (now: the best)'), close = mk('✕', 'end the gallery (Esc)');
+  const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, which, prev, pause, next, fold, fill, close));
   document.body.append(card);
   // everything as it was (rule, field, settings) kept to put back after
   const kept = host.keep().catch(() => null);
-  let i = 0, remaining = 0, paused = false, loading: Promise<unknown> = kept;
+  let list = SHOWS, i = 0, remaining = 0, paused = false, loading: Promise<unknown> = kept;
   let timers: number[] = [];
   const later: Later = (ms, f) => { timers.push(window.setTimeout(() => { try { f(); } catch { /* the page moved on */ } }, ms)); };
   const stop = () => { timers.forEach(clearTimeout); timers = []; };
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const show = (k: number) => {
-    i = ((k % SHOWS.length) + SHOWS.length) % SHOWS.length;
-    const sh = SHOWS[i];
+    i = ((k % list.length) + list.length) % list.length;
+    const sh = list[i];
     stop();
     title.textContent = `${sh.title}`; text.textContent = sh.text; remaining = sh.secs;
-    left.textContent = `${i + 1} / ${SHOWS.length} · loading…`;
+    left.textContent = `${i + 1} / ${list.length} · loading…`;
     // (the same rule again, as with the box after plain Gray-Scott: started over, so it's a fresh field)
     // (after any load still going: skipped on while one loaded, the card moved on but the slower load landed last)
-    loading = loading.then(() => (SHOWS[i] === sh ? host.useRule(sh.id) : undefined)).catch(() => undefined).then(() => {
-      if (SHOWS[i] !== sh) return;
+    loading = loading.then(() => (list[i] === sh ? host.useRule(sh.id) : undefined)).catch(() => undefined).then(() => {
+      if (list[i] !== sh) return;
       host.setRunning(true);
       try { sh.go?.(host, later); } catch { /* still worth watching */ }
     });
   };
   const tick = setInterval(() => {
     void loading.then(() => {
-      if (paused) { left.textContent = `${i + 1} / ${SHOWS.length} · paused`; return; }
+      if (paused) { left.textContent = `${i + 1} / ${list.length} · paused`; return; }
       remaining -= 1;
-      left.textContent = `${i + 1} / ${SHOWS.length} · ${fmt(Math.max(0, remaining))}`;
+      left.textContent = `${i + 1} / ${list.length} · ${fmt(Math.max(0, remaining))}`;
       if (remaining <= 0) show(i + 1);
     });
   }, 1000);
@@ -133,6 +145,13 @@ export function startGallery(host: GalleryHost) {
   next.onclick = () => show(i + 1);
   pause.onclick = () => { paused = !paused; pause.textContent = paused ? '▶' : '⏸'; pause.title = paused ? 'carry on (the clock runs again)' : 'stay on this one (the clock stops)'; };
   fill.onclick = () => host.toggleUI('fill');
+  which.onclick = () => {
+    const all = list === SHOWS;
+    list = all ? everything(host) : SHOWS;
+    which.textContent = all ? 'best' : 'all';
+    which.title = all ? 'just the best again (now: every rule and scene, shuffled)' : 'play every rule and scene, shuffled, 90 s each (now: the best)';
+    show(0);
+  };
   fold.onclick = () => { const on = card.classList.toggle('folded'); fold.textContent = on ? '▴' : '▾'; fold.title = on ? 'show the text again' : 'hide the text (just these buttons)'; };
   close.onclick = end;
   addEventListener('keydown', key, true);
