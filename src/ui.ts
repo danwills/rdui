@@ -201,6 +201,10 @@ export interface Actions {
   /** the Tour's rule swap: what's running, and a rule run till it's loaded */
   currentRule(): string;
   useRule(id: string): Promise<void>;
+  /** everything as it is now (the field too), and the way back to it */
+  keep(): Promise<() => Promise<void>>;
+  /** the dice rolled with these ticks (the rest as the menu has them) */
+  diceWith(o: Partial<import('./dice').DiceOptions>): void;
   /** As fast as possible: time a step on the GPU and set steps/frame to what keeps about s.afapFps; resolves to the steps set. */
   afap(): Promise<number>;
   /** busy timing, done (what it measured still holds), or none */
@@ -1444,15 +1448,16 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
 
   root.append(
     el('header', {}, Object.assign(el('h1', { class: 'about-link', title: 'about rdui: what it is, its licence, source code and credits' }, 'rdui'), { onclick: () => showAbout() }), sourceLink(),
-      // (Dan: a link to the docs, and a tutorial/demo mode)
-      el('a', { class: 'guide-link', href: 'guide.html', target: '_blank', rel: 'noopener', title: 'the guide: how to use rdui, every tool and key' }, 'Guide'),
-      Object.assign(el('button', { class: 'tour-btn', title: 'a quick tour of the app, showing each part live' }, 'Tour'), { onclick: () => tour() }),
-      Object.assign(el('button', { class: 'tour-btn', title: 'a gallery: interesting patterns, a few minutes each, some painted or opened up as they go' }, 'Gallery'), { onclick: () => gallery() }),
       el('span', { class: 'sub' }, 'reaction-diffusion sandbox'), el('span', { class: 'sub build' }, el('span', { class: 'fps', title: 'frames drawn per second (the stats line, in the View section, has more)' })),
       // (Dan: the rule or scene running, in a line of its own, cut to fit; the build is in About)
       ruleLine(),
       // (Dan: the always-there buttons on a row of their own, find among them)
-      el('div', { class: 'header-btns' }, button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), headRun, afapButton(), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
+      el('div', { class: 'header-btns' },
+        // (Dan: a link to the docs, a tutorial/demo mode and a gallery; here, as the subtitle's line ran out of room)
+        Object.assign(el('a', { class: 'guide-link', href: 'guide.html', target: '_blank', rel: 'noopener', title: 'the guide: how to use rdui, every tool and key' }, '📖'), {}),
+        Object.assign(el('button', { class: 'tour-btn', title: 'the tour: a quick walk round the app, showing each part live' }, '🧭'), { onclick: () => tour() }),
+        Object.assign(el('button', { class: 'gallery-btn', title: 'the gallery: interesting patterns, a few minutes each, some painted or opened up as they go' }, '🖼️'), { onclick: () => gallery() }),
+        button('🔍', () => actions.browse(), 'find a rule, scene or Ready file: every rule and scene as thumbnails, with a find box (/)'), diceButton(), paintButton(), ...undoButtons(), headRun, afapButton(), button('⟲', () => actions.restart(), 'restart: start this rule or scene over'), button('⛶', () => actions.toggleUI(), 'hide the panel: just the sim, fullscreen · H (Back or Esc returns)'),
       Object.assign(button('', () => actions.toggleUI('fill'), 'hide the panel and fill the screen with the sim (cropped, no black bars) · Back or Esc returns'), { className: 'narrow', innerHTML: '<span>⛶</span>' }))),
     section('Tool', toolRow, toolHint,
       // (Dan: tick on and off what each tool paints, kept per rule)
@@ -1621,6 +1626,8 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       currentRule: () => actions.currentRule(),
       useRule: (id) => actions.useRule(id),
       dice: () => actions.dice(),
+      diceWith: (o) => actions.diceWith(o),
+      keep: () => actions.keep(),
       radius: (r) => { if (r !== undefined) { s.radius = r; sync(); } return s.radius; },
     });
   }

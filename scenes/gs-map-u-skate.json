@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: u-skate",
+ "description": "Plain Gray-Scott at the F/k map's \"u-skate\" point (F 0.062, k 0.0609): gliders on a bed. Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.062,
+  "k": 0.0609
+ }
+}

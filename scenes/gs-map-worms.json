@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: worms",
+ "description": "Plain Gray-Scott at the F/k map's \"worms\" point (F 0.078, k 0.061): stable worms. Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.078,
+  "k": 0.061
+ }
+}

@@ -1359,6 +1359,16 @@ async function init() {
     demoStroke: (x0: number, y0: number, x1: number, y1: number, erase = false) => { strokes.push(...toBrush(x0 * sim.width, y0 * sim.height, x1 * sim.width, y1 * sim.height, erase)); },
     currentRule: () => ruleId,
     useRule: (id: string) => selectRule(id),
+    // (the Tour and Gallery: everything as it is now, field and all, and a way back to it)
+    keep: async () => {
+      const c = snapshot();
+      await withField(c);
+      return async () => {
+        undoing = true;
+        try { await applyCheckpoint(c); } finally { undoing = false; }
+      };
+    },
+    diceWith: (o: Partial<DiceOptions>) => void rollDice({ ...diceOptions(), ...o }),
     afap,
     afapStatus,
     togglePaintable: (name) => {
@@ -2481,6 +2491,25 @@ async function init() {
     before = null;
     void checkpoint(false, c);
   }, true);
+  // a checkpoint put back: its rule, settings, globals, and its field if it kept one
+  async function applyCheckpoint(c: Checkpoint) {
+    const was = JSON.parse(c.settings) as Partial<Settings>;
+    if (c.ruleId !== ruleId) await selectRule(c.ruleId);
+    // (its size: the field's, else the grid it was set to)
+    const size = c.field ? (c.field.width === c.field.height ? c.field.width : 0) : was.gridSize ?? 0;
+    const resize = c.field ? c.field.width !== sim.width || c.field.height !== sim.height : size !== full.width;
+    if (size && resize) await resizeTo(size);
+    if (c.field && c.field.width === sim.width && c.field.height === sim.height) sim.load(c.field.state, c.field.params);
+    Object.assign(s, structuredClone(was));
+    globals = { ...c.globals };
+    for (const [k, v] of Object.entries(globals)) sim.setGlobal(k, v);
+    cellScale = 1 / s.featureSize;
+    sim.setCellScale(cellScale);
+    // (what loading the rule set going is undone too: its random colours, its fit, its brightness)
+    settle = null; fits = []; customAutoRandomise = false; autoBrightRun++;
+    ui.rebuildRule();
+    ui.sync();
+  }
   async function stepHistory(from: Checkpoint[], to: Checkpoint[]) {
     const now = snapshot();
     // (skip any that are how things are now)
@@ -2492,22 +2521,7 @@ async function init() {
       // where we are, to come back to (with the field, if going there starts it over)
       if (c.field || c.ruleId !== ruleId) await withField(now);
       push(to, now);
-      const was = JSON.parse(c.settings) as Partial<Settings>;
-      if (c.ruleId !== ruleId) await selectRule(c.ruleId);
-      // (its size: the field's, else the grid it was set to)
-      const size = c.field ? (c.field.width === c.field.height ? c.field.width : 0) : was.gridSize ?? 0;
-      const resize = c.field ? c.field.width !== sim.width || c.field.height !== sim.height : size !== full.width;
-      if (size && resize) await resizeTo(size);
-      if (c.field && c.field.width === sim.width && c.field.height === sim.height) sim.load(c.field.state, c.field.params);
-      Object.assign(s, structuredClone(was));
-      globals = { ...c.globals };
-      for (const [k, v] of Object.entries(globals)) sim.setGlobal(k, v);
-      cellScale = 1 / s.featureSize;
-      sim.setCellScale(cellScale);
-      // (what loading the rule set going is undone too: its random colours, its fit, its brightness)
-      settle = null; fits = []; customAutoRandomise = false; autoBrightRun++;
-      ui.rebuildRule();
-      ui.sync();
+      await applyCheckpoint(c);
     } finally {
       undoing = false;
     }

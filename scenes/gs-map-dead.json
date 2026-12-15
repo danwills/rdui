@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: dead",
+ "description": "Plain Gray-Scott at the F/k map's \"dead\" point (F 0.01, k 0.07): everything decays (insulator). Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.01,
+  "k": 0.07
+ }
+}

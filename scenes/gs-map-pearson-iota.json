@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: Pearson ι (iota)",
+ "description": "Plain Gray-Scott at Pearson's class ι (F 0.046, k 0.0594), at the first example point Munafo's xmorphia gives for it. Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.046,
+  "k": 0.0594
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: solitons",
+ "description": "Plain Gray-Scott at the F/k map's \"solitons\" point (F 0.03, k 0.062): stable isolated spots. Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.03,
+  "k": 0.062
+ }
+}

@@ -1,8 +1,8 @@
 /**
  * Gallery mode (Dan: shows interesting patterns for a few minutes each, and where it suits paints or unwalls them): a
  * curated list of rules, each run for its time with a card saying what it is and how long's left, ⏮ ⏸ ⏭ ✕ (and ⛶ to
- * fill the screen). Some do things live as they go: seed scribbled in, a walled box seeded and then opened. Ended, the
- * rule, brush and tool that were in use come back.
+ * fill the screen). Some do things live as they go: seed scribbled in, a walled box seeded and then opened. Ended,
+ * everything comes back as it was, field and all.
  */
 import { el } from './ui';
 import type { TourHost } from './tour';
@@ -57,8 +57,8 @@ const SHOWS: Show[] = [
     text: 'The classic: two chemicals, one feeding, one eating it. A scribble of seed grows into a maze of worms that fills the field.' },
   { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 150, go: box,
     text: 'A box of wall, seeded inside: nothing diffuses through a wall, so it fills only the box. After a minute a door opens in its side, and the pattern spills out.' },
-  { id: 'builtin:143', title: 'Coral sparks', secs: 150,
-    text: 'A Gray-Scott coral grows while charge builds up in the middles of its forks. When one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
+  { id: 'builtin:143', title: 'Coral sparks', secs: 300,
+    text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
   { id: 'builtin:115', title: 'Complex Ginzburg–Landau: spirals', secs: 120,
     text: 'Every cell an oscillator, all started at random phases. Where neighbours disagree the phase winds round a point, and each such defect becomes a spiral sending out waves, until they meet along shock lines in a patchwork.' },
   { id: 'builtin:80', title: 'Lightning', secs: 150,
@@ -89,8 +89,9 @@ export function startGallery(host: GalleryHost) {
     fill = mk('⛶', 'fill the screen with the field (Esc returns)'), close = mk('✕', 'end the gallery (Esc)');
   const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, prev, pause, next, fill, close));
   document.body.append(card);
-  const was = { rule: host.currentRule(), radius: host.radius(), tool: host.tool() };
-  let i = 0, remaining = 0, paused = false, loading: Promise<void> = Promise.resolve();
+  // everything as it was (rule, field, settings) kept to put back after
+  const kept = host.keep().catch(() => null);
+  let i = 0, remaining = 0, paused = false, loading: Promise<unknown> = kept;
   let timers: number[] = [];
   const later: Later = (ms, f) => { timers.push(window.setTimeout(() => { try { f(); } catch { /* the page moved on */ } }, ms)); };
   const stop = () => { timers.forEach(clearTimeout); timers = []; };
@@ -123,7 +124,7 @@ export function startGallery(host: GalleryHost) {
   };
   const end = () => {
     clearInterval(tick); stop(); removeEventListener('keydown', key, true); card.remove(); ending = null;
-    void loading.then(() => host.useRule(was.rule)).catch(() => undefined).then(() => { host.radius(was.radius); host.setTool(was.tool); });
+    void loading.then(() => kept).then((back) => back?.()).catch(() => undefined);
   };
   ending = end;
   prev.onclick = () => show(i - 1);

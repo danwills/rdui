@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: Pearson δ (delta)",
+ "description": "Plain Gray-Scott at Pearson's class δ (F 0.03, k 0.055), at the first example point Munafo's xmorphia gives for it. Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.03,
+  "k": 0.055
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: crowding",
+ "description": "Plain Gray-Scott at the F/k map's \"crowding\" point (F 0.01987, k 0.05891): spots divide and die of overcrowding (Dan's find; between Pearson's ε and ζ). Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.01987,
+  "k": 0.05891
+ }
+}

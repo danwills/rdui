@@ -18,6 +18,10 @@ export interface TourHost {
   useRule(id: string): Promise<void>;
   /** the 🎲 button's roll */
   dice(): void;
+  /** the dice rolled with these ticks (the rest as its menu has them) */
+  diceWith(o: { rule?: boolean; colours?: boolean; palette?: boolean; params?: boolean }): void;
+  /** everything as it is now (the field too), and the way back to it */
+  keep(): Promise<() => Promise<void>>;
   /** the brush radius (screen pixels): set if given, and returned */
   radius(r?: number): number;
 }
@@ -32,6 +36,8 @@ interface Step {
   text: string;
   /** done as the step opens */
   go?: (h: TourHost, later: Later) => void;
+  /** leave whatever rule's running (the dice's); other steps go back to plain Gray-Scott first */
+  keepRule?: boolean;
 }
 
 const q = (sel: string) => document.querySelector(sel);
@@ -58,15 +64,19 @@ const scribble = (h: TourHost, later: Later) => {
 
 const STEPS: Step[] = [
   { at: () => null, title: 'Welcome to rdui',
-    text: 'This is a reaction-diffusion field: every cell holds a few chemicals that react and spread to their neighbours, and patterns grow by themselves. For the tour I\'ve switched to plain Gray-Scott, a quick classic; what you had comes back at the end. It takes about a minute, and Esc ends it at any time.' },
+    text: 'This is a reaction-diffusion field: every cell holds a few chemicals that react and spread to their neighbours, and patterns grow by themselves. For the tour I\'ve switched to plain Gray-Scott, a quick classic; what you had comes back at the end, just as it was. It takes about a minute, and Esc ends it at any time.' },
   { at: () => q('canvas'), title: 'Painting',
     text: 'With the Seed tool you paint the rule\'s chemistry straight in, and the pattern grows from your stroke. Watch: I\'ll scribble some in, then right-drag across it to erase a band. Then try it yourself on the field.',
     go: scribble },
-  { at: () => btn('.header-btns', '🎲'), title: 'Roll the dice',
-    text: '🎲 gives the field new colours each time you press it (I\'m rolling it now). Double-click or long-press it to choose what else gets randomised. 🎨, beside it, fits custom colours to what\'s on screen.',
-    go: (h, later) => { for (let k = 0; k < 4; k++) later(300 + k * 1300, () => h.dice()); } },
+  { at: () => btn('.header-btns', '🎲'), title: 'Roll the dice', keepRule: true,
+    text: '🎲 jumps to a random rule with new colours (I\'m rolling it now), then I\'ll roll just the colours a few times. Double-click or long-press 🎲 to choose what it randomises: the rule, its parameters, the palette, colours. 🎨, beside it, fits custom colours to what\'s on screen. Next goes back to Gray-Scott.',
+    go: (h, later) => {
+      later(300, () => h.diceWith({ rule: true, colours: true }));
+      later(4000, () => h.diceWith({ rule: true, colours: true }));
+      for (let k = 0; k < 4; k++) later(8000 + k * 1800, () => h.diceWith({ rule: false, params: false, palette: false, colours: true }));
+    } },
   { at: () => q('.header-btns'), title: 'Always-there buttons',
-    text: '🔍 finds any rule or scene by thumbnail (or press /). ↶ ↷ undo and redo. ▶/⏸ runs and pauses (Space). AFAP finds the most steps per frame your GPU keeps up with. ⟲ starts the rule over. ⛶ gives the field the whole screen.' },
+    text: '📖 opens the guide, 🧭 runs this tour, 🖼️ a gallery of patterns. 🔍 finds any rule or scene by thumbnail (or press /). ↶ ↷ undo and redo. ▶/⏸ runs and pauses (Space). AFAP finds the most steps per frame your GPU keeps up with. ⟲ starts the rule over. ⛶ gives the field the whole screen.' },
   { at: () => tab('Rule'), title: 'Rule tab',
     text: 'Pick what runs: a family, a rule in it, and any of its scenes (set-ups with their own starting layout). Hundreds to choose from: spots, stripes, bubbles, cracks, lightning, fluids, sand…',
     go: (h) => h.showTab('Rule') },
@@ -85,7 +95,7 @@ const STEPS: Step[] = [
     text: 'Save the whole field to open later, save it as a scene, or record a video of the view (EXR sequences too, for compositing).',
     go: (h) => h.showTab('Record') },
   { at: () => q('.guide-link'), title: 'That\'s the tour',
-    text: 'The Guide has the rest: every tool, the keys, phones, and the window rules. The Tour button runs this again any time. When you press Done, the rule you had comes back. Have fun growing things!',
+    text: 'The guide (📖) has the rest: every tool, the keys, phones, and the window rules. 🧭 runs this again any time, and 🖼️ shows a gallery of patterns. When you press Done, what you had comes back, just as it was. Have fun growing things!',
     go: (h) => h.showTab('Rule') },
 ];
 
@@ -103,9 +113,11 @@ export function startTour(host: TourHost) {
   let timers: number[] = [];
   const later: Later = (ms, f) => { timers.push(window.setTimeout(() => { try { f(); } catch { /* the page moved on */ } }, ms)); };
   const stop = () => { timers.forEach(clearTimeout); timers = []; };
-  // plain Gray-Scott for the tour, the rule that was running put back after (unless it was that already)
-  const GS = 'builtin:0', was = host.currentRule(), radius = host.radius();
-  const swap = was === GS ? Promise.resolve() : host.useRule(GS).catch(() => undefined);
+  // plain Gray-Scott for the tour; everything as it was (rule, field, settings) put back after (Dan: the pattern I
+  // was on, not the rule started over)
+  const GS = 'builtin:0';
+  let restore: (() => Promise<void>) | null = null;
+  const swap = host.keep().then((r) => { restore = r; return host.useRule(GS); }).catch(() => undefined);
   // (placed afresh every few frames: a tab shown or the window resized moves what's lit)
   const place = () => {
     const t = STEPS[i].at(), r = t?.getBoundingClientRect(), W = innerWidth, H = innerHeight, cw = Math.min(360, W - 24);
@@ -132,7 +144,13 @@ export function startTour(host: TourHost) {
     back.disabled = i === 0; next.textContent = i === STEPS.length - 1 ? 'Done' : 'Next';
     stop();
     // (once the swap's loaded: painting before it lands would go into the old rule)
-    void swap.then(() => { if (i === k) try { st.go?.(host, later); } catch { /* a step that can't act here still explains */ } });
+    // (and, but on the dice's step, back on plain Gray-Scott if the dice took it elsewhere)
+    void swap.then(async () => {
+      if (i !== k) return;
+      if (!st.keepRule && host.currentRule() !== GS) await host.useRule(GS).catch(() => undefined);
+      if (i !== k) return;
+      try { st.go?.(host, later); } catch { /* a step that can't act here still explains */ }
+    });
     requestAnimationFrame(place);
     next.focus();
   };
@@ -145,8 +163,7 @@ export function startTour(host: TourHost) {
   const end = () => {
     clearInterval(timer); removeEventListener('keydown', key, true); removeEventListener('resize', place);
     stop(); spot.remove(); card.remove(); ending = null;
-    host.radius(radius);
-    if (was !== GS) void swap.then(() => host.useRule(was)).catch(() => undefined);
+    void swap.then(() => restore?.()).catch(() => undefined);
   };
   ending = end;
   back.onclick = () => i > 0 && show(i - 1);

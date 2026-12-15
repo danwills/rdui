@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: maze",
+ "description": "Plain Gray-Scott at the F/k map's \"maze\" point (F 0.029, k 0.057): labyrinth stripes. Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.029,
+  "k": 0.057
+ }
+}

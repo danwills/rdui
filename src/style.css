@@ -483,9 +483,8 @@ dialog.dice h2 { margin: 0 0 10px; font-size: 16px; }
 .dice-go { font-size: 44px; line-height: 1; padding: 8px 14px; border-color: var(--accent); }
 
 /* the Guide link and Tour button in the header, and the Tour's spotlight and card */
-.guide-link { color: var(--muted); font-size: 12px; text-decoration: none; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
-.guide-link:hover { color: var(--accent); border-color: var(--accent); }
-button.tour-btn { font-size: 12px; padding: 1px 6px; }
+.guide-link { display: inline-flex; align-items: center; justify-content: center; min-width: 25px; font-size: 14px; text-decoration: none; background: var(--btn); border: 1px solid var(--line); border-radius: 4px; padding: 1px 3px; }
+.guide-link:hover { background: var(--btn-hover); }
 .tour-spot { position: fixed; z-index: 1000; pointer-events: none; border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); transition: all 0.25s ease; }
 .tour-card { position: fixed; z-index: 1001; background: var(--panel); color: var(--text); border: 1px solid var(--accent); border-radius: 8px; padding: 12px 14px 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); transition: top 0.25s ease, left 0.25s ease; }
 .tour-card h3 { margin: 0 24px 6px 0; color: var(--accent); font-size: 15px; }

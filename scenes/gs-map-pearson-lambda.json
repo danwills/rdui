@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: Pearson λ (lambda)",
+ "description": "Plain Gray-Scott at Pearson's class λ (F 0.026, k 0.061), at the first example point Munafo's xmorphia gives for it. Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.026,
+  "k": 0.061
+ }
+}

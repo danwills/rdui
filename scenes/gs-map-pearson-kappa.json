@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: Pearson κ (kappa)",
+ "description": "Plain Gray-Scott at Pearson's class κ (F 0.05, k 0.063), at the first example point Munafo's xmorphia gives for it. Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.05,
+  "k": 0.063
+ }
+}

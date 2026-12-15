@@ -1,0 +1,10 @@
+{
+ "name": "Gray-Scott map: chaos",
+ "description": "Plain Gray-Scott at the F/k map's \"chaos\" point (F 0.026, k 0.051): turbulent spots. Grown from the rule's usual seed spots; paint more with Seed.",
+ "rule": "builtin:0",
+ "start": "initial",
+ "globals": {
+  "F": 0.026,
+  "k": 0.051
+ }
+}
