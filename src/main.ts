@@ -801,7 +801,9 @@ async function init() {
       // (true colours: raised to 1/exponent here, so the exponent brings them back to the colour picked)
       const pre = s.customTrueColours ? 1 / s.customGamma : 1;
       const [L, C, h] = pair ? pair.lch[i] : [0.72 + (Math.random() - 0.5) * 0.12, 0.15, hue];
-      c.color = oklchToRgb(L, C, h).map((x) => x ** pre * dim) as [number, number, number];
+      // (no pale pink (Dan: it nearly always came up pink; never liked): a pinkish hue taken darker and stronger, magenta)
+      const hh = ((h % 1) + 1) % 1, pink = hh > 0.86 || hh < 0.04;
+      c.color = oklchToRgb(pink ? Math.min(L, 0.55) : L, pink ? Math.max(C, 0.24) : C, h).map((x) => x ** pre * dim) as [number, number, number];
       // (now and then the ramp reversed, high to low (Dan))
       c.reverse = pair ? pair.reverse[i] : Math.random() < 0.25;
       const m = v.length ? Math.min(1, Math.max(0, (v[v.length >> 1] - low) / (high - low || 1))) : 0.5;
