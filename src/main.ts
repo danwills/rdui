@@ -1399,8 +1399,10 @@ async function init() {
     onTrouble: (f: ((kind: 'blown' | 'flat') => void) | null) => { troubleHook = f; },
     useSize: (size: number) => resizeTo(size),
     // (the Gallery's everything: every rule, pick, find, bundled pattern and scene; not the collection's browser)
-    everything: () => [...ruleChoices().filter((c) => c.id !== 'collection' && !c.id.startsWith('vti:')),
-      ...SCENES.map((x) => ({ id: `scene:${x.id}`, label: menuTitle(x.scene.name), group: 'Scenes' }))],
+    // (every rule, family pick, find, pattern and scene, once each (Dan: all didn't seem to be all: the scenes had gone in
+    // twice, and the family picks, being Ready presets (vti:), not at all); not the Collection's browser, nor a preset
+    // from it that's only listed while it runs)
+    everything: () => [...new Map(ruleChoices().filter((c) => c.id !== 'collection' && (!c.id.startsWith('vti:') || FAMILY_PICKS.some((p) => p.id === c.id))).map((c) => [c.id, c])).values()],
     useRule: (id: string) => selectRule(id),
     // (the Tour and Gallery: everything as it is now, field and all, and a way back to it)
     keep: async () => {
