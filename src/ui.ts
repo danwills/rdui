@@ -200,6 +200,10 @@ export interface Actions {
   demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
   /** the Tour's rule swap: what's running, and a rule run till it's loaded */
   currentRule(): string;
+  /** the Gallery's: told instead of the note when the field blows up or dies out (null: the note again) */
+  onTrouble(f: ((kind: 'blown' | 'flat') => void) | null): void;
+  /** the grid resized (the rule kept), till it's done */
+  useSize(size: number): Promise<void>;
   /** every rule and scene there is, for the Gallery's all */
   everything(): RuleChoice[];
   useRule(id: string): Promise<void>;
@@ -1617,7 +1621,10 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     startTour(host());
   }
   function gallery() {
-    startGallery({ ...host(), tool: () => s.tool, toggleUI: (mode) => actions.toggleUI(mode) });
+    startGallery({ ...host(), tool: () => s.tool, toggleUI: (mode) => actions.toggleUI(mode), onTrouble: (f) => actions.onTrouble(f),
+      useSize: (n) => actions.useSize(n), steps: (n) => { s.stepsPerFrame = n; sync(); },
+      // (as 🎨 does: the custom palette, new colours, each reagent's range fitted to the field)
+      fitColours: () => { if (s.palette !== 7) { s.palette = 7; sync(); } actions.customColours(); } });
   }
   function host(): TourHost {
     return ({

@@ -1235,8 +1235,11 @@ async function init() {
   // (and one painted or stamped on: then it dying out is likely meant, e.g. ripples poked that calm down)
   let touchedSim: Simulation | null = null;
   const hideBlow = () => (blowNote.hidden = true);
+  // (something that answers for itself instead, the Gallery: it moves on, rather than the show sitting stuck on the note)
+  let troubleHook: ((kind: 'blown' | 'flat') => void) | null = null;
   function showBlow(kind: 'blown' | 'flat') {
     blowSim = sim;
+    if (troubleHook) { troubleHook(kind); return; }
     const btn = (label: string, f: () => void) => {
       const b = el('button', {}, label);
       b.addEventListener('click', () => { hideBlow(); f(); });
@@ -1358,6 +1361,8 @@ async function init() {
     toggleUI: (mode?: 'whole' | 'fill' | 'split') => toggleUI(mode),
     demoStroke: (x0: number, y0: number, x1: number, y1: number, erase = false) => { strokes.push(...toBrush(x0 * sim.width, y0 * sim.height, x1 * sim.width, y1 * sim.height, erase)); },
     currentRule: () => ruleId,
+    onTrouble: (f: ((kind: 'blown' | 'flat') => void) | null) => { troubleHook = f; },
+    useSize: (size: number) => resizeTo(size),
     // (the Gallery's everything: every rule, pick, find, bundled pattern and scene; not the collection's browser)
     everything: () => [...ruleChoices().filter((c) => c.id !== 'collection' && !c.id.startsWith('vti:')),
       ...SCENES.map((x) => ({ id: `scene:${x.id}`, label: menuTitle(x.scene.name), group: 'Scenes' }))],

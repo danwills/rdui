@@ -11,6 +11,11 @@ import type { TourHost } from './tour';
 export interface GalleryHost extends TourHost {
   tool(): string;
   toggleUI(mode?: 'whole' | 'fill' | 'split'): void;
+  onTrouble(f: ((kind: 'blown' | 'flat') => void) | null): void;
+  useSize(size: number): Promise<void>;
+  steps(n: number): void;
+  /** 🎨: new custom colours fitted to the field */
+  fitColours(): void;
 }
 
 type Later = (ms: number, f: () => void) => void;
@@ -21,6 +26,9 @@ interface Show {
   text: string;
   /** how long it shows, seconds */
   secs: number;
+  /** its grid (a rule without one of its own runs at whatever the last left), and steps a frame */
+  size?: number;
+  steps?: number;
   /** done once it's loaded */
   go?: (h: GalleryHost, later: Later) => void;
 }
@@ -60,11 +68,13 @@ const SHOWS: Show[] = [
     text: 'The classic: two chemicals, one feeding, one eating it. A scribble of seed grows into a maze of worms that fills the field.' },
   { id: 'builtin:0', title: 'Gray-Scott in a box', secs: 150, go: box,
     text: 'A box of wall, seeded inside: nothing diffuses through a wall, so it fills only the box. After a minute a door opens in its side, and the pattern spills out.' },
-  { id: 'builtin:143', title: 'Coral sparks', secs: 300,
+  // (Dan: it needs the room, at 256² the sparks wipe the coral out, and the steps: and a while to get going)
+  { id: 'builtin:143', title: 'Coral sparks', secs: 420, size: 384, steps: 16,
     text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
-  // (Dan: heaps better in random custom colours)
-  { id: 'builtin:80', title: 'Lightning', secs: 150, go: (h, later) => later(1500, () => h.diceWith({ rule: false, params: false, palette: false, colours: true })),
-    text: 'Lightning whose tips are Gray-Scott spots. Once a bolt has struck it fades, the cloud recharges, and a new tip sets off from a different place, so each bolt takes a different path.' },
+  // (Dan: heaps better in random custom colours, fitted well: so fitted again once a bolt's there to fit to; it starts
+  // dark, a while before the first tip sets off)
+  { id: 'builtin:80', title: 'Lightning', secs: 180, go: (h, later) => { later(1500, () => h.fitColours()); later(30000, () => h.fitColours()); },
+    text: 'Give it a moment: it starts dark. Lightning whose tips are Gray-Scott spots. Once a bolt has struck it fades, the cloud recharges, and a new tip sets off from a different place, so each bolt takes a different path.' },
   { id: 'builtin:63', title: 'Mud cracks: canyons', secs: 150,
     text: 'Mud cracks with weather that comes and goes: mud dries and cracks here while it rains there, rain wears the crack walls into canyons, and moist mud fills them back in.' },
   { id: 'builtin:114', title: 'Schrödinger\'s Smoke', secs: 120,
@@ -118,7 +128,12 @@ export function startGallery(host: GalleryHost) {
     left.textContent = `${i + 1} / ${list.length} · loading…`;
     // (the same rule again, as with the box after plain Gray-Scott: started over, so it's a fresh field)
     // (after any load still going: skipped on while one loaded, the card moved on but the slower load landed last)
-    loading = loading.then(() => (list[i] === sh ? host.useRule(sh.id) : undefined)).catch(() => undefined).then(() => {
+    loading = loading.then(async () => {
+      if (list[i] !== sh) return;
+      await host.useRule(sh.id);
+      if (sh.size && list[i] === sh) await host.useSize(sh.size);
+      if (sh.steps && list[i] === sh) host.steps(sh.steps);
+    }).catch(() => undefined).then(() => {
       if (list[i] !== sh) return;
       host.setRunning(true);
       try { sh.go?.(host, later); } catch { /* still worth watching */ }
@@ -138,6 +153,7 @@ export function startGallery(host: GalleryHost) {
   };
   const end = () => {
     clearInterval(tick); stop(); removeEventListener('keydown', key, true); card.remove(); ending = null;
+    host.onTrouble(null);
     void loading.then(() => kept).then((back) => back?.()).catch(() => undefined);
   };
   ending = end;
@@ -155,5 +171,7 @@ export function startGallery(host: GalleryHost) {
   fold.onclick = () => { const on = card.classList.toggle('folded'); fold.textContent = on ? '▴' : '▾'; fold.title = on ? 'show the text again' : 'hide the text (just these buttons)'; };
   close.onclick = end;
   addEventListener('keydown', key, true);
+  // (Dan: the died-out / blown-up question answered, so the show doesn't sit stuck: on to the next)
+  host.onTrouble((kind) => { left.textContent = `${i + 1} / ${list.length} · ${kind === 'flat' ? 'died out' : 'blew up'}: next…`; later(2500, () => show(i + 1)); });
   show(0);
 }
