@@ -19,6 +19,8 @@ export interface GalleryHost extends TourHost {
 }
 
 type Later = (ms: number, f: () => void) => void;
+/** f run every animation frame (given the time), till the show's left */
+type Frames = (f: (now: number) => void) => void;
 
 interface Show {
   id: string;
@@ -30,7 +32,7 @@ interface Show {
   size?: number;
   steps?: number;
   /** done once it's loaded */
-  go?: (h: GalleryHost, later: Later) => void;
+  go?: (h: GalleryHost, later: Later, frames: Frames) => void;
 }
 
 // a line painted a segment at a time, as a hand would (ends as shares of the field)
@@ -43,16 +45,23 @@ const curve = (n: number, f: (t: number) => [number, number]) => Array.from({ le
 // a smooth curve wandering over most of the field, erased along with a big brush for the whole show, the pattern
 // growing back in behind it (Dan: smoother, wider, larger, on the whole time; and erasing: seeding it flickered); the
 // two frequencies' ratio irrational, so it never quite repeats; from 15 s in, once the seed spots have spread
-const scribble = (h: GalleryHost, later: Later) => {
+// (one short stroke every animation frame, where the clock puts the curve: on a 40 ms timer some frames got a stroke and
+// some none, and the brush's soft rim, partly erased and regrowing between, flickered (Dan))
+const scribble = (h: GalleryHost, later: Later, frames: Frames) => {
   h.setTool('seed');
   h.brush(8);
   const at = (t: number): [number, number] => [0.5 + 0.36 * Math.sin(0.7 * t + 0.4), 0.5 + 0.32 * Math.sin(Math.SQRT2 * 0.7 * t)];
-  const step = (t: number) => {
-    const [a, b] = at(t), [c, d] = at(t + 0.02);
-    h.demoStroke(a, b, c, d, true);
-    later(40, () => step(t + 0.02));
-  };
-  later(15000, () => step(0));
+  later(15000, () => {
+    const t0 = performance.now();
+    let last = 0;
+    frames((now) => {
+      // (0.5 a second along the curve: the speed it had)
+      const t = ((now - t0) / 1000) * 0.5;
+      const [a, b] = at(last), [c, d] = at(t);
+      h.demoStroke(a, b, c, d, true);
+      last = t;
+    });
+  });
 };
 
 // a box of wall, seeded inside; later a door opened in its side, and the pattern spills out
@@ -126,7 +135,13 @@ export function startGallery(host: GalleryHost) {
   let list = SHOWS, i = 0, remaining = 0, paused = false, loading: Promise<unknown> = kept;
   let timers: number[] = [];
   const later: Later = (ms, f) => { timers.push(window.setTimeout(() => { try { f(); } catch { /* the page moved on */ } }, ms)); };
-  const stop = () => { timers.forEach(clearTimeout); timers = []; };
+  let raf = 0, framer: ((now: number) => void) | null = null;
+  const frames: Frames = (f) => {
+    framer = f;
+    const loop = (now: number) => { if (framer !== f) return; try { f(now); } catch { /* the page moved on */ } raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+  };
+  const stop = () => { timers.forEach(clearTimeout); timers = []; framer = null; cancelAnimationFrame(raf); };
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const show = (k: number) => {
     i = ((k % list.length) + list.length) % list.length;
@@ -144,7 +159,7 @@ export function startGallery(host: GalleryHost) {
     }).catch(() => undefined).then(() => {
       if (list[i] !== sh) return;
       host.setRunning(true);
-      try { sh.go?.(host, later); } catch { /* still worth watching */ }
+      try { sh.go?.(host, later, frames); } catch { /* still worth watching */ }
     });
   };
   const tick = setInterval(() => {
