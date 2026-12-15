@@ -61,7 +61,8 @@ const SHOWS: Show[] = [
     text: 'A box of wall, seeded inside: nothing diffuses through a wall, so it fills only the box. After a minute a door opens in its side, and the pattern spills out.' },
   { id: 'builtin:143', title: 'Coral sparks', secs: 300,
     text: 'Patience: the sparks take ages to come. First a Gray-Scott coral grows while charge slowly builds up in the middles of its forks; when one is full a spark fires, ringing out ripples that bend the coral, and the charge it burns off breaks the coral into dots.' },
-  { id: 'builtin:80', title: 'Lightning', secs: 150,
+  // (Dan: heaps better in random custom colours)
+  { id: 'builtin:80', title: 'Lightning', secs: 150, go: (h, later) => later(1500, () => h.diceWith({ rule: false, params: false, palette: false, colours: true })),
     text: 'Lightning whose tips are Gray-Scott spots. Once a bolt has struck it fades, the cloud recharges, and a new tip sets off from a different place, so each bolt takes a different path.' },
   { id: 'builtin:63', title: 'Mud cracks: canyons', secs: 150,
     text: 'Mud cracks with weather that comes and goes: mud dries and cracks here while it rains there, rain wears the crack walls into canyons, and moist mud fills them back in.' },
