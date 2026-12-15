@@ -234,14 +234,17 @@ export function startGallery(host: GalleryHost) {
   next.onclick = () => show(i + 1);
   pause.onclick = () => { paused = !paused; pause.textContent = paused ? '▶' : '⏸'; pause.title = paused ? 'carry on (the clock runs again)' : 'stay on this one (the clock stops)'; };
   fill.onclick = () => host.toggleUI('fill');
-  which.onclick = () => {
-    const all = list === SHOWS;
+  // best or all, remembered in this browser for next time (Dan)
+  const MODE_KEY = 'rdui.galleryAll';
+  const setMode = (all: boolean) => {
     list = all ? everything(host) : SHOWS;
     // (the mode it's in, not the one it switches to: Dan read 'all' as all already playing, with 11 in the list)
     which.textContent = all ? 'all' : 'best';
     which.title = all ? 'playing all: every rule and scene, shuffled, a minute each; press for just the best' : 'playing the best; press for all: every rule and scene, shuffled, a minute each';
-    show(0);
+    try { localStorage.setItem(MODE_KEY, all ? '1' : '0'); } catch { /* storage blocked: not remembered */ }
   };
+  which.onclick = () => { setMode(list === SHOWS); show(0); };
+  try { if (localStorage.getItem(MODE_KEY) === '1') setMode(true); } catch { /* storage blocked: the best */ }
   // (Dan: the colour randomising button here too)
   colours.onclick = () => host.fitColours();
   fold.onclick = () => { const on = card.classList.toggle('folded'); fold.textContent = on ? '▴' : '▾'; fold.title = on ? 'show the text again' : 'hide the text (just these buttons)'; };
