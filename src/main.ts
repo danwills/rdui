@@ -3068,6 +3068,9 @@ async function init() {
     if (typeof size === 'number' && full.width === full.height && size !== full.width && !ruleId.startsWith('saved:')) await resizeTo(size);
     const defs = defaultSettings();
     for (const [k, v] of Object.entries(session.settings ?? {})) if (k in defs && k !== 'running' && typeof v === typeof (defs as unknown as Record<string, unknown>)[k]) (s as unknown as Record<string, unknown>)[k] = v;
+    // (a Ready preset's steps a frame no more than its cap: a session saved before the cap came back at 166, stuck-slow
+    // (Dan: Sparse moving solitons still stuck on the web))
+    if (ruleId.startsWith('vti:') && rule.view.stepsPerFrame) s.stepsPerFrame = Math.min(s.stepsPerFrame, rule.view.stepsPerFrame);
     s.reagent = Math.min(s.reagent, rule.reagents.length - 1);
     if (s.tint >= rule.reagents.length) s.tint = -1;
     if (s.custom.length !== Math.min(rule.reagents.length, MAX_REAGENTS)) s.custom = defaultCustom(rule.reagents, rule.view.customOff, rule.view.customAuto, rule.view.customCyclic);
