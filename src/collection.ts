@@ -100,7 +100,10 @@ export async function presetImport(famId: string, md5: string, params?: Record<s
   if (size) rule.size = size;
   // (no more than ~16M cell-steps a frame to start: Ready's own counts, at 1024², made frames of seconds that looked
   // frozen and could take the GPU down (Dan: meta-GS timeworms 1k, 333 a frame); AFAP or the slider raise it)
-  if (rule.view.stepsPerFrame && rule.size) rule.view.stepsPerFrame = Math.min(rule.view.stepsPerFrame, Math.max(4, Math.round(2 ** 24 / (rule.size.width * rule.size.height))));
+  // (and by how much each step carries, its reagents in fours: a History + Wave preset asked 166 a frame at 256², which
+  // its many reagents ran at 3 fps, looking stuck (Dan: Sparse moving solitons); ~4M cell-steps for one four, less for more)
+  const fours = Math.ceil(rule.reagents.length / 4);
+  if (rule.view.stepsPerFrame && rule.size) rule.view.stepsPerFrame = Math.min(rule.view.stepsPerFrame, Math.max(4, Math.round(2 ** 22 / fours / (rule.size.width * rule.size.height))));
   rule.description = `${p.path} (from Dan's Ready collection; family ${fam.id}, ${fam.presets.length} presets)\n\n${rule.description ?? ''}`;
   const image = rule.size ? await presetStart(famId, p.md5, rule.reagents, rule.size.width, rule.size.height).catch(() => undefined) : undefined;
   return { ...imp, image };

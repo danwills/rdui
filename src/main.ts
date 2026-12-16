@@ -738,7 +738,9 @@ async function init() {
     }
     if (!L.length) return 1;
     L.sort((a, b) => a - b);
-    return L[Math.floor(L.length * 0.99)] - L[Math.floor(L.length * 0.01)];
+    // (less for much of the field burnt bright: picked for spread alone, 🎨 came out mega bright (Dan))
+    const burnt = L.filter((x) => x > 0.85).length / L.length;
+    return L[Math.floor(L.length * 0.99)] - L[Math.floor(L.length * 0.01)] - 2 * Math.max(0, burnt - 0.1);
   }
   // the first look's colours, rolled as a rule starts, are fitted to a field barely begun: a few seconds on, if they're
   // still those and the field's grown flat under them, rolled again as 🎨 does (fitted to it first) (Dan: often not very
