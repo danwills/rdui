@@ -1033,6 +1033,8 @@ async function init() {
       s.tintLow = 0;
       s.tintHigh = s.tint >= 0 ? 0.4 : 1;
       if (rule.view.stepsPerFrame && s.ruleSpeed) s.stepsPerFrame = rule.view.stepsPerFrame;
+      // (a Ready preset kept to its cap even with the rule's speed not taken: 166 carried over looked stuck (Dan))
+      else if (rule.view.stepsPerFrame && ruleId.startsWith('vti:')) s.stepsPerFrame = Math.min(s.stepsPerFrame, rule.view.stepsPerFrame);
       const wasCustom = s.palette === 7;
       // a rule may ask for a palette; leaving one that only it suits goes back to the default (custom)
       if (rule.view.palette !== undefined) s.palette = rule.view.palette;
