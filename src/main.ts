@@ -786,7 +786,9 @@ async function init() {
     const on = s.custom.map((c, r) => [c, r] as const).filter(([c]) => c.on);
     const n = on.length, h0 = Math.random(), dim = Math.min(1, 2.2 / n);
     const order = on.map((_, i) => i).sort(() => Math.random() - 0.5);
-    const hueRgb = (h: number) => [0, 2, 4].map((o) => Math.max(0, Math.min(1, Math.abs(((h * 6 + o) % 6) - 3) - 1)) * 1.5 / Math.sqrt(n)) as [number, number, number];
+    // (clip's pure hues: none in pink, between magenta and red (Dan): those taken on round to red-orange)
+    const unpink = (h: number) => { h = ((h % 1) + 1) % 1; return h > 0.88 ? 0.02 + (h - 0.88) * 0.5 : h; };
+    const hueRgb = (h0: number, h = unpink(h0)) => [0, 2, 4].map((o) => Math.max(0, Math.min(1, Math.abs(((h * 6 + o) % 6) - 3) - 1)) * 1.5 / Math.sqrt(n)) as [number, number, number];
     const pair = !clip && n === 2 ? twoColours(await correlation(on[0][1], on[1][1])) : null;
     // (a pair at exponent 1.3 and contrast 1, as Dan rated them, unless the rule sets its own: contrast 1.2 clipped them
     // to garish primaries)
@@ -806,9 +808,12 @@ async function init() {
       // (true colours: raised to 1/exponent here, so the exponent brings them back to the colour picked)
       const pre = s.customTrueColours ? 1 / s.customGamma : 1;
       const [L, C, h] = pair ? pair.lch[i] : [0.72 + (Math.random() - 0.5) * 0.12, 0.15, hue];
-      // (no pale pink (Dan: it nearly always came up pink; never liked): a pinkish hue taken darker and stronger, magenta)
-      const hh = ((h % 1) + 1) % 1, pink = hh > 0.86 || hh < 0.04;
-      c.color = oklchToRgb(pink ? Math.min(L, 0.55) : L, pink ? Math.max(C, 0.24) : C, h).map((x) => x ** pre * dim) as [number, number, number];
+      // (no pink (Dan: still too pink; reds kept at the iron, orangey end, the very high hues avoided; magenta on to
+      // blue-purple fine): the pink band (hue 0.94 round to 0.06) folded onto iron red to orange (0.06-0.12), and magenta
+      // (0.86-0.94) taken darker and stronger
+      const hh = ((h % 1) + 1) % 1, inPink = hh > 0.94 || hh < 0.06, magenta = hh > 0.86 && !inPink;
+      const hu = inPink ? 0.06 + (((hh + 0.06) % 1) / 0.12) * 0.06 : hh;
+      c.color = oklchToRgb(magenta ? Math.min(L, 0.55) : L, magenta ? Math.max(C, 0.24) : C, hu).map((x) => x ** pre * dim) as [number, number, number];
       // (now and then the ramp reversed, high to low (Dan))
       c.reverse = pair ? pair.reverse[i] : Math.random() < 0.25;
       const m = v.length ? Math.min(1, Math.max(0, (v[v.length >> 1] - low) / (high - low || 1))) : 0.5;
