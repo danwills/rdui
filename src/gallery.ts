@@ -174,9 +174,9 @@ export function startGallery(host: GalleryHost) {
   const title = el('h3', {}), text = el('p', {}), left = el('span', { class: 'gallery-left' });
   const mk = (label: string, tip: string) => el('button', { title: tip }, label);
   const prev = mk('⏮', 'the one before'), pause = mk('⏸', 'stay on this one (the clock stops)'), next = mk('⏭', 'the next one'),
-    fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide the text (just these buttons)'), which = mk('best', 'playing the best; press for all: every rule and scene, shuffled, a minute each'), close = mk('✕', 'end the gallery (Esc)'),
+    fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide all of this, just the pattern (Esc or Back brings it back)'), blurb = mk('ℹ', 'hide the description (just the title and buttons)'), which = mk('best', 'playing the best; press for all: every rule and scene, shuffled, a minute each'), close = mk('✕', 'end the gallery (Esc)'),
     colours = mk('🎨', 'new colours, fitted to what\'s on screen');
-  const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, which, prev, pause, next, colours, fold, fill, close));
+  const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, which, prev, pause, next, colours, blurb, fold, fill, close));
   document.body.append(card);
   // everything as it was (rule, field, settings) kept to put back after
   const kept = host.keep().catch(() => null);
@@ -215,15 +215,17 @@ export function startGallery(host: GalleryHost) {
       if (paused) { left.textContent = `${i + 1} / ${list.length} · paused`; return; }
       remaining -= 1;
       left.textContent = `${i + 1} / ${list.length} · ${fmt(Math.max(0, remaining))}`;
-      if (remaining <= 0) show(i + 1);
+      if (remaining <= 0) advance();
     });
   }, 1000);
   const key = (e: KeyboardEvent) => {
     // (in fill mode Esc brings the panel back first, as it always does)
-    if (e.key === 'Escape' && !hidden()) { e.stopPropagation(); end(); }
+    // (and with the card hidden away, Esc brings it back, rather than ending)
+    if (e.key === 'Escape' && card.classList.contains('gone')) { e.stopPropagation(); unhide(); }
+    else if (e.key === 'Escape' && !hidden()) { e.stopPropagation(); end(); }
   };
   const end = () => {
-    clearInterval(tick); stop(); removeEventListener('keydown', key, true); card.remove(); ending = null;
+    clearInterval(tick); stop(); removeEventListener('keydown', key, true); removeEventListener('popstate', onPop); card.remove(); ending = null;
     host.onTrouble(null);
     // (the panel back, if it's hidden)
     if (hidden()) host.toggleUI();
@@ -231,28 +233,47 @@ export function startGallery(host: GalleryHost) {
   };
   ending = end;
   prev.onclick = () => show(i - 1);
-  next.onclick = () => show(i + 1);
+  next.onclick = () => advance();
   pause.onclick = () => { paused = !paused; pause.textContent = paused ? '▶' : '⏸'; pause.title = paused ? 'carry on (the clock runs again)' : 'stay on this one (the clock stops)'; };
   fill.onclick = () => host.toggleUI('fill');
   // best or all, remembered in this browser for next time (Dan)
   const MODE_KEY = 'rdui.galleryAll';
-  const setMode = (all: boolean) => {
+  // the next one; at the end of the best, on into all (Dan: put it in gallery mode and be fascinated on and on)
+  const advance = () => {
+    if (list === SHOWS && i === SHOWS.length - 1) { setMode(true, false); show(0); }
+    else show(i + 1);
+  };
+  const setMode = (all: boolean, remember = true) => {
     list = all ? everything(host) : SHOWS;
     // (the mode it's in, not the one it switches to: Dan read 'all' as all already playing, with 11 in the list)
     which.textContent = all ? 'all' : 'best';
     which.title = all ? 'playing all: every rule and scene, shuffled, a minute each; press for just the best' : 'playing the best; press for all: every rule and scene, shuffled, a minute each';
-    try { localStorage.setItem(MODE_KEY, all ? '1' : '0'); } catch { /* storage blocked: not remembered */ }
+    if (remember) try { localStorage.setItem(MODE_KEY, all ? '1' : '0'); } catch { /* storage blocked: not remembered */ }
   };
   which.onclick = () => { setMode(list === SHOWS); show(0); };
   try { if (localStorage.getItem(MODE_KEY) === '1') setMode(true); } catch { /* storage blocked: the best */ }
   // (Dan: the colour randomising button here too)
   colours.onclick = () => host.fitColours();
-  fold.onclick = () => { const on = card.classList.toggle('folded'); fold.textContent = on ? '▴' : '▾'; fold.title = on ? 'show the text again' : 'hide the text (just these buttons)'; };
+  // ▾: the card away altogether, just the pattern (Dan); Esc, or Back (a history entry for it, so a phone's back
+  // button works), brings it back
+  const unhide = () => { if (!card.classList.contains('gone')) return; card.classList.remove('gone'); if (history.state?.galleryHidden) history.back(); };
+  const onPop = () => { card.classList.remove('gone'); };
+  addEventListener('popstate', onPop);
+  fold.onclick = () => { card.classList.add('gone'); history.pushState({ ...(history.state ?? {}), galleryHidden: true }, ''); };
+  // ℹ: the description shown or not, remembered (Dan)
+  const BLURB_KEY = 'rdui.galleryBlurb';
+  const setBlurb = (on: boolean) => {
+    card.classList.toggle('folded', !on);
+    blurb.title = on ? 'hide the description (just the title and buttons)' : 'show the description';
+    try { localStorage.setItem(BLURB_KEY, on ? '1' : '0'); } catch { /* not remembered */ }
+  };
+  blurb.onclick = () => setBlurb(card.classList.contains('folded'));
+  try { if (localStorage.getItem(BLURB_KEY) === '0') setBlurb(false); } catch { /* shown */ }
   close.onclick = end;
   addEventListener('keydown', key, true);
   // (Dan: full screen, the panel back with ⛶)
   if (!hidden()) host.toggleUI('fill');
   // (Dan: the died-out / blown-up question answered, so the show doesn't sit stuck: on to the next)
-  host.onTrouble((kind) => { left.textContent = `${i + 1} / ${list.length} · ${kind === 'flat' ? 'died out' : 'blew up'}: next…`; later(2500, () => show(i + 1)); });
+  host.onTrouble((kind) => { left.textContent = `${i + 1} / ${list.length} · ${kind === 'flat' ? 'died out' : 'blew up'}: next…`; later(2500, () => advance()); });
   show(0);
 }
