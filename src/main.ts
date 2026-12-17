@@ -3045,7 +3045,9 @@ async function init() {
     if (now - lastStat > 500) {
       const dt = (now - lastStat) / 1000;
       fpsEl ??= document.querySelector<HTMLElement>('#panel header .fps');
-      if (fpsEl) fpsEl.textContent = `${(frames / dt).toFixed(0)} fps`;
+      // (and the simulation's own rate, steps a second: much of a frame can be drawing (Dan: fps hard to read))
+      const sps = stepsDone / dt, short = sps >= 1e6 ? `${(sps / 1e6).toFixed(1)}M` : sps >= 1e3 ? `${(sps / 1e3).toFixed(sps >= 1e4 ? 0 : 1)}k` : sps.toFixed(0);
+      if (fpsEl) { fpsEl.textContent = `${(frames / dt).toFixed(0)} fps · ${short} steps/s`; fpsEl.title = 'frames drawn a second · simulation steps a second'; }
       stats = `${timingGpu ? 'timing the GPU… · ' : ''}${(frames / dt).toFixed(0)} fps · ${(stepsDone / dt).toFixed(0)} steps/s · GPU ${(gpuUse * 100).toFixed(0)}%${throttle < 0.99 ? ` (eased to ${(throttle * 100).toFixed(0)}% of steps/frame)` : ''} · ${sim.width}×${sim.height} · ${rule.name}`;
       if (s.running && blowSim !== sim) {
         const checked = sim;

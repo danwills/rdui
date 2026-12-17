@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "stage": "tsc --noEmit && vite build --outDir dist-stage --emptyOutDir",
+    "stage:serve": "vite preview --outDir dist-stage --port 5191 --strictPort",
     "deploy": "tsc --noEmit && vite build --mode cloud && npx wrangler deploy",
     "typecheck": "tsc --noEmit"
   },

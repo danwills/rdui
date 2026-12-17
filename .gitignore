@@ -5,3 +5,4 @@ lab/out/
 .wrangler/
 dist-cloud/
 public/vti/seeds/
+dist-stage/
