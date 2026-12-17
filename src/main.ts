@@ -3083,7 +3083,8 @@ async function init() {
   // the address's rule, else the one picked last time (the installed app always opens at its start address)
   let last = '';
   try {
-    s.autoAfap = localStorage.getItem('rdui.autoAfap') === '1';
+    // (on unless it's been turned off: '' kept for off)
+    { const v = localStorage.getItem('rdui.autoAfap'); s.autoAfap = v === null ? true : v === '1'; }
     last = localStorage.getItem(LAST_RULE_KEY) ?? '';
   } catch {
     // storage blocked

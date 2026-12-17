@@ -297,8 +297,9 @@ export function defaultSettings(): Settings {
     running: true,
     stepsPerFrame: 10,
     gpuShare: onPhone() ? 1 : 0.75, // (a phone's GPU is the sim's: held back it's slow)
-    afapFps: 12,
-    autoAfap: false,
+    // (Dan: 30 fps and Auto AFAP on, the better start)
+    afapFps: 30,
+    autoAfap: true,
     ruleSpeed: true,
     ruleSize: true,
     menuNewest: true,
