@@ -214,7 +214,7 @@ export interface Actions {
   /** the grid resized (the rule kept), till it's done */
   useSize(size: number): Promise<void>;
   /** every rule and scene there is, for the Gallery's all */
-  everything(): RuleChoice[];
+  everything(): (RuleChoice & { description?: string })[];
   useRule(id: string): Promise<void>;
   /** everything as it is now (the field too), and the way back to it */
   keep(): Promise<() => Promise<void>>;

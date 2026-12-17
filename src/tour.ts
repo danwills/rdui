@@ -16,7 +16,7 @@ export interface TourHost {
   demoStroke(x0: number, y0: number, x1: number, y1: number, erase?: boolean): void;
   setRunning(on: boolean): void;
   currentRule(): string;
-  everything(): { id: string; label: string; group: string }[];
+  everything(): { id: string; label: string; group: string; description?: string }[];
   useRule(id: string): Promise<void>;
   /** the 🎲 button's roll */
   dice(): void;

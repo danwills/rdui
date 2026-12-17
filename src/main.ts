@@ -1502,7 +1502,7 @@ async function init() {
     // (every rule, family pick, find, pattern and scene, once each (Dan: all didn't seem to be all: the scenes had gone in
     // twice, and the family picks, being Ready presets (vti:), not at all); not the Collection's browser, nor a preset
     // from it that's only listed while it runs)
-    everything: () => [...new Map(ruleChoices().filter((c) => c.id !== 'collection' && (!c.id.startsWith('vti:') || FAMILY_PICKS.some((p) => p.id === c.id))).map((c) => [c.id, c])).values()],
+    everything: () => [...new Map(ruleChoices().filter((c) => c.id !== 'collection' && (!c.id.startsWith('vti:') || FAMILY_PICKS.some((p) => p.id === c.id))).map((c) => [c.id, { ...c, description: describeChoice(c.id) }])).values()],
     useRule: (id: string) => selectRule(id),
     // (the Tour and Gallery: everything as it is now, field and all, and a way back to it)
     keep: async () => {
@@ -2802,22 +2802,24 @@ async function init() {
   }
 
   /** Every rule and scene as thumbnails, with a find box (picker.ts): the 🔍 button, or `/`. */
+  // a choice's description, as the picker and the Gallery show it
+  function describeChoice(id: string): string | undefined {
+    const kind = id.slice(0, id.indexOf(':')), rest = id.slice(id.indexOf(':') + 1);
+    if (kind === 'builtin') return BUILTIN_RULES[+rest]?.description;
+    if (kind === 'find') return FUZZ_FINDS.find((f) => f.id === rest)?.rule.description;
+    if (kind === 'scene') return SCENES.find((x) => x.id === rest)?.scene.description;
+    if (kind === 'user') return userRules.get(rest)?.rule.description;
+    if (kind === 'vti') return FAMILY_PICKS.find((p) => p.id === id)?.note;
+    if (id === 'collection') return 'Dan\'s whole Ready collection (163 families, 1551 presets) as a tree with live previews, drag to blend. Its presets turn up here too when you type';
+    return undefined;
+  }
   function openBrowse(query?: string) {
     openPicker({
       choices: ruleChoices, current: ruleId, query, select: (id) => void selectRule(id),
       // (my rules and saved scenes, not in git, as newest; collection presets as oldest)
       localThumb: (id) => { try { return localStorage.getItem(THUMB_KEY + id) ?? undefined; } catch { return undefined; } },
       added: (id) => (ADDED as Record<string, number>)[id] ?? (/^(user|saved):/.test(id) ? Infinity : 0),
-      describe: (id) => {
-        const kind = id.slice(0, id.indexOf(':')), rest = id.slice(id.indexOf(':') + 1);
-        if (kind === 'builtin') return BUILTIN_RULES[+rest]?.description;
-        if (kind === 'find') return FUZZ_FINDS.find((f) => f.id === rest)?.rule.description;
-        if (kind === 'scene') return SCENES.find((x) => x.id === rest)?.scene.description;
-        if (kind === 'user') return userRules.get(rest)?.rule.description;
-        if (kind === 'vti') return FAMILY_PICKS.find((p) => p.id === id)?.note;
-        if (id === 'collection') return 'Dan\'s whole Ready collection (163 families, 1551 presets) as a tree with live previews, drag to blend. Its presets turn up here too when you type';
-        return undefined;
-      },
+      describe: describeChoice,
       // the collection's presets (lab/vti-search.py), found by name, family or folder
       more: async () => {
         const rows: [string, string, string, string, number, string][] = await (await fetch(`${import.meta.env.BASE_URL}vti/search.json`)).json();

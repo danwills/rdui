@@ -161,7 +161,7 @@ export const BEST = [...new Set(SHOWS.map((x) => x.id))];
 const everything = (h: GalleryHost): Show[] => {
   // (some run their own steps a frame so fast they flicker: slowed for the show (Dan: CGL phase turbulence, wayyy flickery))
   const STEPS: Record<string, number> = { 'builtin:117': 5, 'builtin:116': 5 };
-  const xs = h.everything().map((c) => ({ id: c.id, title: c.label, text: c.group, secs: 60, ...(STEPS[c.id] ? { steps: STEPS[c.id] } : {}) }));
+  const xs = h.everything().map((c) => ({ id: c.id, title: c.label, text: c.description || c.group, secs: 60, ...(STEPS[c.id] ? { steps: STEPS[c.id] } : {}) }));
   for (let k = xs.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [xs[k], xs[j]] = [xs[j], xs[k]]; }
   return xs;
 };
