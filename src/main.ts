@@ -1303,7 +1303,12 @@ async function init() {
   // (dev: set through window.rdui.eachFrame, e.g. lab/record-app.mjs's erase strokes)
   let recordEachFrame: ((frame: number, total: number) => void | Promise<void>) | null = null;
   const recordPanel = recordSection({
-    device, sim: () => sim, view: viewOptions, stepsPerFrame: () => s.stepsPerFrame, name: () => rule.name, reagents: () => rule.reagents, cycle: () => rule.stepCycle ?? 1,
+    device, sim: () => sim, view: viewOptions, stepsPerFrame: () => {
+      // (as many as possible: the steps it's actually been taking a frame, in whole cycles, rather than the 100000 cap (Dan))
+      if (s.stepsPerFrame < UNLIMITED_STEPS) return s.stepsPerFrame;
+      const c = rule.stepCycle ?? 1;
+      return Math.max(c, Math.round(takenPerFrame / c) * c);
+    }, name: () => rule.name, reagents: () => rule.reagents, cycle: () => rule.stepCycle ?? 1,
     eachFrame: (i, n) => recordEachFrame?.(i, n),
     hold: (on) => {
       if (on) {
@@ -2901,6 +2906,8 @@ async function init() {
   let frames = 0;
   let frameNo = 0;
   let stepsDone = 0, stepsTotal = 0; // (stepsTotal: never reset, for AFAP)
+  // (the steps a frame actually taken lately: what 'as many as possible' comes to, for the recorder)
+  let takenPerFrame = 0;
   // how fast sim time goes, per ms of real time (eased): to turn a drag's speed into the sim's own
   let simPerMs = 0;
   let lastStat = performance.now();
@@ -3066,6 +3073,7 @@ async function init() {
       if (blowSim !== sim) hideBlow(); // a new field (restart, rule change, resize) clears the note
       const fi = fitInfo();
       if (fi) stats += `\n${fi}`;
+      if (frames && s.running) takenPerFrame = stepsDone / frames;
       frames = stepsDone = 0;
       lastStat = now;
     }

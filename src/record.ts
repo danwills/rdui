@@ -191,6 +191,10 @@ export function recordSection(env: RecordEnv) {
   const row = (label: string, input: HTMLElement, hint = '') => el('label', { class: 'row' }, el('span', {}, label), input, el('output', {}, hint));
   const stepsOut = el('output');
   const stepsRow = el('label', { class: 'row' }, el('span', {}, 'Steps/Frame'), steps, stepsOut);
+  // (ticked: the sim's own steps a frame, as AFAP set them, the box greyed showing it; unticked: the box's (Dan))
+  const asSim = el('input', { type: 'checkbox', checked: '' });
+  const asSimRow = el('label', { class: 'check', title: 'record with the steps a frame the sim is taking now (as AFAP set them; for "as many as possible", what that has come to lately); untick to set your own' }, asSim, 'Steps As The Sim');
+  asSim.addEventListener('change', () => { if (!asSim.checked && !steps.value) steps.value = String(env.stepsPerFrame()); update(); });
   for (const [box, lo] of [[secs, 0.1], [fps, 1], [steps, 1]] as [HTMLInputElement, number][]) {
     ladder(box, {
       get: () => Number(box.value) || (box === steps ? env.stepsPerFrame() : lo),
@@ -208,7 +212,7 @@ export function recordSection(env: RecordEnv) {
   const opts = (): RecordOptions => ({
     seconds: Math.max(0.1, Number(secs.value) || 30),
     fps: Math.max(1, Math.round(Number(fps.value) || 30)),
-    stepsPerFrame: Math.max(1, Math.round(Number(steps.value) || env.stepsPerFrame())),
+    stepsPerFrame: Math.max(1, Math.round((asSim.checked ? 0 : Number(steps.value)) || env.stepsPerFrame())),
     scale: Number(scale.value),
     bpp: Number(quality.value),
     exr: (exr.value || undefined) as RecordOptions['exr'],
@@ -216,8 +220,10 @@ export function recordSection(env: RecordEnv) {
   });
   function update() {
     const o = opts(), sim = env.sim(), frames = Math.round(o.seconds * o.fps);
+    steps.disabled = asSim.checked;
+    if (asSim.checked) steps.value = String(env.stepsPerFrame());
     steps.placeholder = String(env.stepsPerFrame());
-    stepsOut.textContent = steps.value ? '' : 'as sim';
+    stepsOut.textContent = asSim.checked ? 'as sim' : '';
     const w = Math.round((sim.width * o.scale) / 2) * 2, h = Math.round((sim.height * o.scale) / 2) * 2;
     info.textContent = `${frames} frames of ${w}×${h}: ${(frames * o.stepsPerFrame).toLocaleString()} sim steps, about ${((o.bpp * w * h * o.fps * o.seconds) / 8e6).toFixed(1)} MB`;
     if (o.exr) {
@@ -377,9 +383,11 @@ export function recordSection(env: RecordEnv) {
   const seq = button('▤ Image Sequence', () => void stillOrSequence(true), 'as Record, but each frame saved as a numbered PNG rather than a video (the seconds, frame rate, steps and size above), with each reagent too if Reagents is set: into a folder you pick (or a zip)');
   update();
   const node = section('Record',
-    row('seconds', secs), row('frame rate', fps, 'fps'), stepsRow, row('size', scale), row('quality', quality),
+    row('seconds', secs), row('frame rate', fps, 'fps'), asSimRow, stepsRow, row('size', scale), row('quality', quality),
     exrRow, info, el('div', { class: 'buttons' }, go, seq, shot,
       button('Old Recordings', () => void openRecordings(), 'watch, save again or delete the recordings kept in this browser, or play a video file from disk')), bar, status);
+  // (the sim's steps a frame shown as they change, while the tab's open)
+  setInterval(() => { if (node.isConnected && node.offsetParent && asSim.checked && !running && !busy) update(); }, 1000);
   return { node, update };
 }
 
