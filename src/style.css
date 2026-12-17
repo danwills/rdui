@@ -505,3 +505,6 @@ dialog.dice h2 { margin: 0 0 10px; font-size: 16px; }
 .gallery-card.folded { width: auto; }
 .gallery-card.folded p { display: none; }
 .gallery-card.gone { display: none; }
+
+/* (the gallery's ⏳ while it's holding on to one) */
+.gallery-card button.on { background: #3a3520; border-color: var(--accent); }

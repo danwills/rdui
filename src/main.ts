@@ -2583,6 +2583,11 @@ async function init() {
       const slot = sim.layout.paramNames.indexOf(name), { params } = await sim.readRegion(x, y, 1, 1);
       return slot < 0 ? null : params[slot];
     },
+    // (a reagent's value at a cell, for lab checks of the tools)
+    __rduiAt: async (name: string, x: number, y: number) => {
+      const r = rule.reagents.indexOf(name), { state } = await sim.readRegion(x, y, 1, 1);
+      return r < 0 ? null : state[r];
+    },
     // (lab: gpuhelp's speed test, as the startup check runs it)
     __rduiGpuSpeed: () => timeGpu(),
     // (the custom palette's light-to-dark spread on the field now, as randomiseCustom judges it)

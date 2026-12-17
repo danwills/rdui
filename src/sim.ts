@@ -512,6 +512,7 @@ export class Simulation {
       // each segment its share of the stroke: a drag's short segments overlap by about 2r/len, so summed they shove
       // as one long one would, however finely the pointer's moves cut it
       f[B_SEED + 3] = len / (len + 2 * b.radius);
+      f[B_SEED + 4] = st.ux ? rule.reagents.indexOf(st.ux) : -1; f[B_SEED + 5] = st.uy ? rule.reagents.indexOf(st.uy) : -1;
     }
     if (b.mode === BrushMode.Pair) {
       // a pair as wide as the brush across the stroke, at its start, + on the heading's left (as the vortices fill)

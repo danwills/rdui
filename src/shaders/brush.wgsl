@@ -37,7 +37,7 @@ const MODE_UNWALL: u32 = 4u;
 const MODE_SET_PARAM: u32 = 5u;
 const MODE_SDF: u32 = 6u;
 const MODE_PUSH: u32 = 8u; // seed[0].xy: velocity; seed[0].z, w, seed[1].x, y: the momentum's x, y, mass and size reagents (-1: none)
-const MODE_STIR: u32 = 9u; // seed[0].xy: velocity; seed[0].z: the spin reagent; seed[0].w: the segment's share of the stroke
+const MODE_STIR: u32 = 9u; // seed[0].xy: velocity; seed[0].z: the spin reagent; seed[0].w: the segment's share of the stroke; seed[1].xy: the flow's reagents (−1: none)
 const MODE_PAIR: u32 = 10u; // seed[0]: the + and − vortices (cells); seed[1]: ψ1's re and im reagents, core, pair width
 const MODE_JET: u32 = 11u; // seed[0].xy: the flow (y up, radians a cell); seed[0].zw: ψ1's re and im reagents
 const SDF_REACH: f32 = 24.0; // an SDF stroke also writes distances this far outside its edge
@@ -224,7 +224,18 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
           let off = segOff(cell, brush.a, brush.b);
           let dw = -0.5 * 3.14159265 / brush.radius * sin(3.14159265 * min(d / brush.radius, 1.0));
           let g = off / max(d, 1e-6);
-          state[sb + (ro >> 2u)][ro & 3u] = cur + abs(brush.strength) * brush.seed[0].w * dw * (v.y * g.x + v.x * g.y);
+          let sh = abs(brush.strength) * brush.seed[0].w;
+          if (brush.seed[1].x >= 0.0) {
+            // the rule's flow u known: the flow under the brush set to v (Dan: it only changed the swirliness), not added
+            // to: ω' = curl(w·v + (1−w)·u) = ω + ∇w×(v−u) − w·ω (u's own gradient left in ω), eased in by the share
+            let rx = u32(brush.seed[1].x);
+            let ry = u32(brush.seed[1].y);
+            let du = v - vec2<f32>(state[sb + (rx >> 2u)][rx & 3u], state[sb + (ry >> 2u)][ry & 3u]);
+            let w = 0.5 + 0.5 * cos(3.14159265 * min(d / brush.radius, 1.0));
+            state[sb + (ro >> 2u)][ro & 3u] = cur + min(1.0, sh) * (dw * (du.y * g.x + du.x * g.y) - w * cur);
+          } else {
+            state[sb + (ro >> 2u)][ro & 3u] = cur + sh * dw * (v.y * g.x + v.x * g.y);
+          }
         }
       }
     }

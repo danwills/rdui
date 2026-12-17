@@ -1,7 +1,7 @@
 /**
  * Gallery mode (Dan: shows interesting patterns for a few minutes each, and where it suits paints or unwalls them): the
  * best, a curated list of rules (also the Tour's dice picks), or all (Dan: play all patterns), every rule and scene
- * shuffled, a minute each; either each run for its time with a card saying what it is and how long's left, ⏮ ⏸ ⏭ ✕ (and ⛶ to
+ * shuffled, a minute each; either each run for its time with a card saying what it is and how long's left, ⏮ ⏳ ⏭ ✕ (and ⛶ to
  * fill the screen). Some do things live as they go: seed scribbled in, a walled box seeded and then opened. Ended,
  * everything comes back as it was, field and all.
  */
@@ -173,7 +173,7 @@ export function startGallery(host: GalleryHost) {
   ending?.();
   const title = el('h3', {}), text = el('p', {}), left = el('span', { class: 'gallery-left' });
   const mk = (label: string, tip: string) => el('button', { title: tip }, label);
-  const prev = mk('⏮', 'the one before'), pause = mk('⏸', 'stay on this one (the clock stops)'), next = mk('⏭', 'the next one'),
+  const prev = mk('⏮', 'the one before'), pause = mk('⏳', 'hang on to this one for now (the clock stops; the show goes on after)'), next = mk('⏭', 'the next one'),
     fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide all of this, just the pattern (Esc or Back brings it back)'), blurb = mk('ℹ', 'hide the description (just the title and buttons)'), which = mk('best', 'playing the best; press for all: every rule and scene, shuffled, a minute each'), close = mk('✕', 'end the gallery, back to what was running before (Esc)'), stay = mk('📌', 'end the gallery here, keeping this pattern to explore'),
     colours = mk('🎨', 'new colours, fitted to what\'s on screen');
   const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, which, prev, pause, next, colours, blurb, fold, fill, stay, close));
@@ -215,7 +215,7 @@ export function startGallery(host: GalleryHost) {
   };
   const tick = setInterval(() => {
     void loading.then(() => {
-      if (paused) { left.textContent = `${i + 1} / ${list.length} · paused`; return; }
+      if (paused) { left.textContent = `${i + 1} / ${list.length} · holding`; return; }
       remaining -= 1;
       left.textContent = `${i + 1} / ${list.length} · ${fmt(Math.max(0, remaining))}`;
       if (remaining <= 0) advance();
@@ -245,7 +245,12 @@ export function startGallery(host: GalleryHost) {
   ending = end;
   prev.onclick = () => show(i - 1);
   next.onclick = () => advance();
-  pause.onclick = () => { paused = !paused; pause.textContent = paused ? '▶' : '⏸'; pause.title = paused ? 'carry on (the clock runs again)' : 'stay on this one (the clock stops)'; };
+  // (⏳, not ⏸: it holds on to this one, it doesn't stop the show (Dan)); lit while holding
+  pause.onclick = () => {
+    paused = !paused;
+    pause.classList.toggle('on', paused);
+    pause.title = paused ? 'holding on to this one: press to let the show carry on' : 'hang on to this one for now (the clock stops; the show goes on after)';
+  };
   fill.onclick = () => host.toggleUI('fill');
   // best or all, remembered in this browser for next time (Dan)
   const MODE_KEY = 'rdui.galleryAll';
