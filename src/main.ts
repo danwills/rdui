@@ -318,7 +318,7 @@ async function init() {
       const unlimited = s.stepsPerFrame > cap;
       let n = fit(unlimited ? (stepMs > 0 ? 0.5 * target / stepMs : 10 * cycle) : Math.max(s.stepsPerFrame, cycle));
       const pts: { T: number; a: number; n: number }[] = [];
-      for (let i = 0; i < 9 && sim === sim0; i++) {
+      for (let i = 0; i < 12 && sim === sim0; i++) {
         const m = { ...(await measure(n)), n };
         pts.push(m);
         let next: number;
@@ -333,15 +333,17 @@ async function init() {
           // else the more of the two and done
           else if (m.T < target) next = Math.max(n, prev.n) * 2;
           else { n = Math.max(n, prev.n); break; }
-        } else next = m.T < target ? n * Math.min(8, Math.max(2, target / m.T)) : n / 2;
-        // (no more than 8× or a quarter at a go: two nearly level frame times put the line's crossing far off (Dan: 5000,
-        // and 700 where ~390 ran at the fps))
-        next = fit(Math.min(8 * n, Math.max(n / 4, next)));
+        } else next = m.T < target ? n * Math.min(2, Math.max(1.25, target / m.T)) : n / 2;
+        // (no more than 2× or a quarter at a go, and a step up taken a little short of the line's crossing: it creeps up
+        // from below rather than overshooting (Dan: it looked like it could go heaps faster, then went back); 8× had let
+        // a try run several times too many steps for most of a second)
+        if (next > n) next = n + 0.9 * (next - n);
+        next = fit(Math.min(2 * n, Math.max(n / 4, next)));
         // (settled, once there's a line to go by: from 1 a step, frames at the screen's rate, 2 had looked close enough)
         if (pts.length > 1 && Math.abs(next - n) <= Math.max(cycle, 0.08 * n)) { n = next; break; }
         n = next;
         // (out of tries: the most steps that were measured to keep the fps, never a guess untried)
-        if (i === 8) { const ok = pts.filter((q) => q.T <= target * 1.1); n = ok.length ? Math.max(...ok.map((q) => q.n)) : Math.min(...pts.map((q) => q.n)); }
+        if (i === 11) { const ok = pts.filter((q) => q.T <= target * 1.1); n = ok.length ? Math.max(...ok.map((q) => q.n)) : Math.min(...pts.map((q) => q.n)); }
       }
       s.stepsPerFrame = keepMore && !unlimited ? Math.max(n, s.stepsPerFrame) : n;
       // (no making up slow frames with more steps (up to 6×), which fed on itself: Ready's waveAndhistoryCoupling
