@@ -23,6 +23,8 @@ export interface RecordOptions {
   exr?: 'float' | 'half' | 'png';
   /** false: no video, just the frames handed to `beauty` (an image sequence) */
   video?: boolean;
+  /** steps in whole cycles of this many (a rule that takes turns at passes) */
+  cycle?: number;
 }
 
 const CODECS: [string, 'avc' | 'vp9'][] = [['avc1.640034', 'avc'], ['avc1.4d0034', 'avc'], ['avc1.42003e', 'avc'], ['vp09.00.51.08', 'vp9']];
@@ -59,11 +61,30 @@ export async function recordVideo(device: GPUDevice, sim: Simulation, view: () =
   const readback = device.createBuffer({ size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const fieldBack = state ? device.createBuffer({ size: sim.stateBuffer.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) : null;
   const us = 1e6 / o.fps;
+  // a frame's steps sent in chunks the GPU finishes in well under a second, each waited for: in one batch, Mud cracks
+  // at 1024² ran long enough that Chrome took the GPU for hung and lost the device (Dan). The chunk grows while
+  // they're quick, halves when slow.
+  const cycle = Math.max(1, o.cycle ?? 1);
+  let per = 4;
+  const stepAll = async (n: number) => {
+    for (let left = n; left > 0;) {
+      const k = Math.min(left, per * cycle);
+      const e = device.createCommandEncoder();
+      sim.step(e, k);
+      const t = performance.now();
+      device.queue.submit([e.finish()]);
+      await device.queue.onSubmittedWorkDone();
+      const ms = performance.now() - t;
+      left -= k;
+      if (ms < 50 && k === per * cycle) per *= 2;
+      else if (ms > 150) per = Math.max(1, Math.floor(per / 2));
+    }
+  };
   try {
     for (let i = 0; i < total && !cancelled(); i++) {
       if (failure) throw failure;
+      if (i > 0) { await each?.(i, total); await stepAll(o.stepsPerFrame); }
       const enc = device.createCommandEncoder();
-      if (i > 0) { await each?.(i, total); sim.step(enc, o.stepsPerFrame); }
       sim.render(enc, target.createView(), width, height, view());
       enc.copyTextureToBuffer({ texture: target }, { buffer: readback, bytesPerRow: stride }, [width, height]);
       if (fieldBack) enc.copyBufferToBuffer(sim.stateBuffer, 0, fieldBack, 0, fieldBack.size);
@@ -140,6 +161,8 @@ export interface RecordEnv {
   /** Pauses the main loop (true) or puts it back as it was (false). */
   hold(on: boolean): void;
   name(): string;
+  /** The rule's step cycle (passes taken in turn): steps go in whole cycles. */
+  cycle?(): number;
   /** The rule's reagent names, in layout order. */
   reagents(): string[];
   /** Called before each frame after the first is stepped (lab scripts paint while recording). */
@@ -189,6 +212,7 @@ export function recordSection(env: RecordEnv) {
     scale: Number(scale.value),
     bpp: Number(quality.value),
     exr: (exr.value || undefined) as RecordOptions['exr'],
+    cycle: env.cycle?.() ?? 1,
   });
   function update() {
     const o = opts(), sim = env.sim(), frames = Math.round(o.seconds * o.fps);
