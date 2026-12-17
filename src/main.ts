@@ -2317,6 +2317,9 @@ async function init() {
   canvas.addEventListener('dblclick', (e) => { if (e.ctrlKey) pan = [0, 0]; });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Shift-drag sizing the brush: where it started, and the size then
+  let sizeFrom: [number, number] | null = null;
+  const SIZED_TOOLS = ['seed', 'erase', 'params', 'smooth', 'push', 'wall', 'unwall'];
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     if (e.pointerType === 'touch') {
@@ -2331,6 +2334,10 @@ async function init() {
       }
     } else if (e.ctrlKey) {
       panFrom = [e.clientX, e.clientY];
+      return;
+    } else if (e.shiftKey && SIZED_TOOLS.includes(s.tool)) {
+      // (Dan: Shift-drag on a painting tool sizes the brush, right bigger, left smaller, its ring where it was pressed)
+      sizeFrom = [e.clientX, s.brushPct];
       return;
     }
     const [x, y] = toGrid(e);
@@ -2391,6 +2398,11 @@ async function init() {
       if (touches.size) panTo(centroid());
       return;
     }
+    if (sizeFrom) {
+      s.brushPct = +Math.min(1000, Math.max(0.05, sizeFrom[1] * Math.exp((e.clientX - sizeFrom[0]) / 120))).toPrecision(3);
+      ui.sync();
+      return;
+    }
     if (panFrom) {
       panTo([e.clientX, e.clientY]);
       return;
@@ -2433,6 +2445,7 @@ async function init() {
     if (e.pointerType === 'touch' && touchPan) { liftTouch(e); return; }
     if (e.pointerType === 'touch') touches.delete(e.pointerId);
     if (panFrom) { panFrom = null; return; }
+    if (sizeFrom) { sizeFrom = null; return; }
     if (winDrag) {
       const d = winDrag, p = picking;
       winDrag = null;

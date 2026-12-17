@@ -551,7 +551,7 @@ const SETTING_HINTS: Partial<Record<keyof Settings, string>> = {
   customSaturation: 'custom palette: colourfulness (0 grey, 1 as is, above 1 more vivid)',
   brightness: 'how bright the view is, every palette (1 = as is): turns it down without touching the exponent or contrast',
   viewMode: 'what the field shows: the reagents, the reagents with painted params outlined, or the painted params alone',
-  brushPct: 'brush radius, a percent of the field\'s width (so the same on screen at any grid size; its size in cells beside it) · [ and ] · drag past the end or type for more: past 100 it covers the whole field',
+  brushPct: 'brush radius, a percent of the field\'s width (so the same on screen at any grid size) · [ and ], the mouse wheel over the field, or Shift-drag on it · drag past the end or type for more: past 100 it covers the whole field',
   strength: 'how much each dab moves the field toward the target: 1 sets it outright, lower builds up gradually (down to 1e-7, for fields with tiny values); negative pushes away from it',
   hardness: 'the brush edge: 1 sharp, 0 soft and fading out',
   brushShape: 'freehand strokes, straight lines, or circles',
