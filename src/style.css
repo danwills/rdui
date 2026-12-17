@@ -114,8 +114,6 @@ h2 {
 .row select { grid-column: 2 / 4; }
 .row output { font: 11px ui-monospace, monospace; text-align: right; color: var(--muted); }
 .row.log .num { width: 52px; justify-self: end; }
-#panel .row.log { grid-template-columns: 76px 1fr 52px auto; }
-.row.log .cells { font: 11px ui-monospace, monospace; color: var(--muted); white-space: nowrap; min-width: 52px; text-align: right; }
 #panel .row.steps { grid-template-columns: 76px 1fr auto 52px; }
 #panel .row.steps .mult { grid-column: auto; width: auto; min-width: 0; font-size: 11px; padding: 1px 2px; }
 .row.steps .num { width: 52px; justify-self: end; }
@@ -334,11 +332,13 @@ header button.narrow span { display: inline-block; transform: scaleX(0.5); margi
 .panel-top header { margin-bottom: 2px; }
 /* tabs that look like tabs (Dan): joined to the line under them, the chosen one open onto the panel below, lit along
    its top; the rest set back (and over the line by a pixel, so the chosen one's missing bottom edge breaks it) */
-.tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 0 0; margin-bottom: -1px; }
+/* (one row always, the tabs sharing it evenly; the chosen one no bolder, so choosing never reflows them (Dan)) */
+.tabs { display: flex; flex-wrap: nowrap; gap: 2px; padding: 6px 0 0; margin-bottom: -1px; }
+.tabs button { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* (brighter than they were, Dan: the inactive tabs a lighter grey on a button's ground, the line round them lifted) */
-.tabs button { padding: 4px 12px 5px; font-size: 12px; border-radius: 7px 7px 0 0; background: var(--btn); color: #a3adbb; border-color: #2f3746; }
+.tabs button { padding: 4px 6px 5px; font-size: 12px; border-radius: 7px 7px 0 0; background: var(--btn); color: #a3adbb; border-color: #2f3746; }
 .tabs button:hover { color: #e3e9f2; background: #222936; }
-.tabs button.active { background: var(--panel); color: var(--accent); border-color: #3a4357; border-bottom-color: var(--panel); box-shadow: inset 0 2px 0 var(--accent); font-weight: 600; }
+.tabs button.active { background: var(--panel); color: var(--accent); border-color: #3a4357; border-bottom-color: var(--panel); box-shadow: inset 0 2px 0 var(--accent); }
 /* (the tab's line is the section's top: no second one under it) */
 .panel-top ~ section { border-top: 0; }
 section > h2 { display: none; }

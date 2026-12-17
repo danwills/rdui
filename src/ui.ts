@@ -262,15 +262,16 @@ export interface RuleContext {
 export interface RuleChoice { id: string; label: string; group: string; rule?: string; sub?: string }
 
 export const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
+  // (in Dan's order: painting, then moving things, then walls, then copying and measuring)
   { id: 'seed', label: 'Seed', key: '1', hint: 'inject the rule\'s seed chemistry · right-drag erases' },
   { id: 'erase', label: 'Erase', key: '2', hint: 'reset reagents to their rest values · right-drag erases everything: painted parameters too (dots, tracks, painted walls) back to their global values' },
   { id: 'params', label: 'Params', key: '3', hint: 'paint the paintable parameters · right-click samples' },
-  { id: 'wall', label: 'Wall', key: '4', hint: 'no-flux barrier · right-drag removes' },
-  { id: 'unwall', label: 'Unwall', key: '8', hint: 'remove walls (e.g. open a door)' },
-  { id: 'smooth', label: 'Smooth', key: '9', hint: 'blur the pattern, rounding off walls and blurring painted params too · right-drag does just walls and painted params · walls thinner than about a sixth of the brush go · strength 0.5 is one full pass a dab, up to 8 at 1' },
   { id: 'push', label: 'Push', key: '0', hint: 'drag across a bubble to send it that way (its momentum set to its content × the rule\'s speed); in a fluid, drag to shove the fluid itself that way (Schrödinger\'s Smoke too, shedding vortices off the brush\'s sides; the line shape launches one vortex pair as wide as the brush instead); on sand, drag to bulldoze it along, piling up ahead · right-drag brakes it · strength up to 1: how far each dab goes; above 1 (up to 10): that many times the speed; negative: the other way · rules with momentum, fluids and sand only' },
+  { id: 'smooth', label: 'Smooth', key: '9', hint: 'blur the pattern, rounding off walls and blurring painted params too · right-drag does just walls and painted params · walls thinner than about a sixth of the brush go · strength 0.5 is one full pass a dab, up to 8 at 1' },
   { id: 'window', label: 'Window', key: 'm', hint: 'press on a window to pick it: its remembered shape shows as an outline where it\'s going. Drag it to move it (it crawls there); drag the round handle at the end of its long side to stretch and turn it, the one on its side to widen it (either with Shift: scale it whole, its aspect kept), the square one at its corner to round or square it; or use the sliders below; its × sends it off. Press on empty sea and drag out to make a new window: the drag its size and angle, the sliders its aspect and squareness (rules with windows only)' },
   { id: 'join', label: 'Join', key: 'j', hint: 'press on a window and drag to another: the wall between them is bridged and they become one window, remembering one shape that holds them both (rules with windows only)' },
+  { id: 'wall', label: 'Wall', key: '4', hint: 'no-flux barrier · right-drag removes' },
+  { id: 'unwall', label: 'Unwall', key: '8', hint: 'remove walls (e.g. open a door)' },
   { id: 'capture', label: 'Capture', key: '5', hint: 'drag a rectangle to capture it as a stamp' },
   { id: 'stamp', label: 'Stamp', key: '6', hint: 'click to place the selected stamp · Q/E rotate · X mirror' },
   { id: 'probe', label: 'Probe', key: '7', hint: 'drag a rectangle to measure it · right-click a probe removes it' },
@@ -598,7 +599,6 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
   function logSlider(label: string, key: 'brushPct', min: number, max: number, limit: number, reset: () => number) {
     const input = el('input', { type: 'range', min: '0', max: '1', step: 'any' });
     const num = el('input', { type: 'text', class: 'num', inputmode: 'decimal' });
-    const cells = el('span', { class: 'cells' });
     const L = Math.log(max / min);
     const put = (v: number) => {
       s[key] = +Math.min(limit, Math.max(min, v)).toPrecision(3);
@@ -622,10 +622,11 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     syncers.push(() => {
       input.value = String(Math.min(1, Math.log(Math.max(min, s[key]) / min) / L));
       if (document.activeElement !== num) num.value = String(s[key]);
+      // (its size in cells in the hover hint, not beside it: there it made the slider tiny (Dan))
       const c = (s[key] / 100) * s.gridSize;
-      cells.textContent = `${c < 10 ? +c.toFixed(1) : Math.round(c)} cells`;
+      row.title = `${SETTING_HINTS[key] ?? label} · now ${c < 10 ? +c.toFixed(1) : Math.round(c)} cells`;
     });
-    const row = el('label', { class: 'row log', title: SETTING_HINTS[key] ?? label }, el('span', {}, titleCase(label)), input, num, cells);
+    const row = el('label', { class: 'row log', title: SETTING_HINTS[key] ?? label }, el('span', {}, titleCase(label)), input, num);
     middleReset(row, () => put(reset()));
     return row;
   }
