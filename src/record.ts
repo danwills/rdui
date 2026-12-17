@@ -19,8 +19,10 @@ export interface RecordOptions {
   scale: number;
   /** Bits per pixel per frame (about 0.1 is light, 0.6 near lossless for these fields). */
   bpp: number;
-  /** Also save each reagent as a sequence of EXRs: 32-bit float or half. */
-  exr?: 'float' | 'half';
+  /** Also save each reagent as a sequence of EXRs: 32-bit float or half; or PNG greys (each reagent over its first frame's range). */
+  exr?: 'float' | 'half' | 'png';
+  /** false: no video, just the frames handed to `beauty` (an image sequence) */
+  video?: boolean;
 }
 
 const CODECS: [string, 'avc' | 'vp9'][] = [['avc1.640034', 'avc'], ['avc1.4d0034', 'avc'], ['avc1.42003e', 'avc'], ['vp09.00.51.08', 'vp9']];
@@ -31,21 +33,23 @@ const CODECS: [string, 'avc' | 'vp9'][] = [['avc1.640034', 'avc'], ['avc1.4d0034
  */
 export async function recordVideo(device: GPUDevice, sim: Simulation, view: () => ViewOptions, o: RecordOptions,
   progress: (done: number, total: number) => void, cancelled: () => boolean, each?: (frame: number, total: number) => void | Promise<void>,
-  state?: (values: Float32Array, frame: number) => Promise<void>): Promise<Blob> {
+  state?: (values: Float32Array, frame: number) => Promise<void>,
+  beauty?: (img: ImageData, frame: number) => Promise<void>): Promise<Blob> {
   const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
   const width = even(sim.width * o.scale), height = even(sim.height * o.scale);
   const total = Math.max(1, Math.round(o.seconds * o.fps));
   const bitrate = Math.round(Math.min(80e6, Math.max(5e5, o.bpp * width * height * o.fps)));
   let chosen: [string, 'avc' | 'vp9'] | null = null;
-  for (const c of CODECS) {
+  const video = o.video !== false;
+  for (const c of video ? CODECS : []) {
     const sup = await VideoEncoder.isConfigSupported({ codec: c[0], width, height, bitrate, framerate: o.fps }).catch(() => null);
     if (sup?.supported) { chosen = c; break; }
   }
-  if (!chosen) throw new Error(`this browser can't encode ${width}×${height} video (no H.264 or VP9 encoder for that size)`);
-  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: chosen[1], width, height, frameRate: o.fps }, fastStart: 'in-memory' });
+  if (video && !chosen) throw new Error(`this browser can't encode ${width}×${height} video (no H.264 or VP9 encoder for that size)`);
+  const muxer = chosen ? new Muxer({ target: new ArrayBufferTarget(), video: { codec: chosen[1], width, height, frameRate: o.fps }, fastStart: 'in-memory' }) : null;
   let failure: unknown = null;
-  const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => (failure = e) });
-  encoder.configure({ codec: chosen[0], width, height, bitrate, framerate: o.fps, latencyMode: 'quality' });
+  const encoder = chosen ? new VideoEncoder({ output: (chunk, meta) => muxer!.addVideoChunk(chunk, meta), error: (e) => (failure = e) }) : null;
+  encoder?.configure({ codec: chosen![0], width, height, bitrate, framerate: o.fps, latencyMode: 'quality' });
 
   // each frame is rendered into a texture and read back (a WebGPU OffscreenCanvas's transferToImageBitmap
   // gave black frames), in the format the render pipeline draws in (the canvas's preferred one)
@@ -72,27 +76,59 @@ export async function recordVideo(device: GPUDevice, sim: Simulation, view: () =
         field = state(values, i);
       }
       await readback.mapAsync(GPUMapMode.READ);
-      const frame = new VideoFrame(new Uint8Array(readback.getMappedRange()), {
-        format: format === 'bgra8unorm' ? 'BGRX' : 'RGBX', codedWidth: width, codedHeight: height,
-        layout: [{ offset: 0, stride }], timestamp: Math.round(i * us), duration: Math.round(us),
-      });
+      const px = new Uint8Array(readback.getMappedRange());
+      const still = beauty ? beauty(toImage(px, width, height, stride, format), i) : undefined;
+      if (encoder) {
+        const frame = new VideoFrame(px, {
+          format: format === 'bgra8unorm' ? 'BGRX' : 'RGBX', codedWidth: width, codedHeight: height,
+          layout: [{ offset: 0, stride }], timestamp: Math.round(i * us), duration: Math.round(us),
+        });
+        encoder.encode(frame, { keyFrame: i % Math.max(1, Math.round(o.fps * 2)) === 0 });
+        frame.close();
+      }
       readback.unmap();
-      encoder.encode(frame, { keyFrame: i % Math.max(1, Math.round(o.fps * 2)) === 0 });
-      frame.close();
       await field;
-      while (encoder.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 4));
+      await still;
+      while (encoder && encoder.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 4));
       progress(i + 1, total);
     }
-    await encoder.flush();
+    await encoder?.flush();
     if (failure) throw failure;
   } finally {
-    if (encoder.state !== 'closed') encoder.close();
+    if (encoder && encoder.state !== 'closed') encoder.close();
     target.destroy();
     readback.destroy();
     fieldBack?.destroy();
   }
+  if (!muxer) return new Blob([]);
   muxer.finalize();
   return new Blob([muxer.target.buffer], { type: 'video/mp4' });
+}
+
+/** Read-back pixels (rows `stride` bytes apart, in the canvas's format) as ImageData, opaque. */
+function toImage(src: Uint8Array, width: number, height: number, stride: number, format: GPUTextureFormat) {
+  const img = new ImageData(width, height), bgra = format === 'bgra8unorm';
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const s = y * stride + x * 4, d = (y * width + x) * 4;
+    img.data[d] = src[s + (bgra ? 2 : 0)]; img.data[d + 1] = src[s + 1]; img.data[d + 2] = src[s + (bgra ? 0 : 2)]; img.data[d + 3] = 255;
+  }
+  return img;
+}
+
+async function pngOf(img: ImageData) {
+  const c = new OffscreenCanvas(img.width, img.height);
+  c.getContext('2d')!.putImageData(img, 0, 0);
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+}
+
+/** A reagent's values as a grey PNG, lo black to hi white. */
+function greyPng(v: Float32Array, width: number, height: number, lo: number, hi: number) {
+  const img = new ImageData(width, height), k = hi > lo ? 255 / (hi - lo) : 0;
+  for (let c = 0; c < v.length; c++) {
+    const g = Math.max(0, Math.min(255, Math.round((v[c] - lo) * k)));
+    img.data[c * 4] = img.data[c * 4 + 1] = img.data[c * 4 + 2] = g; img.data[c * 4 + 3] = 255;
+  }
+  return pngOf(img);
 }
 
 export interface RecordEnv {
@@ -124,14 +160,11 @@ export function recordSection(env: RecordEnv) {
   scale.value = '1';
   const quality = el('select', {}, ...[[0.1, 'light'], [0.25, 'good'], [0.6, 'high']].map(([v, t]) => el('option', { value: String(v) }, String(t))));
   quality.value = '0.6';
-  const exr = el('select', { title: 'also save every reagent, each frame, as its own image sequence of the raw values (OpenEXR, one channel Y, no palette): into a folder you pick, or as a zip where the browser can\'t write folders' },
-    ...[['float', 'float 32'], ['half', 'half 16']].map(([v, t]) => el('option', { value: v }, t)));
-  const exrBox = el('input', { type: 'checkbox' });
-  const exrRow = el('label', { class: 'check', title: exr.title }, exrBox, 'Reagents As EXR Sequences');
-  const exrDepth = el('label', { class: 'row' }, el('span', {}, 'EXR depth'), exr);
-  exr.value = 'float';
-  exrDepth.style.display = 'none';
-  exrBox.addEventListener('change', () => { exrDepth.style.display = exrBox.checked ? '' : 'none'; update(); });
+  // (every reagent too, each its own image (or sequence): EXR's raw values, or PNG greys (Dan))
+  const exr = el('select', { title: 'also save every reagent, each frame, as its own image (sequence), with the video, the image or the image sequence: the raw values as OpenEXR (one channel Y, no palette), or grey PNGs (each reagent black to white over its range in the first frame); into a folder you pick, or as a zip where the browser can\'t write folders' },
+    ...[['', 'no'], ['png', 'PNG greys'], ['float', 'EXR float 32'], ['half', 'EXR half 16']].map(([v, t]) => el('option', { value: v }, t)));
+  exr.value = '';
+  const exrRow = el('label', { class: 'row', title: exr.title }, el('span', {}, 'Reagents'), exr);
   const row = (label: string, input: HTMLElement, hint = '') => el('label', { class: 'row' }, el('span', {}, label), input, el('output', {}, hint));
   const stepsOut = el('output');
   const stepsRow = el('label', { class: 'row' }, el('span', {}, 'Steps/Frame'), steps, stepsOut);
@@ -155,7 +188,7 @@ export function recordSection(env: RecordEnv) {
     stepsPerFrame: Math.max(1, Math.round(Number(steps.value) || env.stepsPerFrame())),
     scale: Number(scale.value),
     bpp: Number(quality.value),
-    exr: exrBox.checked ? (exr.value as 'float' | 'half') : undefined,
+    exr: (exr.value || undefined) as RecordOptions['exr'],
   });
   function update() {
     const o = opts(), sim = env.sim(), frames = Math.round(o.seconds * o.fps);
@@ -165,7 +198,7 @@ export function recordSection(env: RecordEnv) {
     info.textContent = `${frames} frames of ${w}×${h}: ${(frames * o.stepsPerFrame).toLocaleString()} sim steps, about ${((o.bpp * w * h * o.fps * o.seconds) / 8e6).toFixed(1)} MB`;
     if (o.exr) {
       const n = env.reagents().length;
-      info.textContent += `; and ${n} EXR sequences of ${sim.width}×${sim.height}, at most ${((frames * n * sim.width * sim.height * (o.exr === 'half' ? 2 : 4)) / 1e6).toFixed(0)} MB before compression`;
+      info.textContent += `; and ${n} ${o.exr === 'png' ? 'PNG' : 'EXR'} sequences of ${sim.width}×${sim.height}${o.exr === 'png' ? '' : `, at most ${((frames * n * sim.width * sim.height * (o.exr === 'half' ? 2 : 4)) / 1e6).toFixed(0)} MB before compression`}`;
     }
   }
   for (const s of [scale, quality, exr]) s.addEventListener('change', update);
@@ -220,15 +253,8 @@ export function recordSection(env: RecordEnv) {
       // (the folder is asked for first, while the click still counts as one)
       const sink = o.exr ? await exrSink(stem) : null;
       const sim = env.sim(), names = env.reagents().map((r) => r.replace(/[^\w.-]+/g, '_'));
-      const S4 = sim.layout.S * 4, cells = sim.width * sim.height, digits = Math.max(4, String(Math.round(o.seconds * o.fps)).length);
-      const saveState = sink ? async (values: Float32Array, frame: number) => {
-        const num = String(frame + 1).padStart(digits, '0');
-        await Promise.all(names.map(async (r, k) => {
-          const img = new Float32Array(cells);
-          for (let c = 0; c < cells; c++) img[c] = values[c * S4 + k];
-          await sink.write(r, `${r}.${num}.exr`, await encodeEXR(sim.width, sim.height, img, o.exr === 'half'));
-        }));
-      } : undefined;
+      const digits = Math.max(4, String(Math.round(o.seconds * o.fps)).length);
+      const saveState = sink && o.exr ? reagentSaver(sink, sim, names, o.exr, digits) : undefined;
       let frames = 0;
       const blob = await recordVideo(env.device, sim, env.view, o, (d, n) => {
         frames = d;
@@ -244,9 +270,9 @@ export function recordSection(env: RecordEnv) {
         width: even(sim.width * o.scale), height: even(sim.height * o.scale), size: blob.size, exr: sink?.where,
       });
       status.textContent = `${stop ? 'Stopped early: saved' : 'Saved'} ${(blob.size / 1e6).toFixed(1)} MB in ${((performance.now() - t0) / 1000).toFixed(0)} s`
-        + `${kept ? ' (and kept: Old Recordings)' : ''}.` + (sink ? ` The EXRs are in ${sink.where}${zipped ? ` (${(zipped / 1e6).toFixed(1)} MB)` : ''}.` : '');
+        + `${kept ? ' (and kept: Old Recordings)' : ''}.` + (sink ? ` The reagent images are in ${sink.where}${zipped ? ` (${(zipped / 1e6).toFixed(1)} MB)` : ''}.` : '');
     } catch (e) {
-      status.textContent = e instanceof DOMException && e.name === 'AbortError' ? 'Not recorded: no folder was picked for the EXRs.'
+      status.textContent = e instanceof DOMException && e.name === 'AbortError' ? 'Not recorded: no folder was picked for the reagent images.'
         : `Couldn't record: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
       env.hold(false);
@@ -255,10 +281,80 @@ export function recordSection(env: RecordEnv) {
       bar.style.display = 'none';
     }
   }
+  /** Each reagent of a field read back, as its own image: EXR raw, or PNG greys over the first frame's range (so a
+   *  sequence doesn't flicker), into `dir/<reagent>/<reagent>.<num>.ext` */
+  function reagentSaver(sink: { write(dir: string, file: string, data: Uint8Array): Promise<void> }, sim: Simulation, names: string[], kind: 'float' | 'half' | 'png', digits: number, single = false) {
+    const S4 = sim.layout.S * 4, cells = sim.width * sim.height;
+    const range: [number, number][] = [];
+    return async (values: Float32Array, frame: number) => {
+      const num = single ? '' : `.${String(frame + 1).padStart(digits, '0')}`;
+      await Promise.all(names.map(async (r, k) => {
+        const img = new Float32Array(cells);
+        for (let c = 0; c < cells; c++) img[c] = values[c * S4 + k];
+        if (kind !== 'png') return sink.write(r, `${r}${num}.exr`, await encodeEXR(sim.width, sim.height, img, kind === 'half'));
+        if (!range[k]) {
+          let lo = Infinity, hi = -Infinity;
+          for (const v of img) if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+          const pad = (hi - lo) * 0.05 || 1;
+          range[k] = Number.isFinite(lo) ? [lo - (single ? 0 : pad), hi + (single ? 0 : pad)] : [0, 1];
+        }
+        await sink.write(r, `${r}${num}.png`, await greyPng(img, sim.width, sim.height, ...range[k]));
+      }));
+    };
+  }
+
+  // 📷 the picture as the view shows it (the size setting's multiple of the grid), as a PNG, and each reagent too if
+  // asked (Dan); ▤ a sequence of them, stepped as the video is, no video
+  let busy = false;
+  async function stillOrSequence(sequence: boolean) {
+    if (running || busy) { if (sequence && busy) stop = true; return; }
+    busy = true; stop = false;
+    const o = { ...opts(), video: false };
+    if (!sequence) { o.seconds = 1; o.fps = 1; }
+    const stem = `rdui-${env.name().replace(/[^\w.-]+/g, '_')}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`;
+    const t0 = performance.now();
+    if (sequence) { seq.textContent = '■ Stop'; bar.style.display = ''; bar.value = 0; }
+    status.textContent = '';
+    env.hold(true);
+    try {
+      // (one picture with no reagents: just the PNG downloaded; else a folder, or a zip)
+      const sink = sequence || o.exr ? await exrSink(stem) : null;
+      const sim = env.sim(), names = env.reagents().map((r) => r.replace(/[^\w.-]+/g, '_'));
+      const total = Math.max(1, Math.round(o.seconds * o.fps)), digits = Math.max(4, String(total).length);
+      let png: Uint8Array | null = null, frames = 0;
+      const beauty = async (img: ImageData, i: number) => {
+        const b = await pngOf(img);
+        if (!sink) png = b;
+        else await sink.write('beauty', sequence ? `beauty.${String(i + 1).padStart(digits, '0')}.png` : 'beauty.png', b);
+      };
+      await recordVideo(env.device, sim, env.view, o, (d, n) => {
+        frames = d;
+        if (!sequence) return;
+        bar.value = d / n;
+        const left = ((performance.now() - t0) / d) * (n - d) / 1000;
+        status.textContent = `frame ${d} of ${n}${d < n ? ` · about ${left < 90 ? `${Math.ceil(left)} s` : `${Math.ceil(left / 60)} min`} left` : ''}`;
+      }, () => stop, sequence ? env.eachFrame : undefined, sink && o.exr ? reagentSaver(sink, sim, names, o.exr, digits, !sequence) : undefined, beauty);
+      if (png) download(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }), `${stem}.png`);
+      const zipped = sink ? await sink.finish() : 0;
+      status.textContent = sequence
+        ? `${stop ? 'Stopped early: saved' : 'Saved'} ${frames} frames${o.exr ? ' and the reagents' : ''} in ${((performance.now() - t0) / 1000).toFixed(0)} s, in ${sink!.where}${zipped ? ` (${(zipped / 1e6).toFixed(1)} MB)` : ''}.`
+        : `Saved the image${o.exr ? ` and the reagents, in ${sink!.where}` : ''}.`;
+    } catch (e) {
+      status.textContent = e instanceof DOMException && e.name === 'AbortError' ? 'Not saved: no folder was picked.'
+        : `Couldn't save: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      env.hold(false);
+      busy = false;
+      seq.textContent = '▤ Image Sequence';
+      bar.style.display = 'none';
+    }
+  }
+  const shot = button('📷 Save Image', () => void stillOrSequence(false), 'save the picture as the view shows it, as a PNG (at the size above: a multiple of the grid); with Reagents set, each reagent too, all in a folder you pick (or a zip)');
+  const seq = button('▤ Image Sequence', () => void stillOrSequence(true), 'as Record, but each frame saved as a numbered PNG rather than a video (the seconds, frame rate, steps and size above), with each reagent too if Reagents is set: into a folder you pick (or a zip)');
   update();
   const node = section('Record',
     row('seconds', secs), row('frame rate', fps, 'fps'), stepsRow, row('size', scale), row('quality', quality),
-    exrRow, exrDepth, info, el('div', { class: 'buttons' }, go,
+    exrRow, info, el('div', { class: 'buttons' }, go, seq, shot,
       button('Old Recordings', () => void openRecordings(), 'watch, save again or delete the recordings kept in this browser, or play a video file from disk')), bar, status);
   return { node, update };
 }

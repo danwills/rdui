@@ -99,7 +99,7 @@ const STEPS: Step[] = [
     text: 'The painting tools, each with a key: Seed 1, Erase 2, paint parameters 3, Wall 4, Capture and Stamp 5 and 6 to copy pieces around, Probe 7 to measure, Smooth 9, Push 0 to shove moving things. Brush size: [ ] or the mouse wheel over the field. ↶ ↷ here undo and redo (Ctrl+Z, Ctrl+Shift+Z) any change: a roll, a rule picked, a slider, a stroke.',
     go: (h) => h.showTab('Tool') },
   { at: () => tab('Rec'), title: 'Rec tab',
-    text: 'Save the whole field to open later, save it as a scene, or record a video of the view (EXR sequences too, for compositing).',
+    text: 'Save the whole field to open later, save it as a scene, or record a video of the view, save an image of it (📷) or an image sequence (▤), with every reagent as its own image too (PNG greys, or EXR for compositing).',
     go: (h) => h.showTab('Record') },
   { at: () => q('.guide-link'), title: 'That\'s the tour',
     text: 'The guide (📖) has the rest: every tool, the keys, phones, and the window rules. 🧭 runs this again any time, and 🖼️ shows a gallery of patterns. When you press Done, what you had comes back, just as it was. Have fun growing things!',
