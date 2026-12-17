@@ -67,6 +67,9 @@ html, body {
   background: var(--panel);
   border-left: 1px solid var(--line);
   overflow-y: auto;
+  /* (room kept for the scrollbar whether it shows or not, so the panel's content never narrows and widens as it comes
+     and goes (Dan)) */
+  scrollbar-gutter: stable;
   padding: 12px 14px 20px;
 }
 
