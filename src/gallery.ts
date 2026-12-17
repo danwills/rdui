@@ -174,9 +174,9 @@ export function startGallery(host: GalleryHost) {
   const title = el('h3', {}), text = el('p', {}), left = el('span', { class: 'gallery-left' });
   const mk = (label: string, tip: string) => el('button', { title: tip }, label);
   const prev = mk('⏮', 'the one before'), pause = mk('⏸', 'stay on this one (the clock stops)'), next = mk('⏭', 'the next one'),
-    fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide all of this, just the pattern (Esc or Back brings it back)'), blurb = mk('ℹ', 'hide the description (just the title and buttons)'), which = mk('best', 'playing the best; press for all: every rule and scene, shuffled, a minute each'), close = mk('✕', 'end the gallery (Esc)'),
+    fill = mk('⛶', 'the panel back (or the field filling the screen again)'), fold = mk('▾', 'hide all of this, just the pattern (Esc or Back brings it back)'), blurb = mk('ℹ', 'hide the description (just the title and buttons)'), which = mk('best', 'playing the best; press for all: every rule and scene, shuffled, a minute each'), close = mk('✕', 'end the gallery, back to what was running before (Esc)'), stay = mk('📌', 'end the gallery here, keeping this pattern to explore'),
     colours = mk('🎨', 'new colours, fitted to what\'s on screen');
-  const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, which, prev, pause, next, colours, blurb, fold, fill, close));
+  const card = el('div', { class: 'gallery-card', role: 'region', 'aria-live': 'polite' }, title, text, el('div', { class: 'tour-nav' }, left, which, prev, pause, next, colours, blurb, fold, fill, stay, close));
   document.body.append(card);
   // everything as it was (rule, field, settings) kept to put back after
   const kept = host.keep().catch(() => null);
@@ -199,8 +199,11 @@ export function startGallery(host: GalleryHost) {
     left.textContent = `${i + 1} / ${list.length} · loading…`;
     // (the same rule again, as with the box after plain Gray-Scott: started over, so it's a fresh field)
     // (after any load still going: skipped on while one loaded, the card moved on but the slower load landed last)
+    // (in all, the pattern already running is the first, left as it is rather than started over (Dan))
+    const here = sh === runningFirst;
+    runningFirst = null;
     loading = loading.then(async () => {
-      if (list[i] !== sh) return;
+      if (list[i] !== sh || here) return;
       await host.useRule(sh.id);
       if (sh.size && list[i] === sh) await host.useSize(sh.size);
       if (sh.steps && list[i] === sh) host.steps(sh.steps);
@@ -224,12 +227,20 @@ export function startGallery(host: GalleryHost) {
     if (e.key === 'Escape' && card.classList.contains('gone')) { e.stopPropagation(); unhide(); }
     else if (e.key === 'Escape' && !hidden()) { e.stopPropagation(); end(); }
   };
-  const end = () => {
+  // (keepHere: ended on the pattern showing, the field and all left as they are, to explore further (Dan))
+  const end = (keepHere = false) => {
     clearInterval(tick); stop(); removeEventListener('keydown', key, true); removeEventListener('popstate', onPop); card.remove(); ending = null;
     host.onTrouble(null);
-    // (the panel back, if it's hidden)
+    // (the panel back, if it's hidden: by stepping Back out of the fill view, which takes the link back to the rule
+    // before; kept on the one showing when staying here)
+    const link = location.hash;
+    if (keepHere) {
+      const fix = () => history.replaceState(history.state, '', link);
+      addEventListener('popstate', fix, { once: true });
+      setTimeout(() => removeEventListener('popstate', fix), 1500);
+    }
     if (hidden()) host.toggleUI();
-    void loading.then(() => kept).then((back) => back?.()).catch(() => undefined);
+    if (!keepHere) void loading.then(() => kept).then((back) => back?.()).catch(() => undefined);
   };
   ending = end;
   prev.onclick = () => show(i - 1);
@@ -252,6 +263,14 @@ export function startGallery(host: GalleryHost) {
   };
   which.onclick = () => { setMode(list === SHOWS); show(0); };
   try { if (localStorage.getItem(MODE_KEY) === '1') setMode(true); } catch { /* storage blocked: the best */ }
+  // (all: started from the pattern running now, when it's one of them (Dan))
+  let runningFirst: Show | null = null;
+  if (list !== SHOWS) {
+    const id = decodeURIComponent(/rule=([^&]*)/.exec(location.hash)?.[1] ?? '');
+    const at = list.findIndex((x) => x.id === id);
+    if (at > 0) list.unshift(...list.splice(at, 1));
+    if (at >= 0) runningFirst = list[0];
+  }
   // (Dan: the colour randomising button here too)
   colours.onclick = () => host.fitColours();
   // ▾: the card away altogether, just the pattern (Dan); Esc, or Back (a history entry for it, so a phone's back
@@ -269,7 +288,8 @@ export function startGallery(host: GalleryHost) {
   };
   blurb.onclick = () => setBlurb(card.classList.contains('folded'));
   try { if (localStorage.getItem(BLURB_KEY) === '0') setBlurb(false); } catch { /* shown */ }
-  close.onclick = end;
+  close.onclick = () => end();
+  stay.onclick = () => end(true);
   addEventListener('keydown', key, true);
   // (Dan: full screen, the panel back with ⛶)
   if (!hidden()) host.toggleUI('fill');
