@@ -1217,7 +1217,8 @@ async function init() {
     try {
       if (id.startsWith('scene:')) {
         const sc = SCENES.find((x) => x.id === id.slice(6));
-        if (sc) await loadScene(id, sc.scene);
+        // (unticked 'rules set res': at the field's size, as a rule is (Dan: ⟲ on Mud cracks took 1024 back to 256))
+        if (sc) await loadScene(id, sc.scene, s.ruleSize ? undefined : { width: sim.width, height: sim.height });
       } else if (id.startsWith('builtin:') || id.startsWith('find:')) {
         const r = clone(id.startsWith('find:') ? FUZZ_FINDS.find((f) => f.id === id.slice(5))!.rule : BUILTIN_RULES[Number(id.slice(8))]);
         await applyRule(r, { field: 'initial', id, globals: defaultGlobals(r), size: s.ruleSize ? r.size : undefined });
