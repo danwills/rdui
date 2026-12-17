@@ -1201,7 +1201,10 @@ async function init() {
     }
     // a rule with just one scene opens as that scene (most only start properly as their scene sets them up)
     const only = id.startsWith('builtin:') ? SCENES.filter((x) => x.scene.rule === id) : [];
-    if (only.length === 1) id = `scene:${only[0].id}`;
+    // (and one with several, when its own start is nothing but plain fills: as its first scene, rather than blank (Dan:
+    // Phase-field Bubbles 2 started black))
+    const plain = (r: RuleDef) => r.initial.every((o) => o.shape.type === 'everywhere' && o.fill.type === 'constant');
+    if (only.length === 1 || (only.length > 1 && plain(BUILTIN_RULES[Number(id.slice(8))]))) id = `scene:${only[0].id}`;
     await checkpoint(true);
     const done = loading(ruleChoices().find((c) => c.id === id)?.label);
     try {
