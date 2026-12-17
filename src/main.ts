@@ -176,6 +176,9 @@ async function init() {
       if (typeof b.radius === 'number' && b.brushPct === undefined) b.brushPct = pct(b.radius);
       delete b.radius;
     }
+    // (a tool's brush left huge by the Gallery before it put them back (Dan: radius like 718): back to the default)
+    for (const b of Object.values(o.toolBrush ?? {}) as { brushPct?: number }[]) if ((b.brushPct ?? 0) > 300) b.brushPct = defaultSettings().brushPct;
+    if ((o.brushPct ?? 0) > 300) o.brushPct = defaultSettings().brushPct;
   }
   const sessionSettings = () => {
     const { running: _, ...rest } = s;
@@ -1489,9 +1492,15 @@ async function init() {
     keep: async () => {
       const c = snapshot();
       await withField(c);
+      // (and the tools and brushes as they were: the Gallery's 1000% erase, kept by the Erase tool, had come back after it
+      // as a huge brush (Dan: heaps of things load with a radius like 718))
+      const tools = structuredClone({ tool: s.tool, toolBrush: s.toolBrush, brushPct: s.brushPct, strength: s.strength, hardness: s.hardness, brushShape: s.brushShape, wallsFeed: s.wallsFeed, customStyle: s.customStyle });
       return async () => {
         undoing = true;
         try { await applyCheckpoint(c); } finally { undoing = false; }
+        Object.assign(s, structuredClone(tools));
+        brushTool = s.tool;
+        ui.sync();
       };
     },
     diceWith: (o: Partial<DiceOptions>) => void rollDice({ ...diceOptions(), ...o }),
