@@ -308,6 +308,9 @@ async function init() {
     s.running = wasRunning;
     const shown = Math.min(s.afapFps, hz);
     const target = 0.95 * (1000 / shown);
+    // (a frame keeping up with the screen meets the target, though it can't come in under 95% of the screen's own
+    // frame: from 1 step a frame (after "show every step") every try read as too slow and AFAP never climbed (Dan))
+    const meets = (T: number) => T < Math.max(target, 1.15 * (1000 / hz));
     // a frame's time (ms) and steps at steps/frame n
     const measure = async (n: number) => {
       s.stepsPerFrame = n;
@@ -342,9 +345,9 @@ async function init() {
           if (c > 1e-4) next = Math.max(target - (m.T - c * m.a), 0.5 * target) / c;
           // the time didn't grow with the steps (held by the screen's rate or the overhead): more if there's room,
           // else the more of the two and done
-          else if (m.T < target) next = Math.max(n, prev.n) * 2;
+          else if (meets(m.T)) next = Math.max(n, prev.n) * 2;
           else { n = Math.max(n, prev.n); break; }
-        } else next = m.T < target ? n * Math.min(2, Math.max(1.25, target / m.T)) : n / 2;
+        } else next = meets(m.T) ? Math.max(n + cycle, n * Math.min(2, Math.max(1.25, target / m.T))) : n / 2;
         // (no more than 2× or a quarter at a go, and a step up taken a little short of the line's crossing: it creeps up
         // from below rather than overshooting (Dan: it looked like it could go heaps faster, then went back); 8× had let
         // a try run several times too many steps for most of a second)
