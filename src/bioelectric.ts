@@ -10,24 +10,25 @@
  * - electrodiffusion through the junctions (its electroflux, linearised): a charged morphogen drifting down the
  *   voltage gradient (Levin's serotonin and left-right asymmetry);
  * - Morris–Lecar membranes (its vg_morrislecar): excitable cells, voltage waves running cell to cell.
- * The cells: X, Y fixed ramps across the field (cells × cells), row floor(Y), column floor(X + ½·(row mod 2)).
+ * The cells: bricks cs pixels across (from each pixel's own position, no reagents), rows offset by half a brick.
  */
 import type { Overlay, RuleDef } from './rule';
 
-const CELLS = 32;
 const DIRS = ['east', 'west', 'north', 'south'] as const;
-/** X, Y ramps: cell coordinates (so a cell is the same share of the field at any size) */
-const GRID: Overlay[] = [
-  { chem: 'X', op: 'overwrite', fill: { type: 'ramp', from: 0, to: CELLS - 1e-3, axis: 'x' }, shape: { type: 'everywhere' } },
-  { chem: 'Y', op: 'overwrite', fill: { type: 'ramp', from: 0, to: CELLS - 1e-3, axis: 'y' }, shape: { type: 'everywhere' } },
-];
+const STEP: Record<string, [number, number]> = { east: [1, 0], west: [-1, 0], north: [0, -1], south: [0, 1] };
+/** The cell a pixel (px, py) is in: rows cs pixels tall, each row's bricks shifted half a brick from the last's. A fixed
+ *  size in pixels (Dan: at 512 the 1/32-of-the-field cells were too big to stay mixed), from the pixel's own position. */
+const brickRow = (py: string) => `floor(${py}/cs)`;
+const brickCol = (px: string, py: string) => `floor((${px} + 0.5*cs*fmod(floor(${py}/cs), 2.0))/cs)`;
 /** Per neighbour: same (1 inside this cell, 0 across a membrane) and gate (how open the junction is, from the voltage
- *  difference); then the cell's own row and column. */
-const CELL_LINES = `float row = floor(Y);
-float col = floor(X + 0.5*fmod(row, 2.0));
-${DIRS.map((d) => `float same_${d} = step(abs(floor(${d}_Y) - row) + abs(floor(${d}_X + 0.5*fmod(floor(${d}_Y), 2.0)) - col), 0.5);
-float gate_${d} = gmin + (1.0 - gmin)*(1.0/(1.0 + exp((V - ${d}_V - vth)/vg)) - 1.0/(1.0 + exp((V - ${d}_V + vth)/vg)));`).join('\n')}
-float edge = 4.0 - same_east - same_west - same_north - same_south;`;
+ *  difference). */
+const CELL_LINES = `float px = get_global_id(0);
+float py = get_global_id(1);
+float row = ${brickRow('py')};
+float col = ${brickCol('px', 'py')};
+${DIRS.map((d) => { const [dx, dy] = STEP[d], X = `(px + ${dx}.0)`, Y = `(py + ${dy}.0)`;
+    return `float same_${d} = step(abs(${brickRow(Y)} - row) + abs(${brickCol(X, Y)} - col), 0.5);
+float gate_${d} = gmin + (1.0 - gmin)*(1.0/(1.0 + exp((V - ${d}_V - vth)/vg)) - 1.0/(1.0 + exp((V - ${d}_V + vth)/vg)));`; }).join('\n')}`;
 /** q's spread: fast inside a cell (Dc), through the junctions (gj × gate) across membranes; with z, drift down V's
  *  difference too (electrodiffusion: a cation flows toward the lower voltage, z/VT per mV) */
 const spread = (q: string, gj: string, drift?: string, gated = true) => DIRS.map((d) =>
@@ -38,6 +39,7 @@ const GATE_PARAMS = [
   { name: 'vth', value: 20, min: 1, max: 200 },
   { name: 'vg', value: 4, min: 0.5, max: 20 },
   { name: 'gmin', value: 0.02, min: 0, max: 1 },
+  { name: 'cs', value: 8, min: 3, max: 32 },
 ];
 const GATE_HINTS: Record<string, string> = {
   Dc: 'How fast things spread inside a cell (well mixed: as high as it goes)',
@@ -45,10 +47,10 @@ const GATE_HINTS: Record<string, string> = {
   vth: 'The voltage difference (mV) at which gap junctions close: neighbours more unlike than this seal off from each other. Raise it far to leave them all open',
   vg: 'How sharply the junctions close around vth (mV)',
   gmin: 'How open a closed junction still is',
+  cs: 'How big the cells are (pixels): smaller, finer and smoother',
 };
 // (cell walls shown faintly: the custom palette's edge term)
 const base = {
-  fixed: ['X', 'Y'],
   laplacian: 'stencil' as const,
   size: { width: 256, height: 256 },
 };
@@ -62,7 +64,7 @@ export const BIO_MEMORY: RuleDef = {
     + 'neighbours, but close when their voltages differ by more than vth, so a depolarised cell beside resting ones seals itself off '
     + 'and the pattern holds: a bioelectric memory, as the planarian two-head pattern is. Paint depolarised cells with Seed (Erase '
     + 'rests them). Raise vth past ~60 to leave the junctions open: the depolarised state then invades and the pattern is lost.',
-  reagents: ['V', 'X', 'Y'],
+  reagents: ['V'],
   params: [
     { name: 'timestep', value: 1, min: 0, max: 1 },
     ...GATE_PARAMS,
@@ -74,21 +76,18 @@ export const BIO_MEMORY: RuleDef = {
   paramHints: { ...GATE_HINTS, Vr: 'The resting voltage (mV)', Vd: 'The depolarised voltage (mV)', Vt: 'The threshold between them (mV): nearer Vr, the depolarised state spreads more easily', rate: 'How fast a membrane settles to one of its two voltages' },
   paintable: ['vth'],
   formula: `${CELL_LINES}
-delta_V = -rate*(V - Vr)*(V - Vt)*(V - Vd) + ${spread('V', 'gj')};
-delta_X = 0.0;
-delta_Y = 0.0;`,
-  rest: [-70, 0, 0],
-  seed: [-10, null, null],
-  seedNoise: [0, 0, 0],
+delta_V = -rate*(V - Vr)*(V - Vt)*(V - Vd) + ${spread('V', 'gj')};`,
+  rest: [-70],
+  seed: [-10],
+  seedNoise: [0],
   initial: [
-    ...GRID,
     { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -70 }, shape: { type: 'everywhere' } },
     // (a face: two eyes and a mouth, as Levin's tadpole face pre-pattern)
     { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.33, cy: 0.35, r: 0.08 } },
     { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.67, cy: 0.35, r: 0.08 } },
     { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'rectangle', x0: 0.3, y0: 0.65, x1: 0.7, y1: 0.73 } },
   ],
-  view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 20, customOff: ['X', 'Y'] },
+  view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 20 },
 };
 
 /** Vmem and morphogens in a loop (BETSE's ligand-gated channels, Hill functions): a short-range morphogen opening a
@@ -103,7 +102,7 @@ export const BIO_PREPATTERN: RuleDef = {
     + 'voltage, so it stays in its patch; h passes freely and reaches further, holding other patches off. Out of a noisy start '
     + 'the tissue sorts itself into depolarised cells and small clusters held apart, as lateral inhibition spaces bristles: a '
     + 'bioelectric pre-pattern. Seed depolarises cells (the pattern makes room round them); vth for how readily m is held in.',
-  reagents: ['V', 'm', 'h', 'X', 'Y'],
+  reagents: ['V', 'm', 'h'],
   params: [
     { name: 'timestep', value: 1, min: 0, max: 1 },
     ...GATE_PARAMS.map((p) => (p.name === 'gj' ? { ...p, value: 0.005 } : p)),
@@ -127,19 +126,16 @@ float on = 0.25 + 0.75*smoothstep(-60.0, -30.0, V);
 float am = m*m/(Km*Km + m*m);
 delta_V = gL*(-70.0 - V) + gNa*am*(30.0 - V) + ${spread('V', 'gj')};
 delta_m = rate*(on*m*m/(max(h, 0.01)*(1.0 + sat*m*m)) - m + basal) + ${spread('m', 'gj')};
-delta_h = rate*(m*m - nu*h) + ${spread('h', 'gj_h', undefined, false)};
-delta_X = 0.0;
-delta_Y = 0.0;`,
-  rest: [-70, 0, 0, 0, 0],
-  seed: [-10, 3, null, null, null],
-  seedNoise: [0, 0, 0, 0, 0],
+delta_h = rate*(m*m - nu*h) + ${spread('h', 'gj_h', undefined, false)};`,
+  rest: [-70, 0, 0],
+  seed: [-10, 3, null],
+  seedNoise: [0, 0, 0],
   initial: [
-    ...GRID,
     { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -70 }, shape: { type: 'everywhere' } },
     { chem: 'm', op: 'overwrite', fill: { type: 'white_noise', low: 0.5, high: 1.5 }, shape: { type: 'everywhere' } },
     { chem: 'h', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
   ],
-  view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 20, customOff: ['X', 'Y'] },
+  view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 20 },
 };
 
 /** A charged morphogen through the junctions, drifting down the voltage gradient (BETSE's electrodiffusion; Levin's
@@ -152,7 +148,7 @@ export const BIO_ELECTROPHORESIS: RuleDef = {
     + 'difference (electrodiffusion, as a cation does: toward the more negative side). Started even, m gathers where the cells are '
     + 'most negative, about 10× as much there, as Levin found serotonin gathering on one side of the early frog embryo, set up by its '
     + 'pumps. Paint pump with the Params tool to move where m goes; z for its charge (negative: it goes the other way).',
-  reagents: ['m', 'V', 'X', 'Y'],
+  reagents: ['m', 'V'],
   params: [
     { name: 'timestep', value: 1, min: 0, max: 1 },
     ...GATE_PARAMS.map((p) => (p.name === 'gj' ? { ...p, value: 0.2 } : p)),
@@ -165,19 +161,16 @@ export const BIO_ELECTROPHORESIS: RuleDef = {
   paintable: ['pump', 'vth'],
   formula: `${CELL_LINES}
 delta_V = gL*(-70.0 + 60.0*pump - V) + ${spread('V', 'Dc')};
-delta_m = ${spread('m', 'gj', 'z')};
-delta_X = 0.0;
-delta_Y = 0.0;`,
-  rest: [1, -70, 0, 0],
-  seed: [3, null, null, null],
-  seedNoise: [0, 0, 0, 0],
+delta_m = ${spread('m', 'gj', 'z')};`,
+  rest: [1, -70],
+  seed: [3, null],
+  seedNoise: [0, 0],
   initial: [
-    ...GRID,
     { chem: 'pump', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'x' }, shape: { type: 'everywhere' } },
     { chem: 'V', op: 'overwrite', fill: { type: 'ramp', from: -70, to: -10, axis: 'x' }, shape: { type: 'everywhere' } },
     { chem: 'm', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
   ],
-  view: { reagent: 'm', low: 0, high: 3, stepsPerFrame: 50, customOff: ['V', 'X', 'Y'] },
+  view: { reagent: 'm', low: 0, high: 3, stepsPerFrame: 50, customOff: ['V'] },
 };
 
 /** Morris–Lecar membranes (as BETSE's vg_morrislecar: Ca²⁺ in, K⁺ out) joined by gap junctions: excitable cells, a
@@ -190,7 +183,7 @@ export const BIO_EXCITABLE: RuleDef = {
     + 'neighbours, and a pacemaker (cells with more of the steady current Iapp, paintable) sends rings of spikes out across the sheet, as '
     + 'in a heart or an early embryo\'s calcium waves. Seed kicks cells (break a ring to start spirals). Lower vth to have the '
     + 'junctions close where neighbours differ, as they do in a spike\'s front: the tissue then stops passing them on (a block).',
-  reagents: ['V', 'w', 'X', 'Y'],
+  reagents: ['V', 'w'],
   params: [
     { name: 'timestep', value: 0.5, min: 0, max: 1 },
     ...GATE_PARAMS.map((p) => (p.name === 'gj' ? { ...p, value: 0.05 } : p.name === 'vth' ? { ...p, value: 200 } : p)),
@@ -211,19 +204,16 @@ float minf = 0.5*(1.0 + tanh((V + 1.2)/18.0));
 float winf = 0.5*(1.0 + tanh((V - 2.0)/30.0));
 float tauw = 1.0/cosh((V - 2.0)/60.0);
 delta_V = (Iapp - gL*(V + 60.0) - gCa*minf*(V - 120.0) - gK*w*(V + 84.0))/(20.0*slow) + ${spread('V', 'gj')};
-delta_w = phi*(winf - w)/(tauw*slow);
-delta_X = 0.0;
-delta_Y = 0.0;`,
-  rest: [-60, 0.01, 0, 0],
-  seed: [30, null, null, null],
-  seedNoise: [0, 0, 0, 0],
+delta_w = phi*(winf - w)/(tauw*slow);`,
+  rest: [-60, 0.01],
+  seed: [30, null],
+  seedNoise: [0, 0],
   initial: [
-    ...GRID,
     { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -60 }, shape: { type: 'everywhere' } },
     { chem: 'w', op: 'overwrite', fill: { type: 'constant', value: 0.01 }, shape: { type: 'everywhere' } },
     { chem: 'Iapp', op: 'overwrite', fill: { type: 'constant', value: 200 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.08 } },
   ],
-  view: { reagent: 'V', low: -60, high: 40, stepsPerFrame: 20, customOff: ['X', 'Y'] },
+  view: { reagent: 'V', low: -60, high: 40, stepsPerFrame: 20 },
 };
 
 /** Message solitons (Dan: shoot a soliton at a window to change its state; which ones a window admits): cells are
