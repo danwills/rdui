@@ -404,7 +404,7 @@ async function init() {
     // (the built-in names, picks, finds and scenes in Title Case (Dan); My rules, saved scenes and files as they're named)
     ...RULE_FAMILIES.flatMap(([fam, rs]) => rs.map((r) => ({ id: `builtin:${BUILTIN_RULES.indexOf(r)}`, label: menuTitle(r.name), group: fam, sub: RULE_GROUPS.get(r) }))),
     // (presets from the collection in a family too, family-picks.ts)
-    ...FAMILY_PICKS.map((p) => ({ id: p.id, label: menuTitle(p.label), group: p.group, sub: p.sub })),
+    ...FAMILY_PICKS.map((p) => ({ id: p.id, label: menuTitle(p.label), group: p.group, sub: p.sub, rule: p.of })),
     // (Dan's loved rules from the rule fuzzer, lab/fuzz-finds.mjs: by their fuzz id, so more never move another)
     ...FUZZ_FINDS.map((f) => ({ id: `find:${f.id}`, label: menuTitle(f.rule.name), group: 'Fuzzer finds' })),
     // (Dan: the collection as a pretend rule among the Ready patterns, opening its browser)
