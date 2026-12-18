@@ -670,6 +670,7 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
     const row = el('label', { class: 'row steps', title: SETTING_HINTS.stepsPerFrame ?? 'steps/frame' }, el('span', {}, titleCase('steps/frame')), input, mult, num);
     middleReset(row, () => { const v = reset(); fit(v); put(v); });
     // AFAP: as many steps as keep about the chosen frames a second (timed on this device, for this rule and size)
+    let afapAgain = false;
     const afap = button('AFAP', async () => {
       afap.disabled = true;
       afap.textContent = 'timing…';
@@ -680,13 +681,15 @@ export function buildPanel(root: HTMLElement, s: Settings, actions: Actions, rc:
       } finally {
         afap.disabled = false;
         afap.textContent = 'AFAP';
+        // (a new frame rate picked while this one was timing: timed now (Dan: the disabled button's click was lost))
+        if (afapAgain) { afapAgain = false; afap.click(); }
       }
     }, 'as fast as possible: tries a few steps/frame on the running field, a second or so each (it says timing… meanwhile, the field speeding up and slowing down), and keeps as many as hold about the frame rate beside it; the GPU share to 98%', true);
     // (and two that aren't frame rates (Dan): every step shown, one a frame; or as many steps as the GPU will run)
     const fps = el('select', { class: 'afap-fps', title: 'the frame rate AFAP aims for · take as many steps as possible: no limit, each frame as many as the GPU frame budget holds · show every step: one step a frame, every one drawn' },
       el('option', { value: '-1' }, 'take as many steps as possible'), ...[6, 12, 24, 30, 60, 120, 200, 500, 1000].map((f) => el('option', { value: String(f) }, `${f} fps`)), el('option', { value: '0' }, 'show every step'));
     // (auto AFAP on: a new frame rate timed again at once (Dan))
-    fps.addEventListener('change', () => { s.afapFps = Number(fps.value); sync(); if (s.autoAfap) afap.click(); });
+    fps.addEventListener('change', () => { s.afapFps = Number(fps.value); sync(); if (s.autoAfap) { if (afap.disabled) afapAgain = true; else afap.click(); } });
     syncers.push(() => (fps.value = String(s.afapFps)));
     // (Dan)
     const auto = checkbox('auto AFAP', 'autoAfap', 'run AFAP by itself for each new rule, scene or grid size, once it has started (and now, ticking it); kept in this browser', () => {
