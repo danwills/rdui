@@ -919,6 +919,40 @@ function elementGenome(): Genome {
   return fluidOK(g) && Math.random() < 0.2 ? withFluid(g) : g;
 }
 
+/** Coral sparks crossed with the rest (Dan, 2026-12-18: fuzz nearby, taking in other rules' parts too): one of the coral
+ *  elements (Coral runner and sparks 1-15, his favourites 7, 11, 12, 15 most), alone with a transport or modifier
+ *  swapped in, or coupled to another element or a classic, from its own start (the coral grows from its seed). */
+export const CORAL_ELS = ['el:b136', ...Array.from({ length: 15 }, (_, i) => `el:b${137 + i}`)];
+export const isCoral = (g: Genome) => [g.kin, g.x?.a, g.x?.b].some((k) => k && CORAL_ELS.includes(k));
+export function coralGenome(): Genome {
+  const favs = ['el:b143', 'el:b147', 'el:b148', 'el:b151'];
+  const c = Math.random() < 0.6 ? pick(favs) : pick(CORAL_ELS.filter((k) => KINETICS[k]));
+  for (;;) {
+    const g = elementGenome();
+    // (alone a third of the time, else coupled to anything an element can pair with)
+    if (Math.random() < 0.35) { g.kin = c; delete g.x; } else if (g.kin === 'hybrid') { if (Math.random() < 0.5) g.x!.a = c; else g.x!.b = c; } else continue;
+    g.init = 'own';
+    g.p = {}; g.tr = {}; g.mods = []; delete g.fl;
+    const K = kinOf(g);
+    if (g.x) g.x.couple = Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => coupling(g.x!.a, g.x!.b));
+    g.dt = g.x ? Math.min(KINETICS[g.x.a].dt, KINETICS[g.x.b].dt) : KINETICS[c].dt;
+    // (the coral's own species as they are but for one now and then: with 13-16 of them, 15% each swapped most of the rule out)
+    const swap = Math.random() < 0.5 ? pick(K.species) : '';
+    for (const s of K.species) {
+      const op = K.own?.includes(s) && s !== swap ? 'none' : pickOp(K), o = TRANSPORT[op].o ? pick(K.species) : undefined;
+      g.tr[s] = { op, o, lit: TRANSPORT[op].lit?.() ?? {} };
+    }
+    if (Math.random() < 0.5) { const op = pickW(MODS); g.mods.push({ op, s: actOn(K), o: MODS[op].o ? pick(K.species) : undefined, n: 1, pn: pickParam(K) }); }
+    for (const [k, r] of Object.entries(ranges(g))) if (g.p[k] === undefined) g.p[k] = inRange(r, isLog(g, k));
+    // (the elements' own numbers, as the rules have them, nudged a little)
+    for (const k of [g.kin, g.x?.a, g.x?.b]) if (k && KINETICS[k]?.def) for (const [x, v] of Object.entries(KINETICS[k].def!)) {
+      const key = g.x && k === g.x.b && k !== g.x.a ? `${x}2` : x;
+      if (g.p[key] !== undefined && typeof v === 'number') g.p[key] = Math.random() < 0.3 ? v * Math.exp(0.15 * gauss()) : v;
+    }
+    return g;
+  }
+}
+
 // (the classics picked evenly: not the elements, added to KINETICS later)
 const CLASSIC = Object.keys(KINETICS).filter((k) => !['lenia', 'nova', 'smoke', 'smoothlife', 'schrod', 'smokesol', 'smokedots'].includes(k));
 export function randomGenome(force?: string): Genome {

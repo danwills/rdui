@@ -14,7 +14,7 @@ import { endMove, recur } from './fuzz/motion';
 
 // (frames, seed, hue: a longer run of a kept clip, Dan's ⏩ longer: from its seed, in its colours)
 // (psi: a complex field's two reagents, for gnoise's amplitude and phase)
-interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise' | 'gsoup' | 'own'; psi?: [number, number]; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; walls?: boolean; hue?: number }
+interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise' | 'gsoup' | 'own'; psi?: [number, number]; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; walls?: boolean; hue?: number; warm?: number }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120;
 
 type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
@@ -309,7 +309,9 @@ export default async function (cfg: { batch: string }) {
       let s: Stats = [], st: Float32Array<ArrayBufferLike> = new Float32Array(0), bad = '';
       // each reagent's mean as it goes (the whole field swinging in step isn't a pattern)
       const means: number[][] = Array.from({ length: R }, () => []);
-      for (let n = 0; n < WARM; n += 500) {
+      // (Coral sparks' coral takes ~6000 steps to grow and its sparks longer to charge: a longer warm-up)
+      const warm = it.warm ?? WARM;
+      for (let n = 0; n < warm; n += 500) {
         await l.run(500);
         st = (await l.read()).state;
         s = stats(st, S4, R);
@@ -322,7 +324,7 @@ export default async function (cfg: { batch: string }) {
       const a = st;
       await l.run(PROBE);
       const b = (await l.read()).state, s2 = stats(b, S4, R);
-      if (s2.some((x) => !x.finite || x.big)) { out.push({ ...res, status: 'rejected', reason: `blew up by ${WARM + PROBE}` }); continue; }
+      if (s2.some((x) => !x.finite || x.big)) { out.push({ ...res, status: 'rejected', reason: `blew up by ${warm + PROBE}` }); continue; }
       s2.forEach((x, r) => means[r].push(x.mean));
       const swing = means.map((m) => Math.max(...m.slice(1)) - Math.min(...m.slice(1)));
       if (s2.every((x, r) => it.rule.reagents[r].startsWith('hz') || x.std < 0.05 * swing[r] + 1e-3 * (1 + Math.abs(x.mean)))) {
@@ -347,7 +349,8 @@ export default async function (cfg: { batch: string }) {
       let lateBad = '', seen = { contrast: 0, sharp: 0, zc: 0, het: 0, hv: 0, hp: 0 }, mid: Float32Array<ArrayBufferLike> = new Float32Array(0), midS: Stats = [];
       const greys: Float32Array[] = [], smalls: Float32Array[] = [], fname = (i: number) => `${it.id}/f${String(i).padStart(4, '0')}.jpg`;
       // (the intro's frames, made last for keepers only, come first)
-      const intro = Math.ceil((WARM + PROBE) / spf);
+      // (at most ~240 frames: a long warm-up's intro skips steps between them)
+      const ispf = Math.max(spf, Math.ceil((warm + PROBE) / 240)), intro = Math.ceil((warm + PROBE) / ispf);
       const NF = it.frames ?? FRAMES;
       const tracks: RawTrack[] = chans.map((c) => ({ r: c.r, lo: c.lo, hi: c.hi, smalls: [], greys: [] }));
       for (let fi = 0; fi < NF; fi++) {
@@ -391,7 +394,7 @@ export default async function (cfg: { batch: string }) {
         const l2 = await makeLab(it.rule, N, {}, it.init === 'own' ? 'initial' : 'rest');
         try {
           await perturb(l2, it, seed);
-          for (let fi = 0; fi < intro; fi++) { await frame(l2, S4, chans, fname(fi)); await l2.run(spf); }
+          for (let fi = 0; fi < intro; fi++) { await frame(l2, S4, chans, fname(fi)); await l2.run(ispf); }
         } finally { l2.sim.destroy(); }
       }
       // how much its shapes change, past sliding and pulsing: frames 30 apart, at their best shift

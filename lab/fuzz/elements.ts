@@ -13,7 +13,7 @@ export interface PoolEntry { id: string; name: string; group: string; rule: Rule
 const FFT_OPS = /\b(kernel|wave_cos|wave_sin|heat1|heat2|kse|poisson|flow_x|flow_y)_\w+/;
 // names the fuzzer's own genes use (couplings, the fluid, transports' D_u…, modifiers' em1…, species)
 const RESERVED = /^(h\d+|f(nu|fr|bo|jc|sp|tw|ang)|gam|[A-Za-z]{1,3}\d+|[A-Za-z]+_(u|v|w|z|e[a-h])2?|u|v|w|z|e[a-h]|vor|vel_x|vel_y|timestep|time|x|y)$/;
-const EXTRA = ['ea', 'eb', 'ec', 'ed', 'ee', 'ef', 'eg', 'eh'];
+const EXTRA = ['ea', 'eb', 'ec', 'ed', 'ee', 'ef', 'eg', 'eh', 'ei', 'ej', 'ek', 'el', 'em', 'en'];
 
 /** A pooled rule as an element, or why it can't be one. */
 export function toElement(e: PoolEntry): Kinetics | string {
@@ -22,7 +22,8 @@ export function toElement(e: PoolEntry): Kinetics | string {
   if (r.params.some((p) => p.distance)) return 'drawn walls';
   if (r.laplacian === 'spectral-exact') return 'the exact spectral Laplacian';
   if (r.stepCycle) return 'a step cycle';
-  if (r.reagents.length > 10) return 'over 10 reagents';
+  // (16: Coral sparks 4-15 have 13-16, Dan 2026-12-18 wanting them crossed with the rest)
+  if (r.reagents.length > 16) return 'over 16 reagents';
   const src = r.formula.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   if (/\b(if|for|while|else|return)\b/.test(src)) return 'control flow';
   const view = r.reagents.includes(r.view.reagent) ? r.view.reagent : r.reagents[0];

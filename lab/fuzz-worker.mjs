@@ -7,7 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import * as R from '../src/rule.ts';
-import { randomGenome, mutate, cross, compile, summary, kinOf, withFluid, fluidOK, RETIRED, RETIRED_KIN } from './fuzz/genes.ts';
+import { randomGenome, mutate, cross, compile, summary, kinOf, withFluid, fluidOK, RETIRED, RETIRED_KIN, coralGenome, isCoral } from './fuzz/genes.ts';
 // (and rdui's own rules as elements, el:<id>)
 import './fuzz/pool.mjs';
 import { interest, interestOf, aliased } from './fuzz/interest.ts';
@@ -69,12 +69,16 @@ function nextBatch() {
   // things up a bit more). And KSE on spiral waves (2026-12-05, from f13775: Dan, keep its start's look going), one of the
   // fluid's three for it
   const isEl = (k) => k?.startsWith('el:');
-  for (const [kins, slots] of [[['smokedots', 'smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1], [['fluid'], 2], [['el'], 1], [['kses'], 1]]) {
-    const inFam = (e) => (kins[0] === 'fluid' ? !!e.genome.fl : kins[0] === 'el' ? isEl(e.genome.kin) || isEl(e.genome.x?.a) || isEl(e.genome.x?.b) : kins.includes(e.genome.kin));
+  // (a focus, lab/out/fuzz-db/focus holding "coral": all but one slot hunting Coral sparks crossed with the rest, Dan
+  // 2026-12-18; the last breeds from his likes, which the coral ones he likes will soon be)
+  const focus = fs.existsSync(path.join(DB, 'focus')) ? fs.readFileSync(path.join(DB, 'focus'), 'utf8').trim() : '';
+  const HUNTS = focus === 'coral' ? [[['coral'], BATCH - 1]] : [[['smokedots', 'smokesol'], 1], [['schrod'], 1], [['julia', 'nova2'], 1], [['fluid'], 2], [['el'], 1], [['kses'], 1]];
+  for (const [kins, slots] of HUNTS) {
+    const inFam = (e) => (kins[0] === 'coral' ? isCoral(e.genome) : kins[0] === 'fluid' ? !!e.genome.fl : kins[0] === 'el' ? isEl(e.genome.kin) || isEl(e.genome.x?.a) || isEl(e.genome.x?.b) : kins.includes(e.genome.kin));
     const fam = Object.values(db.entries).filter((e) => inFam(e) && e.status).map((e) => ({ e, f: al(e) ? 0 : huntFit(e, ex[e.id]) })).sort((a, b) => b.f - a.f).slice(0, 12);
     for (let i = 0; i < slots && out.length < BATCH; i++) {
       // (the elements' fresh more often: 244 of them to range over)
-      if (fam.length < 4 || Math.random() < (kins[0] === 'el' ? 0.6 : 0.25)) add(kins[0] === 'fluid' ? freshFluid() : randomGenome(kins[0]), 'hunt');
+      if (fam.length < 4 || Math.random() < (kins[0] === 'el' ? 0.6 : kins[0] === 'coral' ? 0.5 : 0.25)) add(kins[0] === 'fluid' ? freshFluid() : kins[0] === 'coral' ? coralGenome() : randomGenome(kins[0]), 'hunt');
       else { const p = pick(fam.slice(0, Math.random() < 0.6 ? 4 : 12)).e; add(mutate(p.genome, fam[0].f > 1 ? 0.6 : 1), 'hunt', [p.id]); }
     }
   }
@@ -119,7 +123,7 @@ for (let done = 0; done < MAX; done++) {
   if (fs.existsSync(path.join(DB, 'stop'))) { status({ state: 'stopped' }); logf('stopped'); break; }
   if (fs.existsSync(path.join(DB, 'pause'))) { status({ state: 'paused' }); await new Promise((r) => setTimeout(r, 5000)); continue; }
   const batch = nextBatch(), items = [];
-  const itemOf = (e, rule) => { const K = kinOf(e.genome); return { id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, hue: e.hue, psi: K.wave ? [0, 1] : undefined, walls: e.genome.kin === 'smokesol' }; };
+  const itemOf = (e, rule) => { const K = kinOf(e.genome); return { id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, warm: isCoral(e.genome) ? 16000 : undefined, hue: e.hue, psi: K.wave ? [0, 1] : undefined, walls: e.genome.kin === 'smokesol' }; };
   for (const e of batch) {
     db.entries[e.id] = e;
     const rule = compile(e.genome, e.id);

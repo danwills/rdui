@@ -15,8 +15,9 @@ fs.mkdirSync(out, { recursive: true });
 const pool = JSON.parse(fs.readFileSync(path.join(root, 'lab', 'fuzz', 'pool.json'), 'utf8'));
 // (builtin index of Coral sparks v: 137 + v - 1)
 const base = (v) => pool.find((e) => e.id === `b${136 + v}`).rule;
-// (structure, not chemistry: left as the rule has them)
-const KEEP = new Set(['timestep', 'inv', 'pace', 'period', 'calm', 'sponge', 'cs']);
+// (structure, not chemistry: left as the rule has them; and the coral's own Gray-Scott, which sits at the maze's edge:
+// jittered, half the runs grew no coral at all)
+const KEEP = new Set(['timestep', 'inv', 'pace', 'period', 'calm', 'sponge', 'cs', 'Dc', 'Dd', 'F', 'k', 'lo', 'hi']);
 let rs = cfg.seed;
 const rnd = () => ((rs = (rs * 1103515245 + 12345) % 2147483648) / 2147483648);
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
@@ -48,7 +49,7 @@ for (const r of plan) {
   fs.writeFileSync(path.join(dir, 'log.txt'), res.stdout + res.stderr);
   let ok = res.status === 0 && !/NaN at/.test(res.stdout);
   try {
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(dir, 'video', 'f%05d.png'), '-vf', 'scale=512:-2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '26', path.join(dir, 'run.mp4')]);
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-start_number', String(Math.ceil(cfg.from / cfg.video)), '-i', path.join(dir, 'video', 'f%05d.png'), '-vf', 'scale=512:-2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '26', path.join(dir, 'run.mp4')]);
     fs.rmSync(path.join(dir, 'video'), { recursive: true, force: true });
   } catch { ok = false; }
   runs.push({ ...r, ok });
