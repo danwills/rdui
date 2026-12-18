@@ -123,7 +123,7 @@ for (let done = 0; done < MAX; done++) {
   if (fs.existsSync(path.join(DB, 'stop'))) { status({ state: 'stopped' }); logf('stopped'); break; }
   if (fs.existsSync(path.join(DB, 'pause'))) { status({ state: 'paused' }); await new Promise((r) => setTimeout(r, 5000)); continue; }
   const batch = nextBatch(), items = [];
-  const itemOf = (e, rule) => { const K = kinOf(e.genome); return { id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, warm: isCoral(e.genome) ? 16000 : undefined, hue: e.hue, psi: K.wave ? [0, 1] : undefined, walls: e.genome.kin === 'smokesol' }; };
+  const itemOf = (e, rule) => { const K = kinOf(e.genome); return { id: e.id, rule, init: e.genome.init, spot: [K.species.indexOf(K.spot[0]), K.spot[1]], spot2: K.spot2 && [K.species.indexOf(K.spot2[0]), K.spot2[1]], frames: e.frames, seed: e.seed, warm: isCoral(e.genome) ? 16000 : undefined, alias: isCoral(e.genome) ? 0.45 : undefined, hue: e.hue, psi: K.wave ? [0, 1] : undefined, walls: e.genome.kin === 'smokesol' }; };
   for (const e of batch) {
     db.entries[e.id] = e;
     const rule = compile(e.genome, e.id);

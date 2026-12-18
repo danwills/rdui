@@ -14,7 +14,7 @@ import { endMove, recur } from './fuzz/motion';
 
 // (frames, seed, hue: a longer run of a kept clip, Dan's ⏩ longer: from its seed, in its colours)
 // (psi: a complex field's two reagents, for gnoise's amplitude and phase)
-interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise' | 'gsoup' | 'own'; psi?: [number, number]; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; walls?: boolean; hue?: number; warm?: number }
+interface Item { id: string; rule: RuleDef; init: 'noise' | 'smooth' | 'spots' | 'soup' | 'gnoise' | 'gsoup' | 'own'; psi?: [number, number]; spot: [number, number]; spot2?: [number, number]; frames?: number; seed?: number; walls?: boolean; hue?: number; warm?: number; alias?: number }
 const N = 256, WARM = 2000, PROBE = 400, FRAMES = 120;
 
 type Stats = { mean: number; std: number; rough: number; finite: boolean; big: boolean; lo: number; hi: number }[];
@@ -365,7 +365,8 @@ export default async function (cfg: { batch: string }) {
           // average, which the measure takes for grid-scale detail)
           const off = it.rule.view.customOff?.map((n) => it.rule.reagents.indexOf(n)).filter((r) => r >= 0 && !flat(s2[r]));
           res.alias = +alias(mid, S4, off?.length ? off : live.map(({ r }) => r)).toFixed(4);
-          if ((res.alias as number) > ALIAS) { lateBad = `aliased (${res.alias})`; break; }
+          // (Coral sparks' own fine coral reads ~0.31 alone: its cut set higher by the worker)
+          if ((res.alias as number) > (it.alias ?? ALIAS)) { lateBad = `aliased (${res.alias})`; break; }
           if (!seen.contrast) { lateBad = 'uniform (in the clip)'; break; }
           if (seen.sharp < 0.09) { lateBad = `blurry (${seen.sharp.toFixed(3)})`; break; }
           // (no cut for few features: sparse spots and lone gliders have few too)
