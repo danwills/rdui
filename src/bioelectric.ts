@@ -1,0 +1,227 @@
+/**
+ * Bioelectric tissues, after BETSE (the Levin group's BioElectric Tissue Simulation Engine, gitlab.com/betse/betse):
+ * a sheet of brick-shaped cells, each well mixed inside, joined to its neighbours by gap junctions, with a membrane
+ * voltage V (mV) set by its channels. What each rule borrows from BETSE:
+ * - gap junctions that close when the voltages either side differ (its Gap_Junction_i: open = gmin + the difference of
+ *   two logistic steps at ±vth, vg wide), so cells unlike their neighbours seal themselves off;
+ * - bistable membranes (voltage-gated K⁺/Na⁺ channels' positive feedback, here a cubic): a pattern of voltages that
+ *   holds, the planarian two-head memory;
+ * - ligand-gated channels with Hill functions (its networks' "ion channel gating"): a morphogen opening a channel;
+ * - electrodiffusion through the junctions (its electroflux, linearised): a charged morphogen drifting down the
+ *   voltage gradient (Levin's serotonin and left-right asymmetry);
+ * - Morris–Lecar membranes (its vg_morrislecar): excitable cells, voltage waves running cell to cell.
+ * The cells: X, Y fixed ramps across the field (cells × cells), row floor(Y), column floor(X + ½·(row mod 2)).
+ */
+import type { Overlay, RuleDef } from './rule';
+
+const CELLS = 32;
+const DIRS = ['east', 'west', 'north', 'south'] as const;
+/** X, Y ramps: cell coordinates (so a cell is the same share of the field at any size) */
+const GRID: Overlay[] = [
+  { chem: 'X', op: 'overwrite', fill: { type: 'ramp', from: 0, to: CELLS - 1e-3, axis: 'x' }, shape: { type: 'everywhere' } },
+  { chem: 'Y', op: 'overwrite', fill: { type: 'ramp', from: 0, to: CELLS - 1e-3, axis: 'y' }, shape: { type: 'everywhere' } },
+];
+/** Per neighbour: same (1 inside this cell, 0 across a membrane) and gate (how open the junction is, from the voltage
+ *  difference); then the cell's own row and column. */
+const CELL_LINES = `float row = floor(Y);
+float col = floor(X + 0.5*fmod(row, 2.0));
+${DIRS.map((d) => `float same_${d} = step(abs(floor(${d}_Y) - row) + abs(floor(${d}_X + 0.5*fmod(floor(${d}_Y), 2.0)) - col), 0.5);
+float gate_${d} = gmin + (1.0 - gmin)*(1.0/(1.0 + exp((V - ${d}_V - vth)/vg)) - 1.0/(1.0 + exp((V - ${d}_V + vth)/vg)));`).join('\n')}
+float edge = 4.0 - same_east - same_west - same_north - same_south;`;
+/** q's spread: fast inside a cell (Dc), through the junctions (gj × gate) across membranes; with z, drift down V's
+ *  difference too (electrodiffusion: a cation flows toward the lower voltage, z/VT per mV) */
+const spread = (q: string, gj: string, drift?: string, gated = true) => DIRS.map((d) =>
+  `(same_${d}*Dc + (1.0 - same_${d})*${gj}${gated ? `*gate_${d}` : ''})*(${d}_${q} - ${q}${drift ? ` + ${drift}*0.5*(${d}_${q} + ${q})*(${d}_V - V)` : ''})`).join(' + ');
+const GATE_PARAMS = [
+  { name: 'Dc', value: 0.2, min: 0, max: 0.25 },
+  { name: 'gj', value: 0.02, min: 0, max: 0.25 },
+  { name: 'vth', value: 20, min: 1, max: 200 },
+  { name: 'vg', value: 4, min: 0.5, max: 20 },
+  { name: 'gmin', value: 0.02, min: 0, max: 1 },
+];
+const GATE_HINTS: Record<string, string> = {
+  Dc: 'How fast things spread inside a cell (well mixed: as high as it goes)',
+  gj: 'How strongly gap junctions join neighbouring cells, wide open',
+  vth: 'The voltage difference (mV) at which gap junctions close: neighbours more unlike than this seal off from each other. Raise it far to leave them all open',
+  vg: 'How sharply the junctions close around vth (mV)',
+  gmin: 'How open a closed junction still is',
+};
+// (cell walls shown faintly: the custom palette's edge term)
+const base = {
+  fixed: ['X', 'Y'],
+  laplacian: 'stencil' as const,
+  size: { width: 256, height: 256 },
+};
+
+/** BETSE's bistable cells with voltage-gated gap junctions: a written pattern of voltages holds (pattern memory). */
+export const BIO_MEMORY: RuleDef = {
+  ...base,
+  name: 'Bioelectric memory (voltage-gated gap junctions)',
+  description: 'A sheet of cells after BETSE (the Levin group\'s bioelectric simulator), each with a membrane voltage V that is '
+    + 'bistable: resting near −70 mV or depolarised near −10 mV (voltage-gated channels feeding back, as a cubic). Gap junctions join '
+    + 'neighbours, but close when their voltages differ by more than vth, so a depolarised cell beside resting ones seals itself off '
+    + 'and the pattern holds: a bioelectric memory, as the planarian two-head pattern is. Paint depolarised cells with Seed (Erase '
+    + 'rests them). Raise vth past ~60 to leave the junctions open: the depolarised state then invades and the pattern is lost.',
+  reagents: ['V', 'X', 'Y'],
+  params: [
+    { name: 'timestep', value: 1, min: 0, max: 1 },
+    ...GATE_PARAMS,
+    { name: 'Vr', value: -70, min: -100, max: 0 },
+    { name: 'Vt', value: -48, min: -100, max: 0 },
+    { name: 'Vd', value: -10, min: -100, max: 30 },
+    { name: 'rate', value: 2e-6, min: 0, max: 2e-5 },
+  ],
+  paramHints: { ...GATE_HINTS, Vr: 'The resting voltage (mV)', Vd: 'The depolarised voltage (mV)', Vt: 'The threshold between them (mV): nearer Vr, the depolarised state spreads more easily', rate: 'How fast a membrane settles to one of its two voltages' },
+  paintable: ['vth'],
+  formula: `${CELL_LINES}
+delta_V = -rate*(V - Vr)*(V - Vt)*(V - Vd) + ${spread('V', 'gj')};
+delta_X = 0.0;
+delta_Y = 0.0;`,
+  rest: [-70, 0, 0],
+  seed: [-10, null, null],
+  seedNoise: [0, 0, 0],
+  initial: [
+    ...GRID,
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -70 }, shape: { type: 'everywhere' } },
+    // (a face: two eyes and a mouth, as Levin's tadpole face pre-pattern)
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.33, cy: 0.35, r: 0.08 } },
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.67, cy: 0.35, r: 0.08 } },
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'rectangle', x0: 0.3, y0: 0.65, x1: 0.7, y1: 0.73 } },
+  ],
+  view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 20, customOff: ['X', 'Y'] },
+};
+
+/** Vmem and morphogens in a loop (BETSE's ligand-gated channels, Hill functions): a short-range morphogen opening a
+ *  depolarising channel, a long-range one opening a hyperpolarising one, both made by depolarised cells: a
+ *  self-organised pre-pattern of depolarised patches. */
+export const BIO_PREPATTERN: RuleDef = {
+  ...base,
+  name: 'Bioelectric pre-pattern (morphogens gating channels)',
+  description: 'Cells after BETSE whose voltage V and two morphogens close a loop, as Levin\'s pre-patterns do. Depolarised cells make '
+    + 'm, which makes more of itself and of h (Gierer and Meinhardt\'s activator and inhibitor); m opens a Na⁺ channel (a Hill '
+    + 'function: depolarising, so more m is made). m passes only through gap junctions, which close between cells of unlike '
+    + 'voltage, so it stays in its patch; h passes freely and reaches further, holding other patches off. Out of a noisy start '
+    + 'the tissue sorts itself into depolarised cells and small clusters held apart, as lateral inhibition spaces bristles: a '
+    + 'bioelectric pre-pattern. Seed depolarises cells (the pattern makes room round them); vth for how readily m is held in.',
+  reagents: ['V', 'm', 'h', 'X', 'Y'],
+  params: [
+    { name: 'timestep', value: 1, min: 0, max: 1 },
+    ...GATE_PARAMS.map((p) => (p.name === 'gj' ? { ...p, value: 0.005 } : p)),
+    { name: 'gj_h', value: 0.25, min: 0, max: 0.25 },
+    { name: 'gL', value: 0.002, min: 0, max: 0.02 },
+    { name: 'gNa', value: 0.008, min: 0, max: 0.05 },
+    { name: 'Km', value: 1, min: 0.01, max: 4 },
+    { name: 'rate', value: 0.01, min: 0, max: 0.03 },
+    { name: 'sat', value: 0.1, min: 0, max: 1 },
+    { name: 'nu', value: 1, min: 0.1, max: 4 },
+    { name: 'basal', value: 0.002, min: 0, max: 0.1 },
+  ],
+  paramHints: { ...GATE_HINTS, gj_h: 'How freely h passes the junctions (always open to it): further, the patches sit further apart',
+    gL: 'The leak channel, pulling V to −70 mV', gNa: 'The Na⁺ channel m opens (toward +30 mV)',
+    Km: 'How much m half-opens its channel (Hill, power 2)', rate: 'How fast the morphogens are made and broken down',
+    sat: 'How soon m\'s making of itself saturates: higher, broader patches', nu: 'How fast h breaks down against m',
+    basal: 'm made everywhere a little, so patches can start' },
+  paintable: ['vth'],
+  formula: `${CELL_LINES}
+float on = 0.25 + 0.75*smoothstep(-60.0, -30.0, V);
+float am = m*m/(Km*Km + m*m);
+delta_V = gL*(-70.0 - V) + gNa*am*(30.0 - V) + ${spread('V', 'gj')};
+delta_m = rate*(on*m*m/(max(h, 0.01)*(1.0 + sat*m*m)) - m + basal) + ${spread('m', 'gj')};
+delta_h = rate*(m*m - nu*h) + ${spread('h', 'gj_h', undefined, false)};
+delta_X = 0.0;
+delta_Y = 0.0;`,
+  rest: [-70, 0, 0, 0, 0],
+  seed: [-10, 3, null, null, null],
+  seedNoise: [0, 0, 0, 0, 0],
+  initial: [
+    ...GRID,
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -70 }, shape: { type: 'everywhere' } },
+    { chem: 'm', op: 'overwrite', fill: { type: 'white_noise', low: 0.5, high: 1.5 }, shape: { type: 'everywhere' } },
+    { chem: 'h', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
+  ],
+  view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 20, customOff: ['X', 'Y'] },
+};
+
+/** A charged morphogen through the junctions, drifting down the voltage gradient (BETSE's electrodiffusion; Levin's
+ *  serotonin gathering on one side, set up by ion pumps, in left-right asymmetry). */
+export const BIO_ELECTROPHORESIS: RuleDef = {
+  ...base,
+  name: 'Bioelectric gradient (a morphogen drifting in the voltage)',
+  description: 'Cells after BETSE with ion pumps (pump, paintable: more pump, more depolarised, from −70 toward −10 mV) and a '
+    + 'charged morphogen m that moves from cell to cell through the gap junctions, both spreading and drifting down the voltage '
+    + 'difference (electrodiffusion, as a cation does: toward the more negative side). Started even, m gathers where the cells are '
+    + 'most negative, about 10× as much there, as Levin found serotonin gathering on one side of the early frog embryo, set up by its '
+    + 'pumps. Paint pump with the Params tool to move where m goes; z for its charge (negative: it goes the other way).',
+  reagents: ['m', 'V', 'X', 'Y'],
+  params: [
+    { name: 'timestep', value: 1, min: 0, max: 1 },
+    ...GATE_PARAMS.map((p) => (p.name === 'gj' ? { ...p, value: 0.2 } : p)),
+    { name: 'gL', value: 0.01, min: 0, max: 0.05 },
+    { name: 'pump', value: 0, min: 0, max: 1 },
+    { name: 'z', value: 0.04, min: -0.08, max: 0.08 },
+  ],
+  paramHints: { ...GATE_HINTS, gL: 'How fast V settles to what the pumps set', pump: 'The ion pumps: 0 rests the cell at −70 mV, 1 depolarises it to −10',
+    z: 'm\'s charge over the thermal voltage (per mV): positive, m drifts toward the more negative cells; negative, the other way' },
+  paintable: ['pump', 'vth'],
+  formula: `${CELL_LINES}
+delta_V = gL*(-70.0 + 60.0*pump - V) + ${spread('V', 'Dc')};
+delta_m = ${spread('m', 'gj', 'z')};
+delta_X = 0.0;
+delta_Y = 0.0;`,
+  rest: [1, -70, 0, 0],
+  seed: [3, null, null, null],
+  seedNoise: [0, 0, 0, 0],
+  initial: [
+    ...GRID,
+    { chem: 'pump', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'x' }, shape: { type: 'everywhere' } },
+    { chem: 'V', op: 'overwrite', fill: { type: 'ramp', from: -70, to: -10, axis: 'x' }, shape: { type: 'everywhere' } },
+    { chem: 'm', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
+  ],
+  view: { reagent: 'm', low: 0, high: 3, stepsPerFrame: 50, customOff: ['V', 'X', 'Y'] },
+};
+
+/** Morris–Lecar membranes (as BETSE's vg_morrislecar: Ca²⁺ in, K⁺ out) joined by gap junctions: excitable cells, a
+ *  pacemaker's voltage spikes running out cell to cell. */
+export const BIO_EXCITABLE: RuleDef = {
+  ...base,
+  name: 'Bioelectric excitable tissue (Morris–Lecar cells)',
+  description: 'Cells after BETSE with Morris–Lecar membranes: a fast Ca²⁺ channel that depolarises and a slower K⁺ channel (w) '
+    + 'that brings V back, so a cell kicked past threshold fires a spike, then rests. Gap junctions pass each spike to the '
+    + 'neighbours, and a pacemaker (cells with more of the steady current Iapp, paintable) sends rings of spikes out across the sheet, as '
+    + 'in a heart or an early embryo\'s calcium waves. Seed kicks cells (break a ring to start spirals). Lower vth to have the '
+    + 'junctions close where neighbours differ, as they do in a spike\'s front: the tissue then stops passing them on (a block).',
+  reagents: ['V', 'w', 'X', 'Y'],
+  params: [
+    { name: 'timestep', value: 0.5, min: 0, max: 1 },
+    ...GATE_PARAMS.map((p) => (p.name === 'gj' ? { ...p, value: 0.05 } : p.name === 'vth' ? { ...p, value: 200 } : p)),
+    { name: 'slow', value: 10, min: 1, max: 40 },
+    { name: 'Iapp', value: 80, min: -50, max: 300 },
+    { name: 'gCa', value: 4.4, min: 0, max: 10 },
+    { name: 'gK', value: 8, min: 0, max: 20 },
+    { name: 'gL', value: 2, min: 0, max: 10 },
+    { name: 'phi', value: 0.04, min: 0.001, max: 0.2 },
+  ],
+  paramHints: { ...GATE_HINTS, slow: 'The membranes slowed this many times (their capacitance, 20 μF/cm² × slow), so the junctions can keep up',
+    Iapp: 'A steady current into the cell (μA/cm²): the sheet sits at 80, just short of firing by itself; about 90 and over, a cell fires again and again (a pacemaker)',
+    gCa: 'The Ca²⁺ channel (fast, depolarising toward +120 mV)', gK: 'The K⁺ channel (slow, w: back toward −84 mV)',
+    gL: 'The leak (toward −60 mV)', phi: 'How fast the K⁺ channel opens and closes: lower, longer spikes' },
+  paintable: ['Iapp', 'vth'],
+  formula: `${CELL_LINES}
+float minf = 0.5*(1.0 + tanh((V + 1.2)/18.0));
+float winf = 0.5*(1.0 + tanh((V - 2.0)/30.0));
+float tauw = 1.0/cosh((V - 2.0)/60.0);
+delta_V = (Iapp - gL*(V + 60.0) - gCa*minf*(V - 120.0) - gK*w*(V + 84.0))/(20.0*slow) + ${spread('V', 'gj')};
+delta_w = phi*(winf - w)/(tauw*slow);
+delta_X = 0.0;
+delta_Y = 0.0;`,
+  rest: [-60, 0.01, 0, 0],
+  seed: [30, null, null, null],
+  seedNoise: [0, 0, 0, 0],
+  initial: [
+    ...GRID,
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -60 }, shape: { type: 'everywhere' } },
+    { chem: 'w', op: 'overwrite', fill: { type: 'constant', value: 0.01 }, shape: { type: 'everywhere' } },
+    { chem: 'Iapp', op: 'overwrite', fill: { type: 'constant', value: 200 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.08 } },
+  ],
+  view: { reagent: 'V', low: -60, high: 40, stepsPerFrame: 20, customOff: ['X', 'Y'] },
+};

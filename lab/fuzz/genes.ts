@@ -935,7 +935,7 @@ export function coralGenome(): Genome {
     g.p = {}; g.tr = {}; g.mods = []; delete g.fl;
     const K = kinOf(g);
     if (g.x) g.x.couple = Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => coupling(g.x!.a, g.x!.b));
-    g.dt = g.x ? Math.min(KINETICS[g.x.a].dt, KINETICS[g.x.b].dt) : KINETICS[c].dt;
+    g.dt = g.x ? Math.min(KINETICS[g.x.a!].dt, KINETICS[g.x.b!].dt) : KINETICS[c].dt;
     // (the coral's own species as they are but for one now and then: with 13-16 of them, 15% each swapped most of the rule out)
     const swap = Math.random() < 0.5 ? pick(K.species) : '';
     for (const s of K.species) {
