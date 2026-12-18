@@ -349,13 +349,14 @@ export const BIO_REGEN: RuleDef = {
     + 'recedes elsewhere: the voltage is the target shape, as Levin\'s planarians and tadpoles regrow to theirs. It starts with '
     + 'half an eye and part of the mouth cut away, regrowing, and a patch of depolarised cells on the forehead where there is no eye '
     + 'yet: one grows there slowly, from nothing (as Levin\'s eyes induced on a tadpole\'s gut with an ion channel). Erase cuts '
-    + 'tissue (A only: the voltage stays) and it grows back; Seed depolarises cells, a new target.',
+    + 'tissue (A only: the voltage stays, the memory of the shape) and it grows back over a few thousand steps (keep the steps a '
+    + 'frame low to watch it: AFAP at 1000 fps); Seed depolarises cells, a new target.',
   reagents: ['V', 'A'],
   params: [
     ...BIO_MEMORY.params,
-    { name: 'Da', value: 0.05, min: 0, max: 0.25 },
-    { name: 'grow', value: 0.004, min: 0, max: 0.02 },
-    { name: 'sprout', value: 0.00005, min: 0, max: 0.001 },
+    { name: 'Da', value: 0.02, min: 0, max: 0.25 },
+    { name: 'grow', value: 0.002, min: 0, max: 0.02 },
+    { name: 'sprout', value: 0.00002, min: 0, max: 0.001 },
     { name: 'shrink', value: 0.005, min: 0, max: 0.05 },
   ],
   paramHints: { ...BIO_MEMORY.paramHints, Da: 'How fast anatomy spreads', grow: 'How fast anatomy grows where the voltage asks for it (a front from what\'s left)',
