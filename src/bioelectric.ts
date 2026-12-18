@@ -118,10 +118,11 @@ export const BIO_PREPATTERN: RuleDef = {
   description: 'Cells after BETSE whose voltage V and two morphogens close a loop, as Levin\'s pre-patterns do. Depolarised cells make '
     + 'm, which makes more of itself and of h (Gierer and Meinhardt\'s activator and inhibitor); m opens a Na⁺ channel (a Hill '
     + 'function: depolarising, so more m is made). m passes only through gap junctions, which close between cells of unlike '
-    + 'voltage, so it stays in its patch; h passes freely and reaches further, holding other patches off. Out of a noisy start '
-    + 'the tissue sorts itself into depolarised cells and small clusters held apart, as lateral inhibition spaces bristles: a '
-    + 'bioelectric pre-pattern. Seed depolarises cells (the pattern makes room round them); vth for how readily m is held in.',
-  reagents: ['V', 'm', 'h'],
+    + 'voltage, so it stays in its patch; h passes freely and reaches further, holding other patches off. Cells only join in once '
+    + 'competent (c), and competence spreads out from the middle as a front: behind it the tissue sorts itself into spaced '
+    + 'depolarised cells, ring by ring, as feather buds and bristles are laid down behind a wave spreading over the skin: a '
+    + 'bioelectric pre-pattern, each spot where an organ will form. Seed makes cells competent and depolarised. vth for how readily m is held in.',
+  reagents: ['V', 'm', 'h', 'c'],
   params: [
     { name: 'timestep', value: 1, min: 0, max: 1 },
     ...GATE_PARAMS.map((p) => (p.name === 'gj' ? { ...p, value: 0.005 } : p)),
@@ -133,26 +134,35 @@ export const BIO_PREPATTERN: RuleDef = {
     { name: 'sat', value: 0.1, min: 0, max: 1 },
     { name: 'nu', value: 1, min: 0.1, max: 4 },
     { name: 'basal', value: 0.002, min: 0, max: 0.1 },
+    { name: 'rc', value: 0.002, min: 0, max: 0.01 },
   ],
   paramHints: { ...GATE_HINTS, gj_h: 'How freely h passes the junctions (always open to it): further, the patches sit further apart',
     gL: 'The leak channel, pulling V to −70 mV', gNa: 'The Na⁺ channel m opens (toward +30 mV)',
     Km: 'How much m half-opens its channel (Hill, power 2)', rate: 'How fast the morphogens are made and broken down',
     sat: 'How soon m\'s making of itself saturates: higher, broader patches', nu: 'How fast h breaks down against m',
-    basal: 'm made everywhere a little, so patches can start' },
+    basal: 'm made everywhere a little, so patches can start',
+    rc: 'How fast competence c takes hold: the front sweeps faster' },
   paintable: ['vth'],
   formula: `${CELL_LINES}
+// (competent: switched on sharply as the front passes, so each cell starts as the whole sheet once did)
+float cc = smoothstep(0.4, 0.6, c);
 float on = 0.25 + 0.75*smoothstep(-60.0, -30.0, V);
 float am = m*m/(Km*Km + m*m);
-delta_V = gL*(-70.0 - V) + gNa*am*(30.0 - V) + ${spread('V', 'gj')};
-delta_m = rate*(on*m*m/(max(h, 0.01)*(1.0 + sat*m*m)) - m + basal) + ${spread('m', 'gj')};
-delta_h = rate*(m*m - nu*h) + ${spread('h', 'gj_h', undefined, false)};`,
-  rest: [-70, 0, 0],
-  seed: [-10, 3, null],
-  seedNoise: [0, 0, 0],
+delta_V = gL*(-70.0 - V) + gNa*cc*am*(30.0 - V) + ${spread('V', 'gj')};
+// (nothing made or broken down until competence arrives)
+delta_m = rate*cc*(on*m*m/(max(h, 0.01)*(1.0 + sat*m*m)) - m + basal) + ${spread('m', 'gj')};
+// c: competence, a front sweeping through the tissue (Fisher's: taking hold where it has neighbours that have it)
+delta_c = rc*c*(1.0 - c) + ${spread('c', '0.01', undefined, false)};
+delta_h = rate*cc*(m*m - nu*h) + ${spread('h', 'gj_h', undefined, false)};`,
+  rest: [-70, 0, 0, 0],
+  seed: [-10, 3, null, 1],
+  seedNoise: [0, 0, 0, 0],
   initial: [
     { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -70 }, shape: { type: 'everywhere' } },
     { chem: 'm', op: 'overwrite', fill: { type: 'white_noise', low: 0.5, high: 1.5 }, shape: { type: 'everywhere' } },
     { chem: 'h', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
+    // (competent at first only in the middle; the front then spreads out)
+    { chem: 'c', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.04 } },
   ],
   view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 20 },
 };
@@ -164,9 +174,9 @@ export const BIO_ELECTROPHORESIS: RuleDef = {
   name: 'Bioelectric gradient (a morphogen drifting in the voltage)',
   description: 'Cells after BETSE with ion pumps (pump, paintable: more pump, more depolarised, from −70 toward −10 mV) and a '
     + 'charged morphogen m that moves from cell to cell through the gap junctions, both spreading and drifting down the voltage '
-    + 'difference (electrodiffusion, as a cation does: toward the more negative side). Started even, m drains from the middle, where the pumps hold the cells depolarised, and gathers at the sides, where they are '
-    + 'most negative, about 10× as much there, as Levin found serotonin gathering on one side of the early frog embryo, set up by its '
-    + 'pumps. Paint pump with the Params tool to move where m goes; z for its charge (negative: it goes the other way).',
+    + 'difference (electrodiffusion, as a cation does: toward the more negative side). It starts as an embryo (a disc, sealed from the cells round it) with its pumps strongest on the '
+    + 'left: m, even at first, drains from the left and gathers in a crescent on the right, where the cells are most negative, as '
+    + 'Levin found serotonin gathering on one side of the early frog embryo, set up by its pumps (left-right asymmetry). Paint pump with the Params tool to move where m goes; z for its charge (negative: it goes the other way).',
   reagents: ['m', 'V'],
   params: [
     { name: 'timestep', value: 1, min: 0, max: 1 },
@@ -185,12 +195,14 @@ delta_m = ${spread('m', 'gj', 'z')};`,
   seed: [3, null],
   seedNoise: [0, 0],
   initial: [
-    // (pumps rising to the middle and falling again, a tent: no seam where the field wraps)
-    { chem: 'pump', op: 'overwrite', fill: { type: 'ramp', from: 0, to: 1, axis: 'x' }, shape: { type: 'rectangle', x0: 0, y0: 0, x1: 0.5, y1: 1 } },
-    { chem: 'pump', op: 'overwrite', fill: { type: 'ramp', from: 1, to: 0, axis: 'x' }, shape: { type: 'rectangle', x0: 0.5, y0: 0, x1: 1, y1: 1 } },
-    { chem: 'V', op: 'overwrite', fill: { type: 'ramp', from: -70, to: -10, axis: 'x' }, shape: { type: 'rectangle', x0: 0, y0: 0, x1: 0.5, y1: 1 } },
-    { chem: 'V', op: 'overwrite', fill: { type: 'ramp', from: -10, to: -70, axis: 'x' }, shape: { type: 'rectangle', x0: 0.5, y0: 0, x1: 1, y1: 1 } },
-    { chem: 'm', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
+    // (an embryo, a disc: the cells round it held far from its voltages (pump 2, +50 mV), so its junctions to them stay
+    // shut; inside, pumps strongest on its left, m starting even)
+    { chem: 'pump', op: 'overwrite', fill: { type: 'constant', value: 2 }, shape: { type: 'everywhere' } },
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: 50 }, shape: { type: 'everywhere' } },
+    { chem: 'm', op: 'overwrite', fill: { type: 'constant', value: 0 }, shape: { type: 'everywhere' } },
+    { chem: 'pump', op: 'overwrite', fill: { type: 'ramp', from: 1, to: 0, axis: 'x' }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.36 } },
+    { chem: 'V', op: 'overwrite', fill: { type: 'ramp', from: -10, to: -70, axis: 'x' }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.36 } },
+    { chem: 'm', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'circle', cx: 0.5, cy: 0.5, r: 0.36 } },
   ],
   view: { reagent: 'm', low: 0, high: 3, stepsPerFrame: 50, customOff: ['V'] },
 };
@@ -203,7 +215,8 @@ export const BIO_EXCITABLE: RuleDef = {
   description: 'Cells after BETSE with Morris–Lecar membranes: a fast Ca²⁺ channel that depolarises and a slower K⁺ channel (w) '
     + 'that brings V back, so a cell kicked past threshold fires a spike, then rests. Gap junctions pass each spike to the '
     + 'neighbours, so spikes run across the sheet as waves, as in a heart or an early embryo\'s calcium waves. It starts with a wave '
-    + 'broken off half way: its free end curls round into spirals that keep coming back (re-entry, as in a heart\'s arrhythmia). '
+    + 'broken off half way: its free end curls round into spirals that keep coming back (re-entry, as in a heart\'s arrhythmia), '
+    + 'and a pacemaker off to one side whose rings fight them for the tissue. '
     + 'Seed kicks cells; paint more of the steady current Iapp to make a pacemaker that fires by itself. Lower vth to have the '
     + 'junctions close where neighbours differ, as they do in a spike\'s front: the tissue then stops passing them on (a block).',
   reagents: ['V', 'w'],
@@ -238,6 +251,8 @@ delta_w = phi*(winf - w)/(tauw*slow);`,
     // heart's arrhythmia; the band behind it still recovering, so it can only go one way)
     { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: 30 }, shape: { type: 'rectangle', x0: 0.45, y0: 0, x1: 0.5, y1: 0.5 } },
     { chem: 'w', op: 'overwrite', fill: { type: 'constant', value: 0.45 }, shape: { type: 'rectangle', x0: 0.38, y0: 0, x1: 0.45, y1: 0.5 } },
+    // (and a pacemaker off to one side, its rings fighting the spirals for the tissue)
+    { chem: 'Iapp', op: 'overwrite', fill: { type: 'constant', value: 110 }, shape: { type: 'circle', cx: 0.8, cy: 0.7, r: 0.05 } },
   ],
   view: { reagent: 'V', low: -60, high: 40, stepsPerFrame: 20 },
 };
@@ -314,4 +329,83 @@ delta_L = 0.0;`,
     ]),
   ],
   view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 10 },
+};
+
+/** Regeneration (Dan: delete a bit of the face and it grows back): the bioelectric memory as BIO_MEMORY's, and an
+ *  anatomy A that grows to fill wherever the voltage says (depolarised) and recedes elsewhere. The voltage is the target
+ *  shape, as Levin's: cut tissue and it regrows to it; depolarise cells somewhere new (as his ectopic eyes, induced
+ *  with ion channels) and an eye grows there. */
+const FACE_V: Overlay[] = [
+  { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.3, cy: 0.33, r: 0.1 } },
+  { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.7, cy: 0.33, r: 0.1 } },
+  { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'rectangle', x0: 0.25, y0: 0.62, x1: 0.75, y1: 0.73 } },
+];
+export const BIO_REGEN: RuleDef = {
+  ...BIO_MEMORY,
+  fixed: ['V'],
+  name: 'Bioelectric regeneration (anatomy regrowing to the voltage)',
+  description: 'The bioelectric memory (cells after BETSE holding a pattern of depolarised cells, sealed in by voltage-gated '
+    + 'gap junctions), and an anatomy A that grows wherever the voltage says, spreading from what is already there, and '
+    + 'recedes elsewhere: the voltage is the target shape, as Levin\'s planarians and tadpoles regrow to theirs. It starts with '
+    + 'half an eye and part of the mouth cut away, regrowing, and a patch of depolarised cells on the forehead where there is no eye '
+    + 'yet: one grows there slowly, from nothing (as Levin\'s eyes induced on a tadpole\'s gut with an ion channel). Erase cuts '
+    + 'tissue (A only: the voltage stays) and it grows back; Seed depolarises cells, a new target.',
+  reagents: ['V', 'A'],
+  params: [
+    ...BIO_MEMORY.params,
+    { name: 'Da', value: 0.05, min: 0, max: 0.25 },
+    { name: 'grow', value: 0.004, min: 0, max: 0.02 },
+    { name: 'sprout', value: 0.00005, min: 0, max: 0.001 },
+    { name: 'shrink', value: 0.005, min: 0, max: 0.05 },
+  ],
+  paramHints: { ...BIO_MEMORY.paramHints, Da: 'How fast anatomy spreads', grow: 'How fast anatomy grows where the voltage asks for it (a front from what\'s left)',
+    sprout: 'How fast anatomy starts from nothing where the voltage asks for it', shrink: 'How fast anatomy goes where the voltage doesn\'t ask for it' },
+  formula: `${BIO_MEMORY.formula}
+// (anatomy: grows where the cells are depolarised, from what's there (a front) and a little from nothing, and recedes
+// where they rest)
+float want = smoothstep(-50.0, -30.0, V);
+delta_A = Da*laplacian_A + want*(grow*A*(1.0 - A) + sprout*(1.0 - A)) - shrink*(1.0 - want)*A;`,
+  rest: [-70, 0],
+  seed: [-10, null],
+  seedNoise: [0, 0],
+  initial: [
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -70 }, shape: { type: 'everywhere' } },
+    ...FACE_V,
+    ...FACE_V.map((o): Overlay => ({ ...o, chem: 'A', fill: { type: 'constant', value: 1 } })),
+    // (cut: the right eye's outer half and the mouth's left end)
+    { chem: 'A', op: 'overwrite', fill: { type: 'constant', value: 0 }, shape: { type: 'rectangle', x0: 0.7, y0: 0.2, x1: 0.85, y1: 0.46 } },
+    { chem: 'A', op: 'overwrite', fill: { type: 'constant', value: 0 }, shape: { type: 'rectangle', x0: 0.22, y0: 0.6, x1: 0.45, y1: 0.75 } },
+    // (a new target, no eye there yet)
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.5, cy: 0.12, r: 0.08 } },
+  ],
+  view: { reagent: 'A', low: 0, high: 1, stepsPerFrame: 10 },
+};
+
+/** Morris–Lecar tissue started with three pacemakers of different rates: the fastest one's rings take over the others'
+ *  ground (overdrive, as a heart's fastest pacemaker sets its beat). */
+export const BIO_EXCITABLE_PACE: RuleDef = {
+  ...BIO_EXCITABLE,
+  name: 'Bioelectric excitable tissue 2 (racing pacemakers)',
+  description: 'Bioelectric excitable tissue (Morris–Lecar cells after BETSE, joined by gap junctions) with three pacemakers '
+    + 'firing at different rates (steady currents Iapp 95, 105 and 120). Where their rings meet they annihilate, and the '
+    + 'fastest one\'s meeting lines are pushed back into the others\' ground until it sets the beat for the whole sheet, as a '
+    + 'heart\'s fastest pacemaker does (overdrive). Paint Iapp to add or quicken pacemakers; Seed kicks cells.',
+  initial: [
+    BIO_EXCITABLE.initial[0], BIO_EXCITABLE.initial[1],
+    ...([[0.2, 0.3, 95], [0.7, 0.2, 105], [0.55, 0.75, 120]] as const).map(([cx, cy, v]): Overlay =>
+      ({ chem: 'Iapp', op: 'overwrite', fill: { type: 'constant', value: v }, shape: { type: 'circle', cx, cy, r: 0.05 } })),
+  ],
+};
+/** Morris–Lecar tissue with patchy excitability: a broken wave wanders, breaking up and finding its way round. */
+export const BIO_EXCITABLE_PATCHY: RuleDef = {
+  ...BIO_EXCITABLE,
+  name: 'Bioelectric excitable tissue 3 (patchy tissue)',
+  description: 'Bioelectric excitable tissue (Morris–Lecar cells after BETSE, joined by gap junctions) whose cells are '
+    + 'unevenly excitable (Iapp, smooth noise from 50 to 88): waves slow and stall in the poorer patches, so a broken wave '
+    + 'wanders, its free ends curling one way and then another, as scarred heart tissue lets re-entry find its way round. '
+    + 'Paint Iapp to change the patches; Seed kicks cells.',
+  initial: [
+    ...BIO_EXCITABLE.initial.filter((o) => o.chem !== 'Iapp'),
+    { chem: 'Iapp', op: 'overwrite', fill: { type: 'smooth_noise', low: 50, high: 88, size: 40 }, shape: { type: 'everywhere' } },
+  ],
 };
