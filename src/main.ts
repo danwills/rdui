@@ -294,9 +294,20 @@ async function init() {
     const cycle = rule.stepCycle ?? 1, cap = 5000;
     if (s.afapFps === 0) { s.stepsPerFrame = cycle; return s.stepsPerFrame; }
     if (s.afapFps < 0) { s.stepsPerFrame = UNLIMITED_STEPS - (UNLIMITED_STEPS % cycle); s.gpuShare = 0.98; return s.stepsPerFrame; }
-    const target = 0.95 * (1000 / s.afapFps);
     const wasRunning = s.running, sim0 = sim;
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // (an fps past the screen's (Dan: 120 and 200 came out the same as 60): fitted at the screen's rate, then the steps
+    // cut to what one frame at the asked-for fps would hold, as a high-speed camera's frames played back at the screen's
+    // rate: slow motion. The screen's rate counted with the sim paused)
+    s.running = false;
+    const hz = await new Promise<number>((done) => {
+      let k = 0, t0 = 0;
+      const tick = (t: number) => { if (k++ === 0) t0 = t; if (k <= 20) requestAnimationFrame(tick); else done(1000 * 20 / Math.max(1, t - t0)); };
+      requestAnimationFrame(tick);
+    });
+    s.running = wasRunning;
+    const shown = Math.min(s.afapFps, hz);
+    const target = 0.95 * (1000 / shown);
     // a frame's time (ms) and steps at steps/frame n
     const measure = async (n: number) => {
       s.stepsPerFrame = n;
@@ -345,6 +356,7 @@ async function init() {
         // (out of tries: the most steps that were measured to keep the fps, never a guess untried)
         if (i === 11) { const ok = pts.filter((q) => q.T <= target * 1.1); n = ok.length ? Math.max(...ok.map((q) => q.n)) : Math.min(...pts.map((q) => q.n)); }
       }
+      if (s.afapFps > shown) n = fit(n * shown / s.afapFps);
       s.stepsPerFrame = keepMore && !unlimited ? Math.max(n, s.stepsPerFrame) : n;
       // (no making up slow frames with more steps (up to 6×), which fed on itself: Ready's waveAndhistoryCoupling
       // crawled at 9 fps)
