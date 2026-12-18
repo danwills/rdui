@@ -410,3 +410,56 @@ export const BIO_EXCITABLE_PATCHY: RuleDef = {
     { chem: 'Iapp', op: 'overwrite', fill: { type: 'smooth_noise', low: 50, high: 88, size: 40 }, shape: { type: 'everywhere' } },
   ],
 };
+
+/** Repair (Dan: the voltage pattern should be a message shared between cells, not stamped in): no fixed target. Each
+ *  cell's voltage is bistable with its junctions open, so a depolarised patch's edge can move; depolarised cells give
+ *  off a signal h that spreads far and fast (exact diffusion, by FFT) and raises every cell's threshold. A patch too small makes too
+ *  little h and grows, one too big shrinks: each keeps its size, so half an eye grows back to a whole one. */
+export const BIO_REPAIR: RuleDef = {
+  ...base,
+  laplacian: 'spectral',
+  name: 'Bioelectric repair (patches that keep their size)',
+  description: 'Cells after BETSE with a bistable voltage V and open gap junctions, so a patch of depolarised cells can grow or '
+    + 'shrink at its edge, and a signal h that depolarised cells give off, spreading far and fast round them and raising every '
+    + 'cell\'s threshold. Nothing is stamped in: the cells keep the pattern up between them. A patch too small makes too '
+    + 'little h and grows, one too big makes too much and shrinks, so each keeps its size. It starts as a face with half the '
+    + 'right eye and the mouth\'s end cut away; they grow back. Erase cuts (voltage and all); Seed depolarises cells: a small '
+    + 'patch grows to the same size, if there\'s room. Whole parts cut away don\'t come back (nothing remembers where they were). Left long, '
+    + 'the patches slowly stretch toward stripes, as patches held by a long-range signal tend to.',
+  reagents: ['V', 'h'],
+  params: [
+    { name: 'timestep', value: 1, min: 0, max: 1 },
+    ...GATE_PARAMS.map((p) => (p.name === 'vth' ? { ...p, value: 200 } : p.name === 'gj' ? { ...p, value: 0.0075 } : p)),
+    { name: 'Vr', value: -70, min: -100, max: 0 },
+    { name: 'Vt', value: -66, min: -100, max: 0 },
+    { name: 'Vd', value: -10, min: -100, max: 30 },
+    { name: 'rate', value: 2e-6, min: 0, max: 2e-5 },
+    { name: 'kh', value: 60, min: 0, max: 150 },
+    { name: 'heat_D1', value: 40, min: 0, max: 200 },
+    { name: 'dh', value: 0.05, min: 0, max: 0.5 },
+  ],
+  paramHints: { ...GATE_HINTS, Vr: 'The resting voltage (mV)', Vd: 'The depolarised voltage (mV)',
+    Vt: 'The threshold with no signal (mV): near Vr, so a patch with little h round it grows', rate: 'How fast a membrane settles to one of its two voltages',
+    kh: 'How far the signal raises the threshold (mV per unit h): more, smaller patches', heat_D1: 'How fast the signal spreads (exact diffusion, by FFT: far in one step)',
+    dh: 'How fast the signal breaks down: slower, it reaches further and the patches are bigger' },
+  paintable: ['vth'],
+  formula: `${CELL_LINES}
+float on = smoothstep(-50.0, -30.0, V);
+float Vth = Vt + kh*h;
+delta_V = -rate*(V - Vr)*(V - Vth)*(V - Vd) + ${spread('V', 'gj')};
+// (the signal spread exactly, by FFT: far and fast, so it keeps up with the edges it governs)
+delta_h = (heat1_h - h)/timestep + dh*(on - h);`,
+  rest: [-70, 0],
+  seed: [-10, null],
+  seedNoise: [0, 0],
+  initial: [
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -70 }, shape: { type: 'everywhere' } },
+    { chem: 'h', op: 'overwrite', fill: { type: 'constant', value: 0.3 }, shape: { type: 'everywhere' } },
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.3, cy: 0.33, r: 0.1 } },
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.7, cy: 0.33, r: 0.1 } },
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -10 }, shape: { type: 'circle', cx: 0.5, cy: 0.72, r: 0.1 } },
+    // (cut: the right eye's outer half)
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -70 }, shape: { type: 'rectangle', x0: 0.7, y0: 0.2, x1: 0.85, y1: 0.46 } },
+  ],
+  view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 10 },
+};
