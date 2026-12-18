@@ -4,8 +4,10 @@ import * as B from '../src/bioelectric';
 import type { RuleDef } from '../src/rule';
 import { makeLab, saveFrame, log } from './lab';
 
-export default async function (cfg: { r: string; steps?: number; every?: number; g?: Record<string, number>; N?: number; show?: string; lo?: number; hi?: number; tag?: string }) {
-  const rule = (B as Record<string, RuleDef>)[cfg.r];
+export default async function (cfg: { r: string; steps?: number; every?: number; g?: Record<string, number>; N?: number; show?: string; lo?: number; hi?: number; tag?: string; add?: import('../src/rule').Overlay[] }) {
+  const rule0 = (B as Record<string, RuleDef>)[cfg.r];
+  // (add: overlays painted after the rule's own start, to set up a test)
+  const rule = { ...rule0, initial: [...rule0.initial, ...(cfg.add ?? [])] };
   const N = cfg.N ?? 256, steps = cfg.steps ?? 20000, every = cfg.every ?? 2000;
   const l = await makeLab(rule, N, cfg.g ?? {}, 'initial');
   const S4 = l.layout.S * 4, rg = l.layout.reagents, show = rg.indexOf(cfg.show ?? rule.view.reagent);

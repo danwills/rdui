@@ -225,3 +225,77 @@ delta_Y = 0.0;`,
   ],
   view: { reagent: 'V', low: -60, high: 40, stepsPerFrame: 20, customOff: ['X', 'Y'] },
 };
+
+/** Message solitons (Dan: shoot a soliton at a window to change its state; which ones a window admits): cells are
+ *  painted regions of L (a lock number; 0 is the sea between), each with a bistable V as in BIO_MEMORY. Messengers are
+ *  Gray-Scott spots (mu, mv) riding painted lanes (vx, vy, params) and carrying p: an address (round(p)) and a bit
+ *  (p above it: switch on; below: off). A membrane face passes a spot only when its address matches the cell's lock
+ *  (a ligand-gated junction); inside, the spot dies, kicking V toward on or off. */
+const FACE = (d: string) => `float lk_${d} = max(L, ${d}_L);
+float same_${d} = step(abs(${d}_L - L), 0.5);
+float key_${d} = max(p*step(L, 0.5), ${d}_p*step(${d}_L, 0.5));
+float open_${d} = same_${d} + (1.0 - same_${d})*step(0.5, lk_${d})*(1.0 - smoothstep(0.3, 0.45, abs(key_${d} - lk_${d})));`;
+const through = (q: string, D: string) => DIRS.map((d) => `open_${d}*(${d}_${q} - ${q})`).join(' + ').replace(/^/, `${D}*(`) + ')';
+export const BIO_MESSAGES: RuleDef = {
+  ...base,
+  fixed: ['L'],
+  name: 'Bioelectric messages (keyed solitons switching cells)',
+  description: 'Cells (painted locks L 1, 2, 3…, sea between) each holding a bistable voltage V, and messenger spots riding the '
+    + 'painted lanes, each carrying an address and a bit in p. A cell lets a messenger in only when the address matches its lock '
+    + '(a ligand-gated junction): inside, the messenger dies, kicking the cell on (bit up) or off (bit down). The rest are '
+    + 'turned away at its membrane. Here: "cell 1 on" reaches cell 1 and switches it on; the same message sent to cell 2 is '
+    + 'refused; "cell 3 on" switches cell 3. p = address + 0.25 is on, address − 0.25 off (0.75: cell 1 off). Seed drops a '
+    + '"cell 1 on" messenger; paint vx, vy with the Params tool for lanes. The cells\' voltage is slow (rate) so each switches '
+    + 'as one.',
+  reagents: ['V', 'mu', 'mv', 'p', 'L'],
+  params: [
+    { name: 'timestep', value: 1, min: 0, max: 1 },
+    { name: 'Dc', value: 0.2, min: 0, max: 0.25 },
+    { name: 'Du', value: 0.2, min: 0, max: 0.25 },
+    { name: 'Dv', value: 0.1, min: 0, max: 0.25 },
+    { name: 'Fm', value: 0.035, min: 0, max: 0.1 },
+    { name: 'km', value: 0.066, min: 0, max: 0.1 },
+    { name: 'kin', value: 0.05, min: 0, max: 0.5 },
+    { name: 'kick', value: 2, min: 0, max: 5 },
+    { name: 'Dq', value: 0.5, min: 0, max: 1 },
+    { name: 'Vr', value: -70, min: -100, max: 0 },
+    { name: 'Vt', value: -48, min: -100, max: 0 },
+    { name: 'Vd', value: -10, min: -100, max: 30 },
+    { name: 'rate', value: 2e-7, min: 0, max: 2e-5 },
+    { name: 'vx', value: 0, min: -0.2, max: 0.2 },
+    { name: 'vy', value: 0, min: -0.2, max: 0.2 },
+  ],
+  paintable: ['vx', 'vy'],
+  formula: `${DIRS.map(FACE).join('\n')}
+float cell = step(0.5, L);
+float sea = 1.0 - cell;
+// (lanes in the sea only, y down as painted)
+float ux = vx*sea;
+float uy = -vy*sea;
+float bit = p - floor(p + 0.5);
+float tgt = mix(Vr, Vd, step(0.0, bit));
+delta_V = cell*(-rate*(V - Vr)*(V - Vt)*(V - Vd) + Dc*(${DIRS.map((d) => `same_${d}*(${d}_V - V)`).join(' + ')}) + kick*mv*(tgt - V));
+delta_mu = (advect_mu(ux, uy) - mu)/timestep + ${through('mu', 'Du')} - mu*mv*mv + Fm*(1.0 - mu);
+delta_mv = (advect_mv(ux, uy) - mv)/timestep + ${through('mv', 'Dv')} + mu*mv*mv - (Fm + km + kin*cell)*mv;
+// p: carried with the spot, each cell taking the spot-weighted mean round it (so it isn't diluted), kept where no spot
+float W = mv + ${DIRS.map((d) => `open_${d}*${d}_mv`).join(' + ')} + 1e-6;
+float mp = (mv*p + ${DIRS.map((d) => `open_${d}*${d}_mv*${d}_p`).join(' + ')})/W;
+delta_p = Dq*smoothstep(0.0005, 0.005, W)*(mp - p);
+delta_L = 0.0;`,
+  rest: [-70, 1, 0, 0, 0],
+  seed: [null, 0.5, 0.25, 1.25, null],
+  seedNoise: [0, 0, 0, 0, 0],
+  initial: [
+    { chem: 'V', op: 'overwrite', fill: { type: 'constant', value: -70 }, shape: { type: 'everywhere' } },
+    { chem: 'mu', op: 'overwrite', fill: { type: 'constant', value: 1 }, shape: { type: 'everywhere' } },
+    ...[1, 2, 3].flatMap((k, i): Overlay[] => [
+      { chem: 'L', op: 'overwrite', fill: { type: 'constant', value: k }, shape: { type: 'circle', cx: 0.78, cy: 0.2 + 0.3 * i, r: 0.1 } },
+      { chem: 'vx', op: 'overwrite', fill: { type: 'constant', value: 0.05 }, shape: { type: 'rectangle', x0: 0.05, y0: 0.2 + 0.3 * i - 0.04, x1: 0.7, y1: 0.2 + 0.3 * i + 0.04 } },
+      // messengers: to cell 1 "1 on" (admitted), to cell 2 "1 on" (wrong address: turned away), to cell 3 "3 on"
+      { chem: 'mv', op: 'overwrite', fill: { type: 'constant', value: 0.25 }, shape: { type: 'circle', cx: 0.12, cy: 0.2 + 0.3 * i, r: 0.02 } },
+      { chem: 'mu', op: 'overwrite', fill: { type: 'constant', value: 0.5 }, shape: { type: 'circle', cx: 0.12, cy: 0.2 + 0.3 * i, r: 0.02 } },
+      { chem: 'p', op: 'overwrite', fill: { type: 'constant', value: [1.25, 1.25, 3.25][i] }, shape: { type: 'circle', cx: 0.12, cy: 0.2 + 0.3 * i, r: 0.03 } },
+    ]),
+  ],
+  view: { reagent: 'V', low: -80, high: 0, stepsPerFrame: 10 },
+};
