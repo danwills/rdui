@@ -271,6 +271,8 @@ async function init() {
   // (what a finished AFAP measured, so ⏩ can show it done till something it depends on changes: the rule, the field's
   // size, steps/frame, the frame rate aimed for, the GPU share or the feature size (Dan))
   let afapBusy = 0, afapSig = '';
+  // (screen-rate AFAP steps by rule, size and screen: what fps past the screen's rate are cut from)
+  const afapRef = new Map<string, number>();
   const afapKey = () => `${ruleId}|${sim.width}x${sim.height}|${s.stepsPerFrame}|${s.afapFps}|${s.gpuShare}|${s.featureSize}`;
   function afap(keepMore = false): Promise<number> {
     afapBusy++;
@@ -307,6 +309,12 @@ async function init() {
     });
     s.running = wasRunning;
     const shown = Math.min(s.afapFps, hz);
+    const fit = (x: number) => Math.min(cap, Math.max(cycle, Math.round(x / cycle) * cycle));
+    // (past the screen's rate, from a screen-rate fit already timed for this rule and size: set at once, without timing
+    // again, whose tries ran up to the screen rate's steps, fast and flashy, before cutting them (Dan))
+    const refKey = `${ruleId}|${sim.width}x${sim.height}|${s.featureSize}|${Math.round(hz)}`;
+    const ref = afapRef.get(refKey);
+    if (s.afapFps > hz && ref) { s.stepsPerFrame = fit(ref * hz / s.afapFps); s.gpuShare = 0.98; ui.sync(); return s.stepsPerFrame; }
     const target = 0.95 * (1000 / shown);
     // (a frame keeping up with the screen meets the target, though it can't come in under 95% of the screen's own
     // frame: from 1 step a frame (after "show every step") every try read as too slow and AFAP never climbed (Dan))
@@ -324,7 +332,6 @@ async function init() {
       const frames = Math.max(1, frameNo - f0);
       return { T: (performance.now() - t0) / frames, a: (stepsTotal - st0) / frames };
     };
-    const fit = (x: number) => Math.min(cap, Math.max(cycle, Math.round(x / cycle) * cycle));
     s.gpuShare = 1;
     try {
       // (from "as many steps as possible", far past the cap, the frame budget hides what more steps cost: started from
@@ -359,6 +366,7 @@ async function init() {
         // (out of tries: the most steps that were measured to keep the fps, never a guess untried)
         if (i === 11) { const ok = pts.filter((q) => q.T <= target * 1.1); n = ok.length ? Math.max(...ok.map((q) => q.n)) : Math.min(...pts.map((q) => q.n)); }
       }
+      if (shown >= hz && sim === sim0) afapRef.set(refKey, n);
       if (s.afapFps > shown) n = fit(n * shown / s.afapFps);
       s.stepsPerFrame = keepMore && !unlimited ? Math.max(n, s.stepsPerFrame) : n;
       // (no making up slow frames with more steps (up to 6×), which fed on itself: Ready's waveAndhistoryCoupling
